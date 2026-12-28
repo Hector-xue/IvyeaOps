@@ -1,0 +1,184 @@
+name: Phase 8C focused verification
+on:
+  push:
+    branches: [qa/phase8c-20261228]
+    paths: ['.github/workflows/phase8c.yml', 'server/**', 'client/**', 'scripts/stage_upgrade.py', 'docs/qa-audit/checks/**']
+permissions:
+  contents: read
+env:
+  IVYEA_AGENT_REF: f26a956658c9fb43c89d1987c8bb9eed076203f7
+  IVYEA_AGENT_AUTO_START: '0'
+  IVYEA_AGENT_URL: http://127.0.0.1:9
+  PYTHONUTF8: '1'
+jobs:
+  business:
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Check the exact application pair
+        run: |
+          python -m pip install -r server/requirements.txt -r docs/qa-audit/checks/requirements.txt "git+https://github.com/Hector-xue/ivyea-agent.git@$IVYEA_AGENT_REF"
+          python -m pip check
+          python -IB - <<'PY'
+          import importlib.metadata as m, json, os
+          p=m.distribution("ivyea-agent")
+          assert p.version=="1.17.2" and json.loads(p.read_text("direct_url.json"))["vcs_info"]["commit_id"]==os.environ["IVYEA_AGENT_REF"]
+          PY
+          git init ../ivyea-agent
+          git -C ../ivyea-agent fetch --depth 1 https://github.com/Hector-xue/ivyea-agent.git "$IVYEA_AGENT_REF"
+          git -C ../ivyea-agent checkout --detach FETCH_HEAD
+          test "$(git -C ../ivyea-agent rev-parse HEAD)" = "$IVYEA_AGENT_REF"
+          google-chrome --version
+      - name: Retain counterexamples against B
+        run: |
+          prior="$RUNNER_TEMP/prior"
+          mkdir "$prior"
+          git archive 37668dbbe49c6f5c626407b8c8e1b5b6eb061b13 server | tar xf - -C "$prior"
+          cp server/tests/test_{cold_reconciliation,desk,data_gateway}.py "$prior/server/tests/"
+          cd "$prior/server"
+          rc=0
+          python -m pytest -q tests/test_{cold_reconciliation,desk,data_gateway}.py -k 'cold_audit_events or cold_offline_client or (cold_history_requires and (rewind or metadata or fork or receipt_only)) or running_reconnect_rechecks or paired_table_protocol' --timeout=90 --tb=short --junitxml="$RUNNER_TEMP/prior.xml" || rc=$?
+          test "$rc" = 1
+          python - "$RUNNER_TEMP/prior.xml" <<'PY'
+          import xml.etree.ElementTree as ET,sys,collections
+          xml=ET.parse(sys.argv[1])
+          failed=collections.Counter(c.get("classname") for c in xml.iter("testcase") if c.find("failure") is not None)
+          print("counterexamples",failed)
+          assert not list(xml.iter('error')) and not list(xml.iter('skipped'))
+          for key in ("cold_reconciliation","desk","data_gateway"):
+              assert any(key in name for name in failed), key
+          PY
+      - name: Tool transport, console routing and adapter, without cloud credentials
+        if: always()
+        working-directory: server
+        run: |
+          python -m pytest -q --tb=short --timeout=90 --junitxml="$RUNNER_TEMP/transport.xml" tests/test_{business_mcp,shared_layer,adapter_codex_terminal,agent_backends,console_bridge,task_tuning,global_agent_api,bridge_csrf_exempt,report_history,history_protocol,architecture}.py app/tests/test_{ivyea_agent_integration,model_switcher}.py
+          python ../docs/qa-audit/checks/gate.py junit "$RUNNER_TEMP/transport.xml"
+      - name: Business, pairing, browser, audit and recovery
+        if: always()
+        working-directory: server
+        run: |
+          set -euo pipefail
+          python -m pytest -q --tb=short --timeout=100 --junitxml="$RUNNER_TEMP/business.xml" tests/test_bi*.py tests/test_{ad_detail_integrity,ad_web_period,web_operations,report_cache_rows,lingxing_web_evidence,store_amounts,data_gateway,agent_report_inputs,web_report_lease,ad_closed_loop,web_amount_followup,web_snapshot,lingxing_business_readiness,ops_tool_discovery,sprite_paging,sprite_member_contract,member_recovery,keyword_strategy,desk,desk_agent,publishing,digital_launch}.py
+          python ../docs/qa-audit/checks/gate.py junit "$RUNNER_TEMP/business.xml"
+      - name: Inspect the affected registry and mutation controls
+        if: always()
+        run: |
+          python -m pip install -r skills/amazon/zach-search-term-report-analyzer/requirements.txt
+          q=docs/qa-audit
+          out="$RUNNER_TEMP/registry"
+          python "$q/tools/probe.py" --out "$out" > "$RUNNER_TEMP/probe-log" 2>&1
+          python "$q/tools/check_registry.py" "$out/results.json" --self-test
+          python "$q/checks/gate.py" tools "$out/cases.json"
+  metrics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Browser and isolated application build
+        run: |
+          python -m pip install -r server/requirements.txt -r docs/qa-audit/checks/requirements.txt "git+https://github.com/Hector-xue/ivyea-agent.git@$IVYEA_AGENT_REF"
+          python -m pip check
+          python -IB - <<'PY'
+          import importlib.metadata as m, json, os
+          p=m.distribution("ivyea-agent")
+          assert p.version=="1.17.2" and json.loads(p.read_text("direct_url.json"))["vcs_info"]["commit_id"]==os.environ["IVYEA_AGENT_REF"]
+          PY
+          sudo apt-get update -qq
+          sudo apt-get install -y fonts-noto-cjk fonts-noto-cjk-extra
+          cd client
+          npm ci --no-audit
+          npm run build
+          node_modules/.bin/vite build --config vite.harness.config.ts --outDir "$RUNNER_TEMP/bundle"
+      - name: Run metric, scope, browser and export checks
+        run: bash docs/qa-audit/checks/run.sh metrics "$RUNNER_TEMP/metrics"
+      - name: Campaign versus keyword dates and currency
+        if: always()
+        run: |
+          rc=0
+          python docs/qa-audit/checks/agent_ui.py --bundle "$RUNNER_TEMP/bundle" --output "$RUNNER_TEMP/agent-ui" > "$RUNNER_TEMP/agent-log" 2>&1 || rc=$?
+          grep -E '^PASS |agent_ui.py.*, line |^\w*Error:' "$RUNNER_TEMP/agent-log" | tail -22
+          exit "$rc"
+      - name: Pairing control in the React application
+        if: always()
+        run: python docs/qa-audit/checks/paired_ui.py --bundle "$RUNNER_TEMP/bundle" --output "$RUNNER_TEMP/paired-ui"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: synthetic-business-screens
+          retention-days: 5
+          path: |
+            ${{ runner.temp }}/metrics/**/*.png
+            ${{ runner.temp }}/metrics/**/*.xml
+            ${{ runner.temp }}/agent-ui/**/*.png
+            ${{ runner.temp }}/paired-ui/**/*.png
+  cold:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: python -IB -m pip install -r server/requirements.txt pytest pytest-asyncio anyio pytest-timeout trio
+      - name: Check settings reconciliation and cold admission
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cd server
+          python -B -m pytest -q tests/test_cold_reconciliation.py tests/test_settings_audit_recovery.py tests/test_settings_reconcile.py tests/test_data_generation.py tests/test_migration_audit.py tests/test_settings_migrate.py --timeout=90 --tb=short
+      - name: Separate filesystems and three generations from v1.14.1
+        if: always()
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          D=$(sudo mktemp -d /ivy.XXXXXXXX)
+          R=$D/runs/one
+          sudo mkdir -p "$R"/{out,prior,tmp}
+          git archive 345be12e2f85661987f91dad1876d2e3b3e056a7 server | sudo tar -x -C "$R/prior"
+          sudo env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$PWD" IVYEA_DEV="$D" IVYEA_RUN="$R" IVYEA_OUT="$R/out" IVYEA_OPS_ROOT="$R" IVYEA_OPS_DATA_DIR="$R/fixture" IVYEA_HOME="$R/home" unshare -m --propagation private bash -ec 'umask 077; mount --bind "$IVYEA_RUN/tmp" /tmp; vault="$IVYEA_OUT/lab/vault"; mkdir -p "$vault"; mount -t tmpfs -o size=192m,mode=0711,nosuid,nodev,noexec tmpfs "$vault"; export IVYEA_QA_CUSTODY_FIXTURE=mounted; exec "$1" -IB docs/qa-audit/checks/cold_upgrade.py' _ "$(which python)"
+  portable:
+    strategy:
+      max-parallel: 2
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-26, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Verify paired installation
+        shell: bash
+        run: |
+          python -m pip install -r server/requirements.txt -r docs/qa-audit/checks/requirements.txt "git+https://github.com/Hector-xue/ivyea-agent.git@$IVYEA_AGENT_REF"
+          python -m pip check
+          python -IB - <<'PY'
+          import importlib.metadata as m, json, os
+          p=m.distribution("ivyea-agent")
+          assert p.version=="1.17.2" and json.loads(p.read_text("direct_url.json"))["vcs_info"]["commit_id"]==os.environ["IVYEA_AGENT_REF"]
+          PY
+          python -IB docs/qa-audit/checks/image_surface.py
+      - name: Run changed cross-platform checks and verify no skips
+        working-directory: server
+        shell: bash
+        run: |
+          python -m pytest -q --timeout=120 --tb=short --junitxml=portable.xml tests/test_bi_two_periods.py tests/test_desk.py tests/test_adapter_codex_terminal.py tests/test_data_gateway.py tests/test_business_mcp.py -k 'two_periods or test_desk or adapter_codex or paired or business_mcp'
+          python ../docs/qa-audit/checks/gate.py junit portable.xml

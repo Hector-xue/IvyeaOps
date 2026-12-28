@@ -102,6 +102,7 @@ def bi(args, *, diagnosis=False):
                            "退款量 return_count、退货量 return_goods_count 各自除销量，不能据此追溯原订单。"
                            "cvr 是订单项÷Sessions，ad_cvr 是广告订单÷点击。_prev 表示紧邻上一个等长期间。"
                            "两期日表不齐时不做环比。parent_changed 为真表示父体归属不一致。"
+                           "ad_sales_share 为广告归因销售额÷销售额，归因窗口可能跨期，差额非已证实自然销售，不能推断增量。"
                            "比率为小数。库存按各组 point_day 快照，非实时。仅凭快照或毛利变化不能决定补货或下架。无可核对汇率，不再换算。")
         if result["quality"] != "complete":
             result.update(note="所选来源缺少完整日表，请在经营分析补齐。暂停推断销量、环比与行动建议。",

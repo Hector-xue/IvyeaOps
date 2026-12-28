@@ -37,8 +37,6 @@ from app.services.agent_console import (
     OpsToolsListBody,
     OpsToolCallBody,
     OpsToolPrepareBody,
-    OpsToolTaskBody,
-    OpsToolResultBody,
     _call,
     _payload,
     _UPGRADE_STATE,
@@ -71,6 +69,7 @@ from app.services.agent_console import (
 )
 
 
+from app.services.capabilities.receipts import OpsToolResultBody, OpsToolTaskBody
 from app.routers import _sse
 from app.services import agent_console as _svc
 from app.services.console_bridge import store as _ext_store
@@ -170,9 +169,12 @@ def manifest() -> dict[str, Any]:
 @router.post("/chat")
 def chat(body: ChatBody, request: Request,
          user: str = Depends(require_user)) -> dict[str, Any]:
-    if not body.use_tools and not body.persist and _bridge.handles(body.session_id):
-        # 一次性的纯文本小活（跟进建议这类）：跟着全局智能体走
-        return _svc.one_shot_text(body)
+    if _bridge.handles(body.session_id):
+        # 一次性的纯文本小活（跟进建议这类）仍走原有轻量入口。
+        if not (body.use_tools or body.persist or body.session_id or body.model
+                or body.reasoning_effort or body.attachments):
+            return _svc.one_shot_text(body)
+        return _svc.external_chat(body, user)
     payload, _ = _resolve_workspace(body, user)
     return _call(svc.chat, _with_ops_bridge(payload, request))
 

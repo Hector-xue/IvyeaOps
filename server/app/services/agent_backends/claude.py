@@ -395,7 +395,7 @@ class ClaudeBackend:
                 *_mcp_args(server), *mode_args]
         if req.resume:
             argv += ["--resume", req.resume]
-        system = ops_port.guide(req.system)
+        system = ops_port.guide(req.system, skill=req.skill)
         if not req.write:
             # 不说清楚的话，模型会在正文里「演」一段工具调用的文本（实测），界面上就是一坨假代码
             system += READONLY_NOTE

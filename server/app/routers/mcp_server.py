@@ -25,7 +25,7 @@ from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel
 
 from app.services import mcp_tokens
-from app.services.shared_layer import tools as shared_tools
+from app.services.shared_layer import business, tools as shared_tools
 
 logger = logging.getLogger("ivyea.routers.mcp_server")
 router = APIRouter()
@@ -48,6 +48,9 @@ _hits_lock = Lock()
 def _rate_ok(token_id: str) -> bool:
     now = time.time()
     with _hits_lock:
+        if len(_hits) >= 256:
+            for key in [k for k, v in _hits.items() if not v or now - v[-1] > 60]:
+                del _hits[key]
         q = _hits.setdefault(token_id, deque())
         while q and now - q[0] > 60:
             q.popleft()
@@ -62,8 +65,8 @@ def _auth(request: Request, authorization: Optional[str], need: str = "read") ->
     if authorization and authorization.lower().startswith("bearer "):
         token = authorization[7:].strip()
     ip = request.client.host if request.client else ""
-    row = mcp_tokens.verify(token, need=need, ip=ip)
-    if not row:
+    row = business.resolve(token) if business.is_turn(token) else mcp_tokens.verify(token, need=need, ip=ip)
+    if not row or need not in row.get("scopes", "").split(","):
         # 不区分"过期""不存在""scope 不够" —— 那个区别对攻击者有用，对正常用户没用。
         raise HTTPException(401, "无效的 MCP 令牌")
     if not _rate_ok(str(row["id"])):
@@ -106,24 +109,29 @@ async def rpc(body: RpcBody, request: Request,
         # **只列这个令牌调得动的工具**。列出一个调用必然 401 的工具，
         # 对面的 Agent 只会反复重试然后给用户一个说不清的失败。
         return {"jsonrpc": "2.0", "id": body.id, "result": {
-            "tools": shared_tools.listed(scopes),
+            "tools": shared_tools.listed(scopes) + (business.listed(business.catalog(row)) if "turn" in row else []),
         }}
 
     if method == "tools/call":
         name = str(params.get("name") or "")
         spec = shared_tools.TOOLS.get(name)
-        if not spec:
-            raise HTTPException(404, f"未知工具：{name}")
-        # 按工具**各自声明的 scope** 校验，而不是入口处一刀切。
-        row = _auth(request, authorization, need=spec.scope)
+        scope = spec.scope if spec else "read"
+        row = _auth(request, authorization, need=scope)
         from app.core import audit
-        result = await shared_tools.call(name, params.get("arguments", {}))
+        args = params.get("arguments", {})
+        if spec:
+            result = await shared_tools.call(name, args)
+        elif "turn" in row and (entry := business.catalog(row).get(name)):
+            result = await business.call(row, entry, args)
+        else:
+            raise HTTPException(404, "未授权或未知的工具")
         audit.record("mcp", "tools/call", target=name, actor_name=str(row.get("name") or ""),
                      outcome="error" if result["isError"] else "ok")
         # 只核验，不重复写最后使用时间或扣第二次限流额度。外部已发送的动作不能回撤。
-        active = mcp_tokens.peek((authorization or "")[7:].strip())
+        key = (authorization or "")[7:].strip()
+        active = business.resolve(key) if "turn" in row else mcp_tokens.peek(key)
         if (not active or active["id"] != row["id"]
-                or spec.scope not in (active.get("scopes") or "").split(",")):
+                or scope not in (active.get("scopes") or "").split(",")):
             raise HTTPException(401, "MCP 授权已变化，已发送操作请另行核实")
         return {"jsonrpc": "2.0", "id": body.id,
                 "result": result}

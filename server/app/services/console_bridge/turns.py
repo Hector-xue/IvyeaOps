@@ -102,7 +102,19 @@ def _session_dir(session_id: str) -> str:
 
 async def _attempt(q: asyncio.Queue, frames: TurnFrames, backend: Any, req: ChatRequest) -> None:
     """跑一遍。撞上限抛 AgentError(kind=limit)，由 _produce 决定换号重来还是排队到重置。"""
-    if hasattr(backend, "chat"):
+    if not req.use_tools:
+        from app.services.agent_backends.protocol import TextRequest
+        text_req = TextRequest(prompt=history_prompt(req.history, req.message), system=req.system,
+                               retrieval=req.retrieval, model=req.model, reasoning_effort=req.reasoning_effort)
+        async for text in backend.generate(text_req):
+            for chunk in frames.feed({"kind": "text", "text": text}):
+                await q.put(chunk)
+        if not frames.text.strip():
+            raise AgentError(backend.id, "没有收到回答", kind="unconfirmed")
+        for chunk in frames.feed({"kind": "done", "text": frames.text}):
+            await q.put(chunk)
+        return
+    if req.persist and hasattr(backend, "chat"):
         async for ev in backend.chat(req):
             for chunk in frames.feed(ev):
                 await q.put(chunk)
@@ -116,7 +128,7 @@ async def _attempt(q: asyncio.Queue, frames: TurnFrames, backend: Any, req: Chat
     progress = _ProgressPump(q, frames)
     res = await backend.run_task(TaskRequest(
         prompt=history_prompt(req.history, req.message), system=req.system,
-        cwd=req.cwd or None, write=req.write, timeout=req.timeout, on_progress=progress,
+        cwd=req.cwd or None, write=req.write, timeout=req.timeout, on_progress=progress, skill=req.skill,
         model=req.model, reasoning_effort=req.reasoning_effort))
     for ev in res.events or []:
         if ev.get("type") == "tool_use":
@@ -181,7 +193,9 @@ async def _produce(q: asyncio.Queue, frames: TurnFrames, backend: Any, req: Chat
     try:
         for attempt in range(limits.MAX_SWITCHES + 1):
             try:
-                await _attempt(q, frames, backend, req)
+                from app.services.shared_layer.business import console_access
+                with console_access(req.write and not req.approve_writes):
+                    await _attempt(q, frames, backend, req)
                 break
             except AgentError as exc:
                 if frames.steps:
@@ -201,7 +215,7 @@ async def _produce(q: asyncio.Queue, frames: TurnFrames, backend: Any, req: Chat
             await q.put(chunk)
         until = stop.rec.until or stop.exc.resets_at
         at = None
-        if until and resume_ctx is not None:
+        if until and req.persist and resume_ctx is not None:
             at = later.schedule(session_id, until, str(resume_ctx.get("principal") or ""), resume_ctx)
         hint = (f"{limits.when(at)} 左右会在这条会话里自动接着做；在这之前你发新消息就以你的为准"
                 if at else "额度重置后在这条会话里说「继续」就能接着做")
@@ -228,8 +242,9 @@ async def _produce(q: asyncio.Queue, frames: TurnFrames, backend: Any, req: Chat
         try:
             who = str((resume_ctx or {}).get("principal") or "")
             failed = failed or any(row["status"] != "ok" for row in frames.recorded_steps())
-            store.finish_turn(session_id, turn, extensions.answer_for(session_id, who, frames.answer()),
-                              frames.recorded_steps(), failed=failed, native_id=frames.native_id)
+            if req.persist:
+                store.finish_turn(session_id, turn, extensions.answer_for(session_id, who, frames.answer()),
+                                  frames.recorded_steps(), failed=failed, native_id=frames.native_id)
         except Exception:  # noqa: BLE001
             logger.exception("外部智能体会话落库失败")
         with _LIVE_LOCK:
@@ -287,20 +302,28 @@ def prepare(payload: dict[str, Any], principal: str, hooks: Optional[Hooks] = No
         pick = tuning.resolve(backend, effort, str(payload.get("message") or ""), model=model,
                               **tuning.chat_signals(payload))
         effort = pick["reasoning_effort"]
-    later.cancel(sid)       # 排着「到点接着做」的会话，用户自己先开口了：以他的为准
+    persist = payload.get("persist") is not False
+    use_tools = payload.get("use_tools") is not False
     cwd = str(payload.get("workspace") or "")
-    row = store.ensure_session(sid, agent_id, cwd or _session_dir(sid), principal)
+    if persist:
+        later.cancel(sid)
+        row = store.ensure_session(sid, agent_id, cwd or _session_dir(sid), principal)
+    else:
+        row = {"cwd": cwd}
     caps = backend.capabilities() if hasattr(backend, "capabilities") else Capabilities()
-    write, approvals, notice = mode_of(payload, caps)
-    chat_native = hasattr(backend, "chat")
+    write, approvals, notice = mode_of(payload, caps) if use_tools else (False, False, "")
+    chat_native = persist and use_tools and hasattr(backend, "chat")
+    if approvals and not chat_native:
+        raise AgentError(agent_id, "此模式无法逐步审批，请使用任务台持久会话")
     extra = _attachments_text(payload)
     message = str(payload.get("message") or "") + (f"\n\n{extra}" if extra else "")
     # 业务给自己的会话补的系统提示（Bot「家」会话：分身说明 + 它记下的，见 extensions）
     system = str(payload.get("system") or "") + extensions.system_for(sid, principal)
     req = ChatRequest(
         message=message, system=system, resume=row.get("native_id") or "", model=model, reasoning_effort=effort,
-        cwd=row["cwd"], write=write,
-        history=[] if chat_native else store.history(sid))
+        cwd=row["cwd"], write=write, skill=str(payload.get("skill") or ""),
+        use_tools=use_tools, persist=persist, retrieval=bool(payload.get("inject_retrieval", True)),
+        history=store.history(sid) if not chat_native and payload.get("session_id") else [])
     return Prepared(sid, backend, req, TurnFrames(sid, det.label, model or model_chip(det)), notice, str(payload.get("message") or ""),
                     approvals=approvals and chat_native,
                     questions=bool(payload.get("interactive")) and caps.questions and chat_native,
@@ -312,7 +335,7 @@ def prepare(payload: dict[str, Any], principal: str, hooks: Optional[Hooks] = No
 async def stream(p: Prepared) -> AsyncIterator[Any]:
     """帧流（(事件名, 数据) 或 HEARTBEAT）。调用方先 prepare（失败要在开流之前报；拿到会话 id 好登记归属）。"""
     sid, backend, req, frames, notice = p.session_id, p.backend, p.req, p.frames, p.notice
-    turn = store.begin_turn(sid, p.user_text)
+    turn = store.begin_turn(sid, p.user_text) if req.persist else -1
     loop = asyncio.get_running_loop()
     q: asyncio.Queue = asyncio.Queue()
     start = frames.start(read_only=not req.write)

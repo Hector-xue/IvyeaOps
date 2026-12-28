@@ -1,0 +1,184 @@
+"""Tool transport tests on an isolated warehouse. No model, subscription or supplier."""
+import asyncio
+import csv
+import io
+import json
+from pathlib import Path
+import runpy
+
+import httpx
+import pytest
+
+from app.core import hub_settings, security
+from app.core.config import settings
+from app.main import app
+from app.services import mcp_tokens
+from app.services.agent_backends import codex, registry, tuning
+from app.services.agent_backends.protocol import Detection
+from app.services.bi import warehouse
+from app.services.console_bridge import store
+from app.services.shared_layer import business
+
+QUERY = dict(source="api", sids="41", start="2026-11-08", end="2026-11-14")
+ORIGIN = "http://localhost:8001"
+
+
+@pytest.fixture
+def ledger(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    monkeypatch.setattr("app.main._ALLOWED", {ORIGIN})
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "isolated"))
+    hub_settings.save({"bi_currency": "USD", "global_agent": "codex"})
+    source = Path(__file__).resolve().parents[2] / "docs/qa-audit/checks/business_model.py"
+    fixture = runpy.run_path(str(source))
+    fixture["seed"](warehouse)
+    mcp_tokens.init_db()
+    cookie = security.issue_session("admin", "admin")
+    cu = security.current_user.set(security.require_user_info(cookie))
+    ck = security.current_session.set(security.session_digest(cookie))
+    try:
+        yield cookie, fixture["CASES"]
+    finally:
+        security.current_user.reset(cu)
+        security.current_session.reset(ck)
+
+
+def client():
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=ORIGIN)
+
+
+async def rpc(c, key, method, status=200, **params):
+    res = await c.post("/api/mcp", headers={"Authorization": "Bearer " + key},
+                       json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+    assert res.status_code == status, res.text
+    if status == 200:
+        return res.json()["result"]
+
+
+async def call(c, key, name, args, *, error=False):
+    result = await rpc(c, key, "tools/call", name=name, arguments=args)
+    assert result["isError"] is error, result
+    return json.loads(result["content"][0]["text"])
+
+
+def test_read_scope_and_revocation(ledger):
+    async def run():
+        async with client() as c:
+            old = mcp_tokens.issue("fixture", scopes=["read", "write"])["token"]
+            assert not any(t["name"] == "bi_query" for t in (await rpc(c, old, "tools/list"))["tools"])
+            await rpc(c, old, "tools/call", status=404, name="bi_query", arguments=QUERY)
+            with business.console_access(False):
+                key = business.handle()
+                assert key
+                names = {t["name"] for t in (await rpc(c, key, "tools/list"))["tools"]}
+                assert {"bi_query", "bi_margin_diagnosis", "keyword_strategy", "store_profit", "store_inventory",
+                        "lingxing_dashboard", "lingxing_read", "lingxing_datasets", "bi_status",
+                        "data_sources_local_report", "data_sources_local_advice", "data_sources_warehouse",
+                        "ivyea_datasource_call", "ivyea_ops_read_result", "ivyea_ops_task"} <= names
+                assert not {"ivyea_memory_save", "lingxing_operate", "bi_sync"} & names
+                await rpc(c, key, "tools/call", status=401, name="ivyea_memory_save", arguments={})
+                await rpc(c, key, "tools/call", status=404, name="lingxing_operate", arguments={})
+                for args in ({"sid": 41}, {"sids": [41]}, {"end": False}, {"offset": True}):
+                    await call(c, key, "bi_query", args, error=True)
+                await call(c, key, "keyword_strategy", {"query": "fixture"}, error=True)
+                await call(c, key, "keyword_strategy", {"job_id": "  "}, error=True)
+                security.revoke_session(ledger[0])
+                await rpc(c, key, "tools/list", status=401)
+            await rpc(c, key, "tools/list", status=401)
+    asyncio.run(run())
+
+
+def test_original_fixture_and_wire_contract(ledger):
+    async def run():
+        async with client() as c:
+            with business.console_access(False):
+                key = business.handle()
+                total = (await call(c, key, "bi_query", QUERY))["result"]
+                assert total["currency"] == "USD" and total["complete_days"] == 7
+                assert (total["prev"]["totals"]["amount"], total["totals"]["amount"]) == (1960, 1680)
+                assert (total["prev"]["totals"]["volume"], total["totals"]["volume"]) == (98, 84)
+                assert total["movers"]["down"][0]["amount_delta"] == -560
+                row, = (await call(c, key, "bi_query", dict(QUERY, view="asin", q="B00000002B")))["result"]["rows"]
+                assert row["volume_up_profit_down"] and row["predict_gross_profit_delta"] == -84
+                assert (row["spend"], row["ad_sales_amount"]) == (168, 504)
+                for k, want in dict(acos=1/3, tacos=.2, roas=3, refund_rate=1/3, return_rate=1/6,
+                                    tacos_prev=.3, ad_sales_share=.6, ad_sales_share_prev=.9,
+                                    return_rate_prev=.25, margin_prev=.2, margin=1/30).items():
+                    assert row[k] == pytest.approx(want)
+                m = (await call(c, key, "bi_margin_diagnosis", QUERY))["result"]
+                assert (m["profit_prev"], m["profit"]) == (252, 168)
+                assert m["delta_pts"] == pytest.approx(-20/7)
+                assert (await call(c, key, "lingxing_datasets", {}))["result"]
+                for name in ("data_sources_warehouse", "bi_status"):
+                    assert (await call(c, key, name, {}))["ok"]
+                for name in ("store_inventory", "store_profit", "lingxing_dashboard"):
+                    result = await call(c, key, name, {"source": "web"}, error=True)
+                    assert not result["ok"]
+                await call(c, key, "data_sources_local_report", {"kind": "keywords_7d"}, error=True)
+                total_reply = await call(c, key, "bi_query", QUERY)
+                rid = total_reply["truncated"]["result_id"]
+                page = await call(c, key, "ivyea_ops_read_result", dict(result_id=rid, path="series", limit=3))
+                assert len(page["rows"]) == 3 and page["next_offset"] == 3
+            with business.console_access(False):
+                await call(c, business.handle(), "ivyea_ops_read_result", {"result_id": rid}, error=True)
+            await rpc(c, key, "tools/list", status=401)
+            c.cookies.set(settings.session_cookie_name, ledger[0])
+            api = (await c.get("/api/bi/table", params=QUERY)).json()
+            assert {x["asin"]: x["amount"] for x in api["rows"]} == {"B00000001A": 840, "B00000002B": 840}
+            csv_text = (await c.get("/api/bi/export", params=QUERY)).content.decode("utf-8-sig")
+            assert sum(float(r["销售额（USD）"]) for r in csv.DictReader(io.StringIO(csv_text))) == 1680
+    asyncio.run(run())
+
+
+def test_console_adapter_transport_only(ledger, monkeypatch):
+    """Scripted CLI events test wiring, never scored as autonomous reasoning."""
+    assert registry.current_id() == "codex"
+    backend = registry.current()
+    monkeypatch.setattr(registry, "detect", lambda k: Detection(k, "Codex", ready=True))
+    monkeypatch.setattr(backend, "_binary", lambda: "fixture-codex")
+    monkeypatch.setattr(backend, "tuning", lambda *a, **kw: tuning.Options(
+        levels=("max",), models={"fixture-model": ("max",)}))
+    seen = []
+
+    async def transport(run):
+        assert run.argv[run.argv.index("-m")+1] == "fixture-model"
+        assert 'model_reasoning_effort="max"' in run.argv
+        assert "read-only" in run.argv
+        key = run.env["IVYEA_OPS_MCP_TOKEN"]
+        assert key not in str(run.argv) and ledger[1][len(seen)] in run.stdin_data.decode()
+        if seen:
+            assert "fixture-receipt-1" in run.stdin_data.decode()
+        seen.append(key)
+        async with client() as c:
+            assert "tools" in (await rpc(c, key, "initialize"))["capabilities"]
+            assert "bi_query" in {t["name"] for t in (await rpc(c, key, "tools/list"))["tools"]}
+            result = await rpc(c, key, "tools/call", name="bi_query", arguments=QUERY)
+            assert result["isError"] is False
+        yield json.dumps({"type": "item.completed", "item": {"type": "mcp_tool_call", "id": "t",
+                          "server": "ivyea-ops", "tool": "bi_query", "arguments": QUERY, "result": result}})
+        yield json.dumps({"type": "item.completed", "item": {"type": "agent_message",
+                          "text": "fixture-receipt-" + str(len(seen))}})
+        run.returncode = 0
+        yield '{"type":"turn.completed"}'
+
+    monkeypatch.setattr(codex.CliRun, "lines", transport)
+
+    async def run():
+        async with client() as c:
+            c.cookies.set(settings.session_cookie_name, ledger[0])
+            sid = ""
+            for i, question in enumerate(ledger[1], 1):
+                payload = {"message": "请查本机数据仓，领星 API 来源，店铺编号 41，2026-11-08 至 2026-11-14。" + question,
+                           "model": "fixture-model", "reasoning_effort": "max", "session_id": sid}
+                response = await c.post("/api/ivyea-agent/chat/stream", headers={"Origin": ORIGIN}, json=payload)
+                assert response.status_code == 200, response.text
+                frames = [json.loads(s[5:]) for s in response.text.splitlines() if s.startswith("data:")]
+                sid = frames[0]["session_id"]
+                assert frames[0]["reasoning_effort"] == "max"
+                assert frames[-1]["text"] == f"fixture-receipt-{i}", frames
+                assert store.session(sid)["agent"] == "codex"
+                assert store.history(sid)[-1]["content"] == frames[-1]["text"]
+                assert len(store.detail(sid)["steps"]) == i
+                await rpc(c, seen[-1], "tools/list", status=401)
+            assert len(set(seen)) == 3
+    asyncio.run(run())

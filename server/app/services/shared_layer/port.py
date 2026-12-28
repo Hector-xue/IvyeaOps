@@ -16,7 +16,10 @@ logger = logging.getLogger("ivyea.services.shared_layer.port")
 
 class SharedLayerPort:
     def shared_server(self, agent_id: str, label: str) -> Optional[SharedServer]:
-        from . import endpoint
+        from . import business, endpoint
+        handle = business.handle()
+        if handle is not None:
+            return SharedServer(name=endpoint.SERVER_NAME, url=endpoint.local_url(), token=handle) if handle else None
         return SharedServer(name=endpoint.SERVER_NAME, url=endpoint.local_url(),
                             token=endpoint.token_for(agent_id, label))
 

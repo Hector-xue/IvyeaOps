@@ -186,6 +186,11 @@ class ChatRequest:
     goal_mode: bool = False
     model: str = ""
     reasoning_effort: str = ""
+    # 只传本轮用户明确选择的技能，由适配器经共享层核验并加载。
+    skill: str = ""
+    use_tools: bool = True
+    persist: bool = True
+    retrieval: bool = True
 
 
 #: chat() 吐出的事件，各家翻译成这几种（kind 字段）：

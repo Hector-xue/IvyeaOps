@@ -164,6 +164,7 @@ def derive(m: Dict[str, Any]) -> Dict[str, Any]:
         tacos=_div(g("spend"), g("amount")),
         roas=_div(g("ad_sales_amount"), g("spend")),
         ad_order_share=_div(g("ad_order_quantity"), g("order_items")),
+        ad_sales_share=_div(g("ad_sales_amount"), g("amount")),
         margin=_div(g("predict_gross_profit"), g("amount")),
         settled_margin=_div(g("gross_profit"), g("amount")),
         refund_rate=_div(g("return_count"), g("volume")),
@@ -319,7 +320,10 @@ def _table_rows(dim: str, start: str, end: str, sids: Optional[List[int]], *,
         present = {(r["sid"], r["k"]) for r in rows}
         for r in grouped(*prev_range(start, end)):
             pair = (r["sid"], r["k"])
-            prev[pair] = {k: r[k] for k in ("amount", "volume", "predict_gross_profit", "gross_profit", "return_count")}
+            metrics = derive(dict(r))
+            prev[pair] = {k: metrics[k] for k in (
+                "amount", "volume", "predict_gross_profit", "gross_profit", "spend", "ad_sales_amount",
+                "acos", "tacos", "roas", "ad_sales_share", "ad_cvr", "margin", "refund_rate", "return_rate")}
             if pair not in present:
                 # 仅沿用身份，上期的库存、比率和评分不能进入本期。
                 item = {k: r[k] for k in ("sid", "k", "parent_asin", "parent_changed")}
@@ -354,7 +358,9 @@ def _table_rows(dim: str, start: str, end: str, sids: Optional[List[int]], *,
             for field in ("amount", "volume", "predict_gross_profit", "gross_profit"):
                 # 仅日表完整且上期整组不存在时记零，已有行中的未知值不能补零。
                 m[field + "_prev"] = prior.get(field, 0.0)
-            m["refund_rate_prev"] = _div(prior.get("return_count"), prior.get("volume"))
+            for field in ("spend", "ad_sales_amount", "acos", "tacos", "roas", "ad_sales_share",
+                          "ad_cvr", "margin", "refund_rate", "return_rate"):
+                m[field + "_prev"] = prior.get(field)
             before = m["amount_prev"]
             delta = (float(Decimal(str(m["amount"])) - Decimal(str(before)))
                      if before is not None and m["amount"] is not None else None)

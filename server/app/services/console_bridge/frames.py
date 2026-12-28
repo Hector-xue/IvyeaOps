@@ -86,7 +86,7 @@ class TurnFrames:
             from app.services.agent_backends.receipts import message_state
             name = "mcp_call_tool" if step.get("server") else step["name"]
             status = message_state(name, ev.get("content"))
-            if not ev.get("ok", True) and status not in ("partial", "timeout", "cancelled"):
+            if not ev.get("ok", True) and not status:
                 status = "error"
             step = {**step, "status": status or "ok", "receipt_checked": True,
                     "ms": int((time.monotonic() - began) * 1000) if began else None}

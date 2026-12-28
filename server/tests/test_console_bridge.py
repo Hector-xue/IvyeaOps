@@ -716,3 +716,53 @@ def test_long_failed_answer_carries_warning_in_next_prompt(monkeypatch):
     asyncio.run(_collect(prep))
     assert "核对回执" in F.history_prompt(store.history(prep.session_id), "继续")
     assert store.detail(prep.session_id)["messages"][-1]["content"] == "原文" * 3000
+
+
+def test_non_streaming_external_turn_keeps_engine_and_rejects_other_owner(monkeypatch, tmp_path):
+    from app.core.errors import ServiceError
+    from app.routers import ivyea_agent as router
+    from app.services import agent_console as ac
+    from app.core import security
+
+    backend = _StreamBackend([{"kind": "done", "text": "答复"}])
+    _route_env(monkeypatch, tmp_path, backend)
+    monkeypatch.setattr(security, "is_admin", lambda: False)
+    monkeypatch.setattr(router.svc, "chat", lambda *a: pytest.fail("不应转给原生服务"))
+    first = router.chat(ac.ChatBody(message="分析"), None, ALICE["email"])
+    assert first["ok"] and first["text"] == "答复"
+    sid = first["session_id"]
+    assert sid.startswith("ext-") and len(backend.reqs) == 1
+    monkeypatch.setattr(turns.registry, "current_id", lambda: "ivyea")
+    second = ac.ChatBody(message="继续", session_id=sid)
+    with pytest.raises(ServiceError) as exc:
+        router.chat(second, None, BOB["email"])
+    assert exc.value.status_code == 403
+    assert router.chat(second, None, ALICE["email"])["ok"]
+    assert len(backend.reqs) == 2 and store.detail(sid)["turns"]["total"] == 2
+
+
+def test_external_nonpersistent_and_tool_free_turns(monkeypatch, tmp_path):
+    from app.routers import ivyea_agent as router
+    from app.services import agent_console as ac
+    from app.services.agent_backends.tuning import Options
+
+    class Backend:
+        def tuning(self, *a, **kw):
+            return Options(("low",), "test", {"test": ("low",)})
+
+        async def run_task(self, req):
+            assert req.model == "test"
+            return TaskResult("工具轮")
+
+        async def generate(self, req):
+            assert not req.retrieval and req.reasoning_effort == "low"
+            yield "纯文本"
+
+    _route_env(monkeypatch, tmp_path, Backend())
+    monkeypatch.setattr(router.svc, "chat", lambda *a: pytest.fail("不应转给原生服务"))
+    for use_tools in (True, False):
+        body = ac.ChatBody(message="分析", model="test", reasoning_effort="low",
+                           use_tools=use_tools, persist=False, inject_retrieval=False)
+        reply = router.chat(body, None, ALICE["email"])
+        assert reply["text"] == ("工具轮" if use_tools else "纯文本")
+    assert not store.listing(ALICE["email"], False)
