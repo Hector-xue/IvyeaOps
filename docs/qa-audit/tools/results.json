@@ -4940,6 +4940,7 @@
    "sort",
    "order",
    "limit",
+   "offset",
    "q"
   ],
   "required": [],
