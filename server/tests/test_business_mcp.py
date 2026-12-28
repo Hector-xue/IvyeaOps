@@ -76,6 +76,9 @@ def test_read_scope_and_revocation(ledger):
                 notice = await c.post("/api/mcp", headers={"Authorization": "Bearer " + key},
                                       json={"jsonrpc": "2.0", "method": "notifications/initialized"})
                 assert notice.status_code == 202 and not notice.content
+                from app.services.shared_layer.guide import for_external
+                guide = for_external("")
+                assert "只说明影响结论的缺口" in guide and "不列无关的内部工具名" in guide
                 listing = {t["name"]: t for t in (await rpc(c, key, "tools/list"))["tools"]}
                 names = set(listing)
                 for tool in ("bi_query", "bi_status", "bi_margin_diagnosis", "ivyea_ops_read_result"):
