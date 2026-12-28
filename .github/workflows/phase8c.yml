@@ -58,8 +58,14 @@ jobs:
         if: always()
         working-directory: server
         run: |
-          python -m pytest -q --tb=short --timeout=90 --junitxml="$RUNNER_TEMP/transport.xml" tests/test_{business_mcp,shared_layer,adapter_codex_terminal,agent_backends,console_bridge,task_tuning,global_agent_api,bridge_csrf_exempt,report_history,history_protocol,architecture,schedules,schedule_feedback,audit_follows_global_and_sources,custom_data_source,custom_source_rest,bots_sources}.py app/tests/test_{ivyea_agent_integration,model_switcher}.py
+          python -m pytest -q --tb=short --timeout=90 --junitxml="$RUNNER_TEMP/transport.xml" tests/test_{business_mcp,business_samples,shared_layer,skill_parameters,skill_terminal_receipts,skill_tools_spec,adapter_codex_terminal,agent_backends,console_bridge,task_tuning,global_agent_api,bridge_csrf_exempt,report_history,history_protocol,architecture,schedules,schedule_feedback,audit_follows_global_and_sources,custom_data_source,custom_source_rest,bots_sources}.py app/tests/test_{ivyea_agent_integration,model_switcher}.py
           python ../docs/qa-audit/checks/gate.py junit "$RUNNER_TEMP/transport.xml"
+      - name: Failed install, service lifecycle and synchronization markers
+        if: always()
+        working-directory: server
+        run: |
+          python -m pytest -q --timeout=90 --tb=short --junitxml="$RUNNER_TEMP/upgrade.xml" tests/test_config_robustness.py tests/test_frozen_agent_serve.py app/tests/test_vision_tier_chain.py -k 'upgrade_agent or auto_sync or frozen_upgrade'
+          python ../docs/qa-audit/checks/gate.py junit "$RUNNER_TEMP/upgrade.xml"
       - name: Business, pairing, browser, audit and recovery
         if: always()
         working-directory: server

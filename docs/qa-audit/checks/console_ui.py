@@ -107,18 +107,23 @@ def verify(engine, out):
                 try:
                     q = "核对领星 API 来源店铺 41，2026-11-08 至 14 日的销售额。"
                     field = page.locator(".cc-composer textarea")
+                    field.wait_for()
+                    dialog = page.locator(".app-dialog-backdrop").filter(has_text="板块整理了一遍")
+                    if dialog.is_visible():
+                        dialog.get_by_role("button", name="知道了").click()
                     field.fill(q)
                     with page.expect_response("**/api/ivyea-agent/chat/stream") as received:
                         page.locator(".cc-send").click()
                     response = received.value
                     assert response.ok, response.status
                     frames = [json.loads(s[5:]) for s in response.text().splitlines() if s.startswith("data:")]
+                    assert frames and frames[0].get("session_id"), frames
                     sid = frames[0]["session_id"]
-                    assert sid.startswith("ext-codex-") and frames[0]["read_only"]
+                    assert sid.startswith("ext-codex-") and frames[0]["read_only"], frames[0]
                     text = "合成工具回执 · USD 1680 · 无模型"
                     assert text in frames[-1].get("text", ""), frames[-1]
                     expect(page.locator("body")).to_contain_text(text)
-                    history = ctx.request.get(origin + "/api/ivyea-agent/chat/sessions/" + sid).json()
+                    history = ctx.request.get(origin + "/api/ivyea-agent/chat/sessions/" + sid).json()["session"]
                     assert history["messages"][-1]["content"] == frames[-1]["text"] and history["messages"][0]["content"] == q
                     assert any(step["name"] == "bi_query" and step["status"] == "ok" for step in history["steps"])
                     page.goto(origin + "/console?session=" + sid)

@@ -291,7 +291,7 @@ _TOOLS: tuple[Tool, ...] = (
                   "tool": {"type": "string", "description": "只看这几个工具的完整参数说明，逗号分隔"}}, ["source"]),
          "read", _datasource_tools, "数据"),
     Tool("ivyea_datasource_call",
-         "调用数据源的原生工具取真实数据（密钥由 IvyeaOps 保管，不经过你）。"
+         "调用已登记的只读取数工具，可能消耗供应商额度。先核实适用站点、授权和工具参数。"
          "例：source=sorftime, tool=keyword_detail, arguments={keyword, keyword_support_site}。",
          _schema({"source": {"type": "string"}, "tool": {"type": "string"},
                   "arguments": {"type": "object", "description": "该工具的参数"}}, ["source", "tool"]),
@@ -352,6 +352,8 @@ async def call(name: str, args: dict) -> dict:
     try:
         if not isinstance(args, dict):
             raise ValueError("arguments 应为对象")
+        if args.keys() - tool.input_schema["properties"].keys():
+            raise ValueError("请按工具声明传参，不接受额外字段")
         for key in tool.input_schema.get("required", []):
             if not isinstance(args.get(key), str) or not args[key].strip():
                 raise ValueError(f"{key} 应为非空字符串")

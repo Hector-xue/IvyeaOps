@@ -22,6 +22,40 @@ _RESULT_MAX = 60_000
 turn_result: ContextVar[Any] = ContextVar("shared_result", default=None)
 
 
+# Provider catalogs can include mutations (e.g. favorite_keyword). Never let a
+# read token pass an arbitrary method to a provider, even on a cache hit.
+_BUILTIN_READS = {
+    "sorftime": frozenset({
+        "ali1688_similar_product", "category_keywords", "category_name_search",
+        "category_report", "category_report_from_history", "category_search_from_product_name",
+        "category_search_from_top_node", "category_tree", "category_trend",
+        "competitor_product_keywords", "get_favorite_keyword", "get_favorite_keyword_dict",
+        "get_time", "keyword_detail", "keyword_extends",
+        "keyword_list", "keyword_list_from_history", "keyword_search_results",
+        "keyword_trend", "potential_product", "product_detail",
+        "product_ranking_trend_by_keyword", "product_report", "product_reviews",
+        "product_search", "product_search_from_history", "product_traffic_terms",
+        "product_trend", "product_variations", "search_categories_broadly",
+        "similar_product_feature", "tiktok_author", "tiktok_category_name_search",
+        "tiktok_category_report", "tiktok_product_detail", "tiktok_product_trend",
+        "tiktok_product_video", "tiktok_product_video_author", "tiktok_similar_product",
+        "walmart_category_report_by_node_id", "walmart_get_favorite_keyword", "walmart_get_favorite_keyword_dict",
+        "walmart_keyword_detail", "walmart_keyword_extends", "walmart_keyword_list",
+        "walmart_keyword_search_results", "walmart_product_detail_by_product_id", "walmart_product_traffic_terms",
+        "walmart_product_trend_by_product_id", "walmart_product_variations_by_product_id", "product_detail_list",
+    }),
+    "sellersprite": frozenset({
+        "keyword_research", "keyword_research_trends", "aba_research_trend", "keyword_purchases",
+        "asin_detail", "asin_sales_trend", "traffic_keyword_stat", "market_research",
+        "market_product_concentration",
+    }),
+}
+
+
+def _reads(source: str, cfg: dict) -> set | frozenset:
+    return _BUILTIN_READS[source] if source in _BUILTIN_READS else _registered(cfg)
+
+
 def _registered(cfg: dict) -> set:
     names = set()
     for spec in (cfg.get("capabilities") or {}).values():
@@ -104,9 +138,8 @@ async def list_tools(source: str, query: str = "", names: Optional[list[str]] = 
     cfg = _config(source)
     async with _tx.session(cfg) as state:
         tools = await _tx.list_tools(state)
-    if source not in _LABELS:
-        allowed = _registered(cfg)
-        tools = [t for t in tools if t.get("name") in allowed]
+    allowed = _reads(source, cfg)
+    tools = [t for t in tools if t.get("name") in allowed]
     if names:
         wanted = set(names)
         found = [{"name": t.get("name"), "description": str(t.get("description") or "")[:1500],
@@ -131,7 +164,7 @@ async def call(source: str, tool: str, arguments: dict) -> Any:
     if not tool:
         raise ValueError("tool 不能为空")
     cfg = _config(source)
-    if source not in _LABELS and tool not in _registered(cfg):
+    if tool not in _reads(source, cfg):
         raise PermissionError("这项工具没有登记为取数能力")
     args = _normalize(source, arguments or {})
     wh = warehouse.for_source(source, "relay")   # 数据仓（和报告那条分开存：客户端不同，返回形状不保证一样）：有效期内问过同样的就直接给，不再扣数据源的点

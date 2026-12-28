@@ -102,3 +102,22 @@ def test_sync_text_entry_works_inside_a_running_loop(monkeypatch):
     async def inside():
         return ai.generate_text_sync("b")
     assert asyncio.run(inside()) == "摘要:b:True"
+
+
+def test_read_projection_before_cache_and_dispatch(fake_mcp, monkeypatch):
+    from app.services import custom_source_mcp, warehouse
+    from app.services.shared_layer import datasources, tools
+
+    async def list_tools(state):
+        return [{"name": n} for n in ("keyword_detail", "favorite_keyword", "unknown_future_method")]
+
+    monkeypatch.setattr(custom_source_mcp, "list_tools", list_tools)
+    monkeypatch.setattr(warehouse, "for_source", lambda *a: pytest.fail("unauthorized cache lookup"))
+    out = asyncio.run(datasources.list_tools("sorftime"))
+    assert [v["name"] for v in out["tools"]] == ["keyword_detail"]
+    for source, name in [("sorftime", "favorite_keyword"), ("sorftime", "unknown_future_method")]:
+        result = asyncio.run(tools.call("ivyea_datasource_call", {"source": source, "tool": name}))
+        assert result["isError"] and "tool" not in fake_mcp
+    for result in ("积分不足，请升级您的套餐", {"_text": "积分不足，请升级您的套餐"}):
+        with pytest.raises(custom_source_mcp.CustomSourceError, match="积分不足"):
+            custom_source_mcp.checked_payload("keyword_detail", result)

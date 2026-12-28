@@ -266,6 +266,9 @@ def test_member_and_scheduled_scope(ledger, monkeypatch):
             assert not {"bi_query", "store_profit", "data_sources_local_report"} & business.catalog(row).keys()
             assert not any(business.allow_shared(row, tool) for tool in
                            ("ivyea_ads_findings", "ivyea_memory_get", "ivyea_skill_read", "ivyea_datasource_call"))
+            from app.services.shared_layer.guide import for_external
+            guide = for_external("", skill="amazon/test")
+            assert all(name not in guide for name in ("ivyea_memory_search", "ivyea_skill_read", "ivyea_datasource"))
             member["permissions"] = []
             assert not business.resolve(business.handle())
     finally:
@@ -276,3 +279,38 @@ def test_member_and_scheduled_scope(ledger, monkeypatch):
         assert row["scopes"] == "read"
         assert not business.allow_shared(row, "ivyea_datasource_call")
         assert "bi_query" in business.catalog(row) and "lingxing_read" not in business.catalog(row)
+
+
+@pytest.mark.parametrize("source,tool", [("sorftime", "keyword_detail"), ("sellersprite", "asin_detail")])
+def test_source_pages_are_scoped_to_one_turn(ledger, monkeypatch, source, tool):
+    from contextlib import asynccontextmanager
+    from app.services import custom_source_mcp, warehouse as cache
+    from app.services.shared_layer import datasources
+
+    @asynccontextmanager
+    async def session(cfg):
+        yield {}
+
+    async def fetch(state, name, args):
+        assert name == tool
+        return {"rows": [{"rank": n, "value": "x" * 100} for n in range(1800)]}
+
+    monkeypatch.setattr(datasources, "_config", lambda name: {"url": "https://fixture.invalid"})
+    monkeypatch.setattr(cache, "for_source", lambda *args: None)
+    monkeypatch.setattr(custom_source_mcp, "session", session)
+    monkeypatch.setattr(custom_source_mcp, "call_tool", fetch)
+
+    async def run():
+        async with client() as c:
+            with business.console_access(False):
+                key = business.handle()
+                out = await call(c, key, "ivyea_datasource_call", {"source": source, "tool": tool})
+                assert (out["source"], out["tool"]) == (source, tool)
+                args = {"result_id": out["truncated"]["result_id"], "path": "rows", "offset": 1798}
+                page = await call(c, key, "ivyea_ops_read_result", args)
+                assert [r["rank"] for r in page["rows"]] == [1798, 1799]
+                assert page["total_rows"] == 1800 and page["next_offset"] is None
+            with business.console_access(False):
+                await call(c, business.handle(), "ivyea_ops_read_result", args, error=True)
+
+    asyncio.run(run())

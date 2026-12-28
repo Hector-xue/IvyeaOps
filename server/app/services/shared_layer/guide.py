@@ -14,13 +14,19 @@ _SHARED = ("你接入了 IvyeaOps 共享层（ivyea-ops 这组 MCP 工具）：�
 
 def for_external(system: str, *, skill: str = "") -> str:
     """原要求 + 共享层用法 + 数据源工具叫法（+ 这次对应的技能：点名让它先读）。"""
+    from .business import allow_shared, handle, resolve, scheduled
+    key = handle()
+    row = resolve(key) if key else None
+
+    def visible(name: str) -> bool:
+        return key is None or bool(row and allow_shared(row, name))
+
     try:
-        hint = tool_name_hint()
+        hint = tool_name_hint() if visible("ivyea_datasource_call") else ""
     except Exception:  # noqa: BLE001 —— 说明拼不出来也不能挡任务
         hint = ""
     skill_line = (f"这次任务有现成的技能 {skill}：开始前先用 ivyea_skill_read 读它，按它的流程和输出格式做。"
-                  if skill and _shared_skill_exists(skill) else "")
-    from .business import handle, scheduled
+                  if skill and visible("ivyea_skill_read") and _shared_skill_exists(skill) else "")
     business = ("经营分析优先核对授权数据仓的来源、店铺、站点、币种、业务日与缺失字段。"
                 "以工具实际返回的范围为准，先检查质量及分页，pending 用 ivyea_ops_task，"
                 "truncated 用 ivyea_ops_read_result，未读完整不得推算合计。"
@@ -31,7 +37,16 @@ def for_external(system: str, *, skill: str = "") -> str:
         if skill:
             limit += "此授权无法读取指定技能，请说明未使用该技能。"
         return "\n\n".join((system.strip(), business, limit))
-    parts = [p for p in (system.strip(), _SHARED, business, skill_line, hint) if p]
+    shared = _SHARED
+    if key is not None:
+        shared = "只用本轮实际列出的工具，不可用的能力请明确说明。"
+        if visible("ivyea_memory_search"):
+            shared += "按需用 ivyea_memory_search 查偏好，用 ivyea_knowledge_search 查知识。"
+        if visible("ivyea_skills_list"):
+            shared += "用 ivyea_skills_list 查适用技能。"
+        if row and row["turn"].write and visible("ivyea_memory_save"):
+            shared += "只有用户明确要求才用 ivyea_memory_save。"
+    parts = [p for p in (system.strip(), shared, business, skill_line, hint) if p]
     return "\n\n".join(parts)
 
 
