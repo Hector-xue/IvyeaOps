@@ -1,5 +1,11 @@
 # 变更与覆盖
 
+## 2026-12-28 第八阶段 B
+
+- 两期日表、父体变更、明细、CSV、Agent 目录及合计见 test_bi_two_periods、test_ops_tool_discovery、test_bi_multiday_reconciliation。business_model.py 仅在隔离托管机上用合成数据观察自主选择，须逐题复核。
+- 广告同页口径、覆盖回退、跨店与延迟归因见 test_ad_detail_integrity。配对读批次、授权与长表见 test_data_gateway、test_desk、test_sprite_paging 及 sprite_capacity.py。维护接口仍为 R4，items 只供明确指定的配对批次。
+- 冷封存和未知回执见 test_cold_reconciliation、test_migration_audit、cold_upgrade.py。新增 Ubuntu 对照选项 --separate-installer，保留原容器门禁。详见 [0131](../decisions/0131-business-evidence.md)。真实会员再采、全程长稳、实机恢复和安全门禁单列。
+
 ## 2026-12-27 第八阶段候选复核
 
 - 领星明细、无商品费用、利润口径、数据仓检索与任务完成条件由 test_lingxing_business_readiness 和 test_ops_tool_discovery 覆盖。卖家精灵分页、样本与浏览器回收由 test_sprite_paging 和 test_sprite_member_contract 覆盖。
