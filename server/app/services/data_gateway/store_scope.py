@@ -72,11 +72,11 @@ def _other_currency_coverage(result):
     stores = warehouse.stores()
     selected = set(result["sids"]) & stores.keys() if result["sids"] else stores.keys()
     counts = {}
-    for (sid, day), state in warehouse.sync_states(selected, current | previous).items():
-        code = state["currency"]
+    for (sid, day), record in warehouse.sync_states(selected, current | previous).items():
+        code = record["currency"]
         if ((day not in current and day not in previous) or code == result["currency"] or code not in CURRENCIES
-                or not state["verified"] or state["status"] != "ok" or state["error"] or state["rows"] <= 0
-                or business_time.quality(day, state["synced_at"], [stores[sid]]) != "complete"):
+                or not record["verified"] or record["status"] != "ok" or record["error"] or record["rows"] <= 0
+                or business_time.quality(day, record["synced_at"], [stores[sid]]) != "complete"):
             continue
         item = counts.setdefault((sid, code), {"sid": sid, "currency": code, "days": 0, "prev_days": 0})
         item["days" if day in current else "prev_days"] += 1
