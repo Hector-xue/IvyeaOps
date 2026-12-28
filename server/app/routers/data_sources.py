@@ -18,7 +18,7 @@ from app.services.data_gateway import cache, downloads, member, products, refres
 from app.services.data_gateway import ad_advice, ad_tasks, report_file, shop_reports, store_boards
 from app.core.errors import ServiceError
 from . import warehouse_operations
-from app.core.security import require_user, require_user_info
+from app.core.security import require_admin, require_user, require_user_info
 from app.services import custom_source_registry as _registry
 from app.services import mcp_oauth as _oauth
 from app.services.data_source_config import (
@@ -205,14 +205,15 @@ def browser_limit(source: str):
 class RefreshCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
     category_path: str = Field(default="", max_length=240)
-    scope: Literal["listing", "performance", "promotion_calendar", "settlement", "fba", "keyword", "own", "competitor", "market",
+    scope: Literal["paired_asin", "paired_keyword", "listing", "performance", "promotion_calendar", "settlement", "fba", "keyword", "own", "competitor", "market",
                    "campaign_1d", "campaign_7d", "campaign_14d", "campaign_30d",
                    "terms_1d","terms_7d","terms_14d","terms_30d","keywords_1d","keywords_7d","keywords_14d","keywords_30d",
                    "products_1d","products_7d","products_14d","products_30d","queries_1d","queries_7d","queries_14d","queries_30d","targets_1d","targets_7d","targets_14d","targets_30d"]
     query: str = Field(default="", max_length=120)
     site: str = ""
     revision: str = Field(pattern="^[a-f0-9]{16}$")
-    action: Literal["enable", "disable", "run", "stop", "ensure"]
+    action: Literal["enable", "disable", "run", "stop", "ensure", "paired_batch"]
+    items: list[str] | None = Field(default=None, min_length=1, max_length=10)
     clock: str = Field(default="08:00", max_length=5)
     zone: str = Field(default="UTC", max_length=64)
 
@@ -224,8 +225,8 @@ def refresh_status(response: Response, scope: str, site: str = "", query: str = 
 
 
 @router.post("/data-sources/refresh")
-def refresh_command(body: RefreshCommand):
-    return refresh.change(**body.model_dump())
+def refresh_command(body: RefreshCommand, actor: str = Depends(require_admin)):
+    return refresh.change(**body.model_dump(), actor=actor)
 
 
 @router.get("/data-sources/lingxing-boards/{kind}")

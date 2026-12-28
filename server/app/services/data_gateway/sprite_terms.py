@@ -160,7 +160,7 @@ def _read(page, query, site, reverse, check, batches=None):
             raise ReadUnavailable(409, "未能核对卖家精灵站点")
 
     guard()
-    before = page.evaluate(_GRID)
+    before = site_browser.grid_signature(page.evaluate(_GRID))
     box.fill(query)
     guard()
     if box.input_value(timeout=12000).strip() != query:
@@ -177,14 +177,16 @@ def _read(page, query, site, reverse, check, batches=None):
             if reverse and parse_qs(urlsplit(page.url).query).get("q") != [query]:
                 continue
             grid = page.evaluate(_GRID)
+            signature = site_browser.grid_signature(grid)
             if (
                 grid
-                and grid != before
-                and grid == prev
+                and signature != before
+                and signature == prev
                 and (not grid["bounds"] or grid["bounds"][0] == len(seen) + 1)
             ):
                 break
-            prev = grid
+            prev = signature
+            del grid
         else:
             raise ReadUnavailable(409, "词表没有稳定显示，已保留原有数据。请核对站点与查询条件")
         guard()
@@ -223,11 +225,10 @@ def _read(page, query, site, reverse, check, batches=None):
         nxt = pager.locator("button.btn-next:visible:enabled")
         if nxt.count() != 1:
             break
-        check()
-        site_browser.check_page_capacity()
-        page.request_gc()
+        before = signature
+        del grid
+        site_browser.prepare_sprite_page(page, check)
         guard()
-        before = grid
         nxt.click()
     if not reverse and query.casefold() not in seen:
         raise ReadUnavailable(409, "未找到与输入完全相同的关键词，请核对原词")

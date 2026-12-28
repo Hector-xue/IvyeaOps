@@ -295,7 +295,7 @@ GET /api/data-sources/ad-tasks | data_sources.local_ad_tasks | R0 | 本机广告
 POST /api/data-sources/ad-tasks | data_sources.local_ad_prepare | R2 | 生成本机建议工单 | 选已核对的关键词或投放，不改广告
 POST /api/data-sources/members/{source}/cap | data_sources.member_cap | R4 | 会员授权保护 | 仅由管理员修改授权
 GET /api/data-sources/refresh | data_sources.web_refresh_status | R0 | 刷新进度 | 查看本机网页报表刷新进度及每日计划
-POST /api/data-sources/refresh | data_sources.web_refresh | R4 | 维护网页刷新 | 管理员操作本机刷新、停止和定时计划
+POST /api/data-sources/refresh | data_sources.web_refresh | R4 | 维护网页刷新 | 管理员操作本机刷新、停止、定时计划和配对电脑只读批次
 GET /api/data-sources/lingxing-boards/{kind} | data_sources.local_board | R0 | 本机店铺看板 | 读本机领星库存、利润、广告或促销
 POST /api/data-sources/lingxing-reports/{kind}/import | data_sources.local_import | R4 | 导入报表 | 管理员选择上传文件
 POST /api/data-sources/ad-advice | data_sources.local_review | R4 | 复核原词 | 人工选择发送到分析模型的词与商品资料

@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import re
 import time
+import zlib
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from app.core.errors import ServiceError
@@ -117,20 +118,27 @@ def _batch(page, site, check, number, offset, previous, **filters):
         page.wait_for_timeout(450)
         _guard(page, site, check)
         if page.locator(".el-loading-mask:visible").count() or not _ready(page, site, number, **filters):
+            last = None
             continue
         texts = page.locator(".el-pagination:visible").all_inner_texts()
         bounds = re.search(r"([\d,]+)\s*-\s*([\d,]+)\s*/\s*([\d,]+)", texts[0]) if len(texts) == 1 else None
         if not bounds:
+            last = None
             continue
         first, tail, total = (int(n.replace(",", "")) for n in bounds.groups())
         if first != offset + 1 or tail < first or tail > total:
+            last = None
             continue
         grid = sprite_research._raw(page, _GRID, site=site, domain=mapping.DOMAINS[site])
-        if len(grid) != tail - offset or grid == previous:
+        signature = site_browser.grid_signature(grid)
+        if len(grid) != tail - offset or signature == previous:
+            last = None
+            del grid
             continue
-        if (grid, total) == last:
+        if (signature, total) == last:
             return grid, total
-        last = grid, total
+        last = signature, total
+        del grid
     raise ReadUnavailable(409, f"第 {number} 页未能核对站点、匹配方式或表格，请稍后刷新")
 
 
@@ -152,13 +160,11 @@ def _category_page(page, site, check, path):
                 has_text=re.compile(r"^\s*" + name + r"\s*$")).click()
             page.wait_for_timeout(350)
     _guard(page, site, check)
-    site_browser.check_page_capacity()
-    page.request_gc()
-    check()
+    site_browser.prepare_sprite_page(page, check)
     page.locator(".filter-sort-popover:visible").get_by_text("确定", exact=True).click()
 
 
-def collect(page, site, check, progress, *, query="", path=""):
+def collect(page, site, check, progress, *, query="", path="", batches=None):
     if query:
         sprite_research._lookup(page, query, site, check)
     else:
@@ -175,28 +181,38 @@ def collect(page, site, check, progress, *, query="", path=""):
             raise ReadUnavailable(409, "类目榜分页跨过读取上限，未发布不完整的分页")
         total = size
         offset += len(grid)
+        # 跨页父体重复是正常变体。缺父体销量等行会被 _items 筛掉，先查原表子体。
+        page_ids = set()
+        for row in grid:
+            ids = sprite_research._child_ids(row)
+            if len(ids) == 1:
+                if ids & page_ids or ids & seen_asins:
+                    raise ReadUnavailable(409, "商品分页存在重复子体，已保留上次记录")
+                page_ids.update(ids)
         data = sprite_research._items(grid, site, detail)
-        # 跨页父体重复是正常变体。任何已识别的重复子体都说明分页不可靠，
-        # 即使部分行缺失父体销量，也不能再跳过整页的重复检查。
+        # 兼容由字段适配器识别出的其他商品列。
         for row in data:
             if row["asin"] in seen_asins:
                 raise ReadUnavailable(409, "商品分页存在重复子体，已保留上次记录")
             seen_asins.add(row["asin"])
+        seen_asins.update(page_ids)
         progress(number, offset, total)
         if path and not any(x.get("path") == path and x.get("category_rank") for x in data) and number == 1:
             raise ReadUnavailable(409, "网页未显示该节点的小类排名，已保留上次记录")
-        items.extend(data)
+        if batches is None:
+            items.extend(data)
+        else:
+            batches.append(zlib.compress(json.dumps(data, ensure_ascii=False).encode(), 1))
+        del data
         if offset == total or number == limit or (path and offset >= NODE_ROWS):
             break
         _guard(page, site, check)
         nxt = page.locator(".el-pagination:visible button.btn-next:visible:enabled")
         if nxt.count() != 1:
             raise ReadUnavailable(409, "未找到下一页，已保留上次记录")
-        before = grid
-        # 长表翻页前请渲染器回收上轮临时对象，再复核任务仍有效。
-        site_browser.check_page_capacity()
-        page.request_gc()
-        check()
+        before = site_browser.grid_signature(grid)
+        del grid
+        site_browser.prepare_sprite_page(page, check)
         nxt.evaluate("e=>e.scrollIntoView({block:'center',behavior:'instant'})")
         check()
         nxt.click(timeout=20000)
@@ -212,11 +228,15 @@ async def fetch(grant, site, progress, *, query="", path=""):
     def read(session, check):
         saved = json.loads(session)
         try:
+            batches = []
             with site_browser.window(member.SPRITE, storage=saved["storage"]) as page:
-                result = collect(page, site, check, progress, query=query, path=path)
+                result = collect(page, site, check, progress, query=query, path=path, batches=batches)
                 check()
                 saved["storage"] = site_browser.capture_session("sellersprite", page)
-                return result, json.dumps(saved, ensure_ascii=False)
+            for block in batches:
+                check()
+                result["items"].extend(json.loads(zlib.decompress(block)))
+            return result, json.dumps(saved, ensure_ascii=False)
         except ServiceError:
             raise
         except Exception as exc:

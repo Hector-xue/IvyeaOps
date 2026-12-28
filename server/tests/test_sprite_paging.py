@@ -153,6 +153,62 @@ def test_page_size_change_must_not_split_page(monkeypatch):
         _rank(monkeypatch, ((row, 100) for row in rows), Page())
 
 
+def test_capacity_measured_after_gc_and_before_each_click(monkeypatch):
+    page = Page()
+
+    def capacity():
+        assert page.events == ["gc"]
+        raise ReadUnavailable(503, "翻页内存不足", "capacity")
+
+    monkeypatch.setattr(site_browser, "check_page_capacity", capacity)
+    with pytest.raises(ReadUnavailable, match="内存不足"):
+        _rank(monkeypatch, iter([([{"path": "1:2", "category_rank": 1, "asin": ASIN}], 2)]), page)
+    assert page.events == ["gc"]
+
+
+def test_rank_child_repetition_detected_even_if_missing_parent_sales(monkeypatch):
+    monkeypatch.setattr(sprite_rank, "_category_page", lambda *args: None)
+    monkeypatch.setattr(sprite_rank, "_guard", lambda *args: None)
+    raw = [{"产品信息": "ASIN: " + ASIN}]
+    pages = iter([(raw, 2), (raw, 2)])
+    monkeypatch.setattr(sprite_rank, "_batch", lambda *args, **kwargs: next(pages))
+    monkeypatch.setattr(sprite_research, "_items", lambda *args: [])
+    monkeypatch.setattr(sprite_research, "_lookup", lambda *args: None)
+    with pytest.raises(ReadUnavailable, match="重复"):
+        sprite_rank.collect(Page(), "US", lambda: None, lambda *args: None, query="desk lamp")
+
+
+def test_category_decompresses_only_after_window_release(grant, monkeypatch):
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+
+    page = Page()
+
+    @contextmanager
+    def window(*args, **kwargs):
+        yield page
+        page.events.append("closed")
+
+    rows = [{"path": "1:2", "category_rank": i, "asin": f"B{i:09d}"} for i in (1, 2)]
+    pages = iter([([r], 2) for r in rows])
+    monkeypatch.setattr(site_browser, "window", window)
+    monkeypatch.setattr(sprite_rank, "_category_page", lambda *args: None)
+    monkeypatch.setattr(sprite_rank, "_guard", lambda *args: None)
+    monkeypatch.setattr(sprite_rank, "_batch", lambda *args, **kwargs: next(pages))
+    monkeypatch.setattr(sprite_research, "_items", lambda rows, *args: rows)
+    unpack = sprite_rank.zlib.decompress
+
+    def observe(block):
+        assert "closed" in page.events
+        page.events.append("unpacked")
+        return unpack(block)
+
+    monkeypatch.setattr(sprite_rank, "zlib", SimpleNamespace(compress=sprite_rank.zlib.compress, decompress=observe))
+    result = asyncio.run(sprite_rank.fetch(grant, "US", lambda *args: None, path="1:2"))
+    assert result["items"] == rows
+    assert page.events == ["gc", "scroll", "next", "closed", "unpacked", "unpacked"]
+
+
 def test_category_initial_request_uses_supported_page_size(monkeypatch):
     class Stop(Exception):
         pass

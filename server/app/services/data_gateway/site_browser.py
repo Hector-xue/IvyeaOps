@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import logging
 import secrets
@@ -231,6 +232,19 @@ def check_page_capacity():
         return
     if free is not None and free < 256 * 1024**2:
         raise web_query.ReadUnavailable(503, "翻页内存不足，本次未读完，已保留上次结果", "capacity")
+
+
+def grid_signature(rows):
+    # 跨页只保存可比较的指纹，不继续持有整张旧表。
+    return hashlib.sha256(json.dumps(rows, ensure_ascii=False, sort_keys=True).encode()).digest()
+
+
+def prepare_sprite_page(page, check):
+    # 上一页的临时对象先交还渲染器。实际翻页前再核对原容量阈值和授权。
+    check()
+    page.request_gc()
+    check_page_capacity()
+    check()
 
 
 def _check_storage(provider, storage):

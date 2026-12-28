@@ -18,6 +18,11 @@ def _raw(page, grid=web_tables._GRID, **options):
     return raw
 
 
+def _child_ids(row):
+    return {v.upper() for key in web_tables._INFO
+            for parent, v in web_tables._product_ids(row.get(key, "")) if not parent}
+
+
 def _items(raw, site, detail=None):
     from ivyea_agent.desk.member import mapping
 
@@ -26,7 +31,7 @@ def _items(raw, site, detail=None):
         meta = row.get("__detail")
         if meta is not None:
             row = {k: v for k, v in row.items() if k != "__detail"}
-        ids = {v.upper() for key in web_tables._INFO for parent, v in web_tables._product_ids(row.get(key, "")) if not parent}
+        ids = _child_ids(row)
         if len(ids) != 1:
             continue
         asin = ids.pop()

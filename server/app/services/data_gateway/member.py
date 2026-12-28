@@ -488,11 +488,13 @@ async def listing_page(grant, read, *, timeout=TIMEOUT):
     return await _browser(routing.LX, grant, claim, read, timeout)
 
 
-async def fetch(source, cfg, kind, query, site, actor, shop="", *, lookup=None):
+async def fetch(source, cfg, kind, query, site, actor, shop="", *, lookup=None, paired_check=None):
     if site not in SITES or kind not in {"asin", "keyword"} or re.search(r"@|https?://|[,，;]", query, re.I):
         raise ServiceError(422, "网页一次只支持一个 ASIN 或关键词")
     if source == routing.LX:
         store_item.validate(shop)
+    if paired_check:
+        paired_check()
     claim, tid = _start(source, cfg, kind, query, site, actor, shop)
     if tid is None:
         def read(session, check):
@@ -502,9 +504,12 @@ async def fetch(source, cfg, kind, query, site, actor, shop="", *, lookup=None):
 
         return await _browser(source, cfg, claim, read)
     error = "会员查询中断，请核对电脑"
+    revoke = True
     end = time.monotonic() + TIMEOUT
     try:
         while time.monotonic() < end:
+            if paired_check:
+                paired_check()
             task = desk.detail(tid)
             if task["status"] == "done":
                 data = sanitize(source, kind, query, site, task["result"], shop)
@@ -517,6 +522,8 @@ async def fetch(source, cfg, kind, query, site, actor, shop="", *, lookup=None):
             raise ServiceError(504, "会员查询超时，已停止")
     except ServiceError as exc:
         error = str(exc)[:200]
+        if paired_check and isinstance(exc, web_query.ReadUnavailable):
+            revoke = False  # 本批取消或过期不能说明会员会话失效。
         raise
     finally:
         if error:
@@ -524,7 +531,7 @@ async def fetch(source, cfg, kind, query, site, actor, shop="", *, lookup=None):
                 desk.cancel(tid, "system")
             except desk.DeskError:
                 pass
-        completed = _end(source, cfg, claim, error)
+        completed = _end(source, cfg, claim, error, revoke=revoke)
     if not completed:
         raise ServiceError(403, "会员授权已撤回，结果已丢弃")
     return data

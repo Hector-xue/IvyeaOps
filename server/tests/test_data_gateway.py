@@ -247,6 +247,107 @@ def test_keyword_member_and_serial_interval(env):
     asyncio.run(run())
 
 
+def test_paired_batch_requires_explicit_bounded_list_and_matching_grant(env, http):
+    path = "/api/data-sources/refresh"
+    enable(env)
+    args = {"scope": "paired_asin", "action": "paired_batch", "site": "US", "items": [ASIN],
+            "revision": member.permission(WEB)["rev"]}
+    assert http.post(path, json=args).status_code == 409
+    member.configure(WEB, enabled=True, node=env.node["id"], cap=None, approved=True, actor="admin", on_demand=True)
+    assert http.post(path, json=args).status_code == 409
+    args.update(revision=member.permission(WEB)["rev"])
+    for bad in ({"items": []}, {"items": [ASIN] * 11}, {"items": [ASIN, "https://example.invalid"]},
+                {"site": "CA"}, {"action": "enable"}, {"action": "run"}, {"scope": "market"},
+                {"scope": "paired_keyword", "items": ["lamp"]}, {"query": "other"}):
+        assert http.post(path, json={**args, **bad}).status_code in (409, 422)
+    assert not queue.list_tasks(limit=1)
+    assert http.post(path, json=args).json()["status"] == "queued"
+    assert http.post(path, json=args).status_code == 409
+    member.connect_browser(WEB, "example", actor="admin", cap=None, on_demand=True, previous=args["revision"])
+    args.update(revision=member.permission(WEB)["rev"])
+    assert http.post(path, json=args).status_code == 409
+    from app.services.data_gateway import refresh
+    assert not refresh._claim(WEB, time.time())
+
+
+@pytest.mark.parametrize("case", ["expired", "scope", "locked", "generation"])
+def test_paired_batch_rechecks_before_dispatch(env, http, case, monkeypatch):
+    from app.services.data_gateway import refresh, sprite_batch, state
+
+    member.configure(WEB, enabled=True, node=env.node["id"], cap=None, approved=True, actor="admin", on_demand=True)
+    args = {"scope": "paired_asin", "action": "paired_batch", "site": "US", "items": [ASIN],
+            "revision": member.permission(WEB)["rev"]}
+    assert http.post("/api/data-sources/refresh", json=args).json()["status"] == "queued"
+    job = refresh._claim(WEB, time.time())
+    if case == "expired":
+        monkeypatch.setattr(sprite_batch, "LIFETIME", 0)
+    elif case == "generation":
+        with state.db(True) as db:
+            db.execute("UPDATE permissions SET changed=changed+1 WHERE source=?", (WEB,))
+    else:
+        desk.hello(env.node, {"types": ["member.sellersprite"], "locked": case == "locked",
+                              "member_scopes": ["sellersprite:asin:" + ("CA" if case == "scope" else "US")]})
+    asyncio.run(refresh.run(job))
+    assert refresh.get("paired_asin", "US")["status"] == "failed"
+    assert not queue.list_tasks(limit=1)
+    assert not store.get(cache.address(WEB, args["revision"], routing.ASIN, ASIN, "US")[0])
+
+
+@pytest.mark.parametrize("keyword", [False, True])
+def test_paired_batch_stop_and_resume_reuses_only_committed_cards(env, http, keyword):
+    from app.services.data_gateway import refresh, state
+
+    path = "/api/data-sources/refresh"
+    kind = "keyword" if keyword else "asin"
+    desk.hello(env.node, {"types": ["member.sellersprite"], "member_scopes": [f"sellersprite:{kind}:US"]})
+    member.configure(WEB, enabled=True, node=env.node["id"], cap=None, approved=True, actor="admin", on_demand=True)
+    rev = member.permission(WEB)["rev"]
+    a, b = ("desk lamp", "desk light") if keyword else (ASIN, "B0ABC01235")
+    key = {"scope": "paired_" + kind, "site": "US"}
+    args = {**key, "action": "paired_batch", "revision": rev, "items": [a, a.swapcase(), b]}
+    method = routing.KEYWORD if keyword else routing.ASIN
+
+    def address(query):
+        return cache.address(WEB, rev, method, query, "US")[0]
+
+    def complete(task):
+        done(env, task, values={"monthly_search_volume": 0} if keyword else {"est_sales": 17})
+
+    async def process(stop):
+        job = refresh._claim(WEB, time.time())
+        runner = asyncio.create_task(refresh.run(job))
+        if stop:
+            first = await claim(env)
+            assert first["params"]["query"] == a and not desk._claim(env.node)
+            complete(first)
+            # 模拟首条冷却已结束，不修改真实时钟。
+            with state.db(True) as c:
+                c.execute("UPDATE permissions SET next=0 WHERE source=?", (WEB,))
+        second = await claim(env)
+        assert second["params"]["query"] == b and len(store.observations(address(a))) == 1
+        if stop:
+            refresh.change(**key, revision=rev, action="stop")
+        else:
+            complete(second)
+        await asyncio.wait_for(runner, 4)
+        if stop:
+            assert desk.detail(second["id"])["status"] == "cancelled"
+            assert not store.get(address(b)) and member.permission(WEB)["enabled"]
+
+    for stop in (True, False):
+        with state.db(True) as c:
+            c.execute("UPDATE permissions SET next=0 WHERE source=?", (WEB,))
+        assert http.post(path, json=args).json()["status"] == "queued"
+        asyncio.run(process(stop))
+    status = http.get(path, params=key).json()
+    assert status["total"] == status["done"] == 2 and status["status"] == "done"
+    assert len(queue.list_tasks(limit=10)) == 3
+    assert store.get(address(a)) and store.get(address(b))
+    result = asyncio.run(service.lookup("search_volume" if keyword else "monthly_sales",
+                                       **{kind: a}, source=WEB, cache_only=True))
+    assert result["data"]["search_volume" if keyword else "monthly_sales"] == (0 if keyword else 17)
+
+
 @pytest.mark.parametrize(
     "invalid",
     [

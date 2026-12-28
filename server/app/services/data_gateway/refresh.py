@@ -13,6 +13,7 @@ from app.core.errors import ServiceError
 from app.services import warehouse
 from . import market_board, member, performance, products, routing, service, shop_reports, sprite_research, state, views
 from .web_query import ReadUnavailable
+from . import sprite_batch
 
 logger = logging.getLogger(__name__)
 SOURCES = (member.SPRITE, routing.LX)
@@ -36,7 +37,7 @@ def next_due(now, clock, zone):
 def _scope(scope, site):
     if (scope in ("listing", performance.SCOPE, *shop_reports.SYNC_KINDS)) and not site:
         return routing.LX
-    if scope in {"market", "competitor", "own", "keyword"} and site in member.SITES:
+    if scope in {"market", "competitor", "own", "keyword", *sprite_batch.METHODS} and site in member.SITES:
         return member.SPRITE
     raise ServiceError(422, "请核对刷新范围和站点")
 
@@ -51,7 +52,7 @@ def _grant(c, source):
 def get(scope, site, query=""):
     source = _scope(scope, site)
     with state.db() as c:
-        cfg = _grant(c, source)
+        cfg = sprite_batch.grant(c) if scope in sprite_batch.METHODS else _grant(c, source)
         row = c.execute("SELECT * FROM web_refresh WHERE scope=? AND site=? AND rev=?",
                         (scope, site, cfg["rev"])).fetchone()
         market = c.execute("SELECT * FROM web_market WHERE site=? AND rev=?",
@@ -73,8 +74,15 @@ def get(scope, site, query=""):
     return result
 
 
-def change(scope, site, revision, action, clock="08:00", zone="UTC", query="", category_path=""):
+def change(scope, site, revision, action, clock="08:00", zone="UTC", query="", category_path="", *, items=None, actor=""):
     source = _scope(scope, site)
+    if scope in sprite_batch.METHODS:
+        if query or category_path:
+            raise ServiceError(422, "配对批次只接收所列单品或单词")
+        sprite_batch.change(scope, site, revision, action, items, actor)
+        return get(scope, site)
+    if items is not None or action == "paired_batch":
+        raise ServiceError(422, "请明确选择配对电脑批次")
     if category_path:
         if action != "ensure" or scope != "market":
             raise ServiceError(422, "请在大盘选择细类")
@@ -255,6 +263,8 @@ def _record(job, status, total, done, failed, detail):
 def targets(job):
     from app.services.watchlist import asins, keywords
 
+    if job["scope"] in sprite_batch.METHODS:
+        return sprite_batch.targets(job)
     if job["scope"] in ("listing", performance.SCOPE, *shop_reports.SYNC_KINDS):
         return [None]
     if job["scope"] == "market":
@@ -275,6 +285,7 @@ async def run(job):
     detail = ""
     source = job["source"]
     phase = ""
+    paired = job["scope"] in sprite_batch.METHODS
     try:
         queries = targets(job)
         total = len(queries)
@@ -286,6 +297,8 @@ async def run(job):
                     return
                 with state.db() as c:
                     cfg = member._status(c, source)
+                    if paired:
+                        sprite_batch.current(c, job)
                     active = c.execute("""SELECT 1 FROM dispatch WHERE source=? AND status='running'
                                           AND started>=?""", (source, time.time()-member.duration(source)-20)).fetchone()
                 if not warehouse.enabled() or not cfg["enabled"] or cfg["rev"] != job["rev"]:
@@ -320,6 +333,8 @@ async def run(job):
                 elif query is None:
                     data = await products.sync(job["rev"], "warehouse-refresh")
                     detail = f"已更新 {data['imported']} 条商品，跳过 {data['skipped']} 条"
+                elif paired:
+                    detail = await sprite_batch.read(job, query)
                 elif job["scope"] == "market":
                     message = await market_board.read(job, query)
                     if not failed:
@@ -333,7 +348,7 @@ async def run(job):
                         raise ServiceError(503, "未能写入本机数据仓")
                 done += 1
             except ServiceError as e:
-                if e.status_code not in (409, 422) or query is None:
+                if paired or e.status_code not in (409, 422) or query is None:
                     raise
                 failed += 1
                 detail = e.detail
