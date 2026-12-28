@@ -5,7 +5,7 @@ on:
   push:
     branches: [qa/phase8-diagnostics-20261227]
 env:
-  OPS_SHA: fbee687869f36264dd007b8edb21f62b1021fcf4
+  OPS_SHA: 629380724eda97664e810d5ef4d26de3ddda5708
   PYTHONUTF8: '1'
   IVYEA_AGENT_REF: f26a956658c9fb43c89d1987c8bb9eed076203f7
   IVYEA_AGENT_AUTO_START: '0'
@@ -482,15 +482,15 @@ jobs:
 
   required:
 
-    name: Diagnostic aggregate (all 17 groups)
+    name: Diagnostic aggregate (all 18 groups)
     runs-on: ubuntu-latest
     if: always()
-    needs: [lint, server, app-tests, migrate-cross-platform, migrate-restore-windows, powershell-syntax, client, audit, migrate-restore-macos, native, fresh-contracts, frozen, node-suites, cold, container, cli-compat, support]
+    needs: [lint, server, app-tests, migrate-cross-platform, migrate-restore-windows, powershell-syntax, client, audit, migrate-restore-macos, native, fresh-contracts, frozen, node-suites, cold, container, cli-compat, support, agent-mac]
     steps:
       - env:
           RESULTS: ${{ toJSON(needs) }}
         run: |
-          echo "$RESULTS" | jq -e 'length == 17 and all(.[]; .result == "success")'
+          echo "$RESULTS" | jq -e 'length == 18 and all(.[]; .result == "success")'
       - uses: actions/checkout@v4
         if: success() || failure()
         with:
@@ -1130,6 +1130,33 @@ jobs:
               print("Old UID denied")
           else: raise RuntimeError("old append reached active volume")
           PY
+      - name: Attribute build-tool advisories and inspect the full Python installation
+        if: always()
+        run: |
+          set -euo pipefail
+          docker run --rm -i --network none --read-only --entrypoint python ivy-local:paired -IB - <<'PY'
+          import json, pathlib, importlib.metadata as m, sys, subprocess, hashlib
+          assert sys.prefix=="/opt/ivyea" and m.version("ivyea-agent")=="1.17.2"
+          roots=[pathlib.Path(p) for p in ("/opt/ivyea","/usr/lib","/usr/local/lib","/app/server")]
+          roots=[p for p in roots if p.is_dir()]
+          for root in roots:
+              for f in root.rglob("bom.cdx.json"):
+                  pins=[t["version"] for t in json.loads(f.read_bytes()).get("components",[]) if t.get("name")=="setuptools"]
+                  if pins: print("setuptools declared",str(f),pins)
+              for p in root.rglob("setuptools*.dist-info"):
+                  print("setuptools installation",str(p))
+              files=list(root.rglob("package_index.py*"))
+              print("checked Python root",str(root),"package_index candidates",len(files))
+              assert not files
+          vs=subprocess.check_output(["dpkg-query","-W","login","passwd","libxml2","libexpat1","libsqlite3-0"],text=True)
+          print("system package versions",vs)
+          for group in ("imageio_ffmpeg/binaries/ffmpeg-*","playwright/driver/node"):
+              entries=list(pathlib.Path(sys.prefix).glob("lib/python*/site-packages/"+group))
+              assert entries
+              for entry in entries:
+                  with entry.open("rb") as f:
+                      print("embedded binary",entry.name,hashlib.file_digest(f,"sha256").hexdigest())
+          PY
       - name: Scan actual container
         if: always()
         run: |
@@ -1247,3 +1274,40 @@ jobs:
           test -s "$RUNNER_TEMP/installs.txt"
           python -IB -m pip install pip-audit
           pip-audit --disable-pip --no-deps -r "$RUNNER_TEMP/installs.txt"
+
+  agent-mac:
+    name: Agent tests with Python 3.12 on a standard macOS 15 ARM64 runner
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.OPS_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch the same Agent revision and run its test job
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$OPS_SHA"
+          test "$(uname -m)" = arm64
+          git init "$RUNNER_TEMP/agent"
+          cd "$RUNNER_TEMP/agent"
+          git fetch --depth 1 https://github.com/Hector-xue/ivyea-agent.git "$IVYEA_AGENT_REF"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$IVYEA_AGENT_REF"
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,anthropic]"
+          python -IB -c 'import ivyea_agent; assert ivyea_agent.__version__ == "1.17.2"'
+          python -m pytest -q --junitxml="$RUNNER_TEMP/agent.xml" > "$RUNNER_TEMP/agent.log" 2>&1
+      - name: Count actual outcomes
+        if: always()
+        run: |
+          python -IB - <<'PY'
+          import xml.etree.ElementTree as ET,os,collections
+          cases=ET.parse(os.path.join(os.environ['RUNNER_TEMP'],'agent.xml')).findall('.//testcase')
+          print("total",len(cases),collections.Counter(next((s for s in ('error','failure','skipped') if c.find(s) is not None),'passed') for c in cases))
+          assert cases and all(c.find('error') is None and c.find('failure') is None for c in cases)
+          PY
