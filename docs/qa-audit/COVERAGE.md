@@ -1,5 +1,11 @@
 # 变更与覆盖
 
+## 2026-12-28 第八阶段 C
+
+- [按轮授权](../decisions/0132-scoped-business-mcp.md)见 test_business_mcp、test_business_samples、test_shared_layer、test_adapter_codex_terminal、test_console_bridge、test_schedules 和 test_skill_terminal_receipts。真实无登录 CLI 互操作见 checks/codex_transport.py，合成界面见 checks/console_ui.py。两者都不测试模型推理。独立经营题见 [自主验收题](./GLOBAL_AGENT_CASES.md)。
+- 搜索词跨页、店铺归属、导表和证据限度见 test_keyword_strategy。配对协议、进度和撤权见 test_data_gateway、test_desk、checks/paired_ui.py 及[配对说明](./PAIRED_TABLES.md)。
+- 多次编辑和旧端离线证据见 test_cold_reconciliation、checks/cold_upgrade.py。同步回执见 test_config_robustness。隔离冷演练没有验证物理备份介质。
+
 ## 2026-12-28 第八阶段 B
 
 - 两期日表、父体变更、明细、CSV、Agent 目录及合计见 test_bi_two_periods、test_ops_tool_discovery、test_bi_multiday_reconciliation。business_model.py 仅在隔离托管机上用合成数据观察自主选择，须逐题复核。
