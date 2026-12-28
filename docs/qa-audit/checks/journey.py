@@ -28,6 +28,10 @@ def main():
     out = a.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     assert not (sys.flags.optimize or (out / "journey.ndjson").exists())
+    if a.previous is not None:
+        from cold_journey import main as upgrade
+        upgrade(a.previous, out, a.seconds)
+        return
     with tempfile.TemporaryDirectory(prefix="ivyea-qa-") as td:
         d = Path(td)
         env = {
@@ -48,7 +52,7 @@ def main():
             "QA_TRACE": str(out / "journey.ndjson"),
             "TMPDIR": td,
         }
-        for stage, src in [("seed", a.previous or Path.cwd()), ("check", Path.cwd())]:
+        for stage, src in [("seed", Path.cwd()), ("check", Path.cwd())]:
             server = (src / "server").resolve(strict=True)
             env["PYTHONPATH"] = str(server)
             subprocess.run(
@@ -77,13 +81,34 @@ def worker(stage, out, seconds):
     sys.addaudithook(offline)
     import trace_qa  # noqa: F401
     import psutil
+    import app.core.config as config
+    settings = config.settings
+    assert Path(config.__file__).resolve().is_relative_to(Path(os.environ["PYTHONPATH"]))
+    if stage in ("refuse", "interrupt", "check-cold"):
+        from app.core import writer
+
+        assert settings.data_dir == Path.cwd().parent / "deployment" / ("old" if stage == "refuse" else "active")
+        if stage == "refuse":
+            # Require the same admission rejection seen in the original lifespan.
+            try:
+                with writer.serving(settings.data_dir):
+                    raise AssertionError("unmanaged legacy history admitted")
+            except RuntimeError as exc:
+                assert "旧历史目录禁止原地接管" in str(exc), type(exc).__name__
+            return
+        # As in the supported ASGI entry point, verify identity, snapshot and
+        # admission before router imports touch the staged files.
+        writer.reserve(settings.data_dir)
     from app.main import app
-    from app.core.config import settings
     from app.services import schedules as sc, console_sessions as cs
     from app.services.bi import warehouse as wh
     from fastapi.testclient import TestClient
 
-    assert settings.data_dir == Path.cwd() / "db"
+    if stage in ("seed-cold", "interrupt", "check-cold"):
+        expected = "old" if stage == "seed-cold" else "active"
+        assert settings.data_dir == Path.cwd().parent / "deployment" / expected
+    else:
+        assert settings.data_dir == Path.cwd() / "db"
     cases = []
 
     def run(name, expected, fn):
@@ -95,7 +120,7 @@ def worker(stage, out, seconds):
             import traceback
 
             traceback.print_exc()
-            actual = type(e).__name__ + " " + str(e)[:110]
+            actual = type(e).__name__ if stage == "check-cold" else type(e).__name__ + " " + str(e)[:110]
             ok = False
         cases.append(
             {
@@ -132,18 +157,10 @@ def worker(stage, out, seconds):
         }
         sched = "/api/schedules"
         task = {"name": "inventory", "prompt": "check", "cron": "17 9 * * *"}
-        if stage == "seed":
-            assert c.post(path, json=row).json()["id"] == row["id"]
-            tid = c.post(sched, json=task).json()["task"]["id"]
-            cs.register_session("qa-chat", "qa-user")
-            with sc._conn() as db:
-                db.execute(
-                    "INSERT INTO scheduled_runs(id,task_id,started) VALUES(?,?,?)", ("interrupt", tid, time.time())
-                )
-                db.commit()
-            from app.core import hub_settings
 
-            hub_settings.save({"bi_currency": "USD"})
+        def fixture():
+            # Two independent synthetic imports of known inputs. Never derive
+            # the scoped warehouse from a previous owner's unverified ledger.
             wh.save_stores([{"sid": 41, "name": "QA", "currency": "USD", "country": "US"}])
             wh.replace_day(
                 41,
@@ -160,8 +177,57 @@ def worker(stage, out, seconds):
                     }
                 ],
             )
+
+        def interrupted(tid):
+            with sc._conn() as db:
+                db.execute(
+                    "INSERT INTO scheduled_runs(id,task_id,started) VALUES(?,?,?)", ("interrupt", tid, time.time())
+                )
+                db.commit()
+
+        if stage in ("seed", "seed-cold"):
+            assert c.post(path, json=row).json()["id"] == row["id"]
+            payload = dict(task, enabled=False) if stage == "seed-cold" else task
+            tid = c.post(sched, json=payload).json()["task"]["id"]
+            cs.register_session("qa-chat", "qa-user")
+            if stage == "seed":
+                interrupted(tid)
+            else:
+                assert not sc.get_task(tid)["enabled"] and not sc.get_run("interrupt")
+            from app.core import hub_settings
+
+            hub_settings.save({"bi_currency": "USD"})
+            fixture()
             Path("task").write_text(tid)
+            if stage == "seed-cold":
+                assert c.post("/api/auth/logout").is_success and c.get("/api/auth/me").status_code == 401
             return
+        if stage == "interrupt":
+            from app.core import hub_settings
+
+            tid = Path("task").read_text()
+            assert not sc.get_task(tid)["enabled"] and not sc.get_run("interrupt")
+            assert c.get(path).json()[0]["report"] == row["report"]
+            url = "/api/bi/overview?start=" + date + "&end=" + date + "&sids=41"
+            assert c.get(url).status_code == 403 and wh.db_path().name == "bi.sqlite3"
+            with wh.review_legacy(), wh.connect() as db:
+                legacy = db.execute("SELECT day,sid,asin,currency,amount,volume,order_items,spend,ad_sales_amount "
+                                    "FROM bi_asin_daily").fetchall()
+                assert [tuple(r) for r in legacy] == [(date, 41, "B000000001", "USD", 480, 20, 16, 36, 120)]
+            hub_settings.save({"lingxing_openapi_appid": "isolated-qa", "lingxing_enabled": True,
+                               "lingxing_openapi_secret": "synthetic-fixture"})
+            assert wh.db_path().name == "bi-scoped.sqlite3" and not wh.stores()
+            fixture()
+            assert c.get(url).json()["totals"]["amount"] == 480
+            # Cold migration forbids unresolved work. Create the interruption
+            # only after admission, before the supported same-generation restart.
+            interrupted(tid)
+            assert sc.get_run("interrupt")["status"] == "running"
+            assert c.post("/api/auth/logout").is_success
+            return
+        if stage == "check-cold":
+            assert not sc.get_task(Path("task").read_text())["enabled"]
+            assert wh.db_path().name == "bi-scoped.sqlite3"
         routes = []
         for r in app.routes:
             if not r.path.startswith("/api"):

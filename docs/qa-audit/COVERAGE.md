@@ -4,6 +4,8 @@
 
 [决策与边界](../decisions/0133-release-evidence.md)。本轮只计本轮有证据的链路，详见 [QA 报告](https://github.com/Hector-xue/IvyeaOps/blob/qa/quality-audit-20261225/docs/qa-audit/phase9/FINAL_RELEASE_REVIEW.md)。
 
+- FX-09 用 test_other_currency_coverage_only_for_authorized_store_and_period 和同名跨站题核对经营工具的缺日说明。仅计授权范围内已验证、非空、已结束的异币日表，仍禁跨币汇总。
+- FLOW-RESTART、FLOW-BI 由 cold_journey.py 先验证旧目录直接启动受阻，再在隔离 Linux 上经停写、独立保管卷、不同用户、封存和重新激活执行。无归属旧日表只能离线核对，授权日表另按已知输入建仓。宿主必须支持独立挂载和网络命名空间，普通本机不得自行提权。
 - AGENT-09 由 test_adapter_codex_terminal、test_business_mcp 及隔离任务台实测覆盖。验证状态探测、慢启动、只读声明、分页、终稿与重开。合成题与匿名样本分列。
 - ADS-09 由 test_ad_evidence、test_agent_report_inputs、test_web_operations、test_keyword_strategy 覆盖。跨页变化、无证金额与归因、失效工单分开判定。合成窗口不证明供应商结清。
 - HIST-OLD-03 和 AUD-01 见 test_cold_reconciliation、test_data_generation、test_backup_restore 及 cold_upgrade.py。已拦截部分回退和撤权后操作。独立介质和同权旧端覆盖仍需实证。

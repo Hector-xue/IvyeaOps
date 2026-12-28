@@ -61,6 +61,28 @@ def _compare_sales_profit(row):
     row["volume_up_profit_down"] = (units > 0 and profit < 0 if units is not None and profit is not None else None)
 
 
+def _other_currency_coverage(result):
+    """同一 API 读事务内只核对缺日的同步记录，不取其他币种的金额或商品。"""
+    from app.services.bi.values import CURRENCIES
+
+    current = set(result["missing_dates"])
+    previous = set(result["prev_missing_dates"])
+    if not current and not previous:
+        return []
+    stores = warehouse.stores()
+    selected = set(result["sids"]) & stores.keys() if result["sids"] else stores.keys()
+    counts = {}
+    for (sid, day), state in warehouse.sync_states(selected, current | previous).items():
+        code = state["currency"]
+        if ((day not in current and day not in previous) or code == result["currency"] or code not in CURRENCIES
+                or not state["verified"] or state["status"] != "ok" or state["error"] or state["rows"] <= 0
+                or business_time.quality(day, state["synced_at"], [stores[sid]]) != "complete"):
+            continue
+        item = counts.setdefault((sid, code), {"sid": sid, "currency": code, "days": 0, "prev_days": 0})
+        item["days" if day in current else "prev_days"] += 1
+    return [counts[k] for k in sorted(counts)]
+
+
 def bi(args, *, diagnosis=False):
     from app.services.bi import diagnose
     mode, rev, ids = resolve(args)
@@ -119,6 +141,16 @@ def bi(args, *, diagnosis=False):
                           empty=result["quality"] in ("missing", "failed"))
         elif result["metric_quality"] != "complete":
             result["note"] = "缺失字段见 missing_fields，空值不等于零。请勿根据缺失指标给出诊断、行动建议或工单。"
+        if mode == "api" and (other := _other_currency_coverage(result)):
+            result["other_currency_coverage"] = other
+            warning = ("缺日仅针对当前报表币种。所选店铺另有其他币种的日表，days 和 prev_days 分别为本期、"
+                       "上期有记录的天数。仅反映店铺覆盖，不证明商品命中。未经换算不得跨币汇总。")
+            if result["quality"] != "complete":
+                result["note"] = warning + "暂停推断销量、环比与行动建议。"
+            else:
+                result["note"] = warning + result.get("note", "")
+            if any(item["prev_days"] for item in other):
+                result["comparison_note"] = "当前报表币种上期覆盖不足，其他币种日表不计入环比。"
         return {"source": mode, **result}
 
 

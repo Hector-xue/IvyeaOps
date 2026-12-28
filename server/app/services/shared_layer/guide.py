@@ -30,6 +30,7 @@ def for_external(system: str, *, skill: str = "") -> str:
     business = ("经营分析优先核对授权数据仓的来源、店铺、站点、币种、业务日与缺失字段。"
                 "以工具实际返回的范围为准，先检查质量及分页，pending 用 ivyea_ops_task，"
                 "truncated 用 ivyea_ops_read_result，未读完整不得推算合计。"
+                "缺日先查 other_currency_coverage，区分报表币种未覆盖与没有记录。按店分别列出两期其他币种覆盖天数，不能拼接、补零或跨币求和。"
                 "订单项不是去重订单，毛利金额和毛利率分开，广告归因不代表增量。缺少币种或归因证据时，不能据此提出调价、否词或暂停投放建议。"
                 if handle() else "")
     if scheduled():

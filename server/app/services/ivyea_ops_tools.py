@@ -1258,7 +1258,7 @@ async def _execute(name: str, args: dict[str, Any], principal: dict[str, Any]) -
         # 先列范围与汇总，避免巡视的字数上限把币种、时间窗和完整性标志挤掉。
         header = {k: _jsonable(result[k]) for k in (
             "source", "quality", "metric_quality", "note", "missing_fields", "units", "stale", "basis", "start", "end", "window",
-            "currency", "sids", "dim", "q", "prev_start", "prev_end", "prev_quality", "prev_complete_days",
+            "currency", "sids", "other_currency_coverage", "dim", "q", "prev_start", "prev_end", "prev_quality", "prev_complete_days",
             "prev_missing_dates", "prev_missing_fields", "comparison_note",
             "days", "requested_days", "complete_days", "missing_dates",
             "empty", "mixed_currency", "provisional", "summary", "totals", "prev_totals",

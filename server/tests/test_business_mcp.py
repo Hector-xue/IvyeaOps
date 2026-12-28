@@ -321,3 +321,40 @@ def test_source_pages_are_scoped_to_one_turn(ledger, monkeypatch, source, tool):
                 await call(c, business.handle(), "ivyea_ops_read_result", args, error=True)
 
     asyncio.run(run())
+
+def test_other_currency_coverage_only_for_authorized_store_and_period(ledger):
+    row = {"asin": "B00000052X", "amount": 87654, "currency": "CNY", "currency_evidence": "row"}
+    for day in range(1, 16):
+        warehouse.replace_day(52, f"2026-11-{day:02}", "CNY", [row])
+    warehouse.replace_day(41, "2026-11-08", "CNY", [row], scopes={0: "obsolete"})
+
+    async def run():
+        async with client() as c:
+            with business.console_access(False):
+                key = business.handle()
+
+                async def read(sids, **params):
+                    return (await call(c, key, "bi_query", dict(QUERY, sids=sids, **params)))["result"]
+
+                expected = [{"sid": 52, "currency": "CNY", "days": 7, "prev_days": 7}]
+                hidden = await read("52")
+                assert hidden["other_currency_coverage"] == expected and "当前报表币种" in hidden["note"]
+                assert hidden["currency"] == "USD" and hidden["totals"]["amount"] is None
+                assert hidden["quality"] == hidden["prev_quality"] == "missing"
+                assert "87654" not in str(hidden) and "B00000052X" not in str(hidden)
+                mixed = await read("41,52")
+                assert mixed["other_currency_coverage"] == expected and mixed["quality"] == "partial"
+                assert mixed["totals"]["amount"] == 1680 and "prev" not in mixed
+                warehouse.replace_day(41, "2026-11-08", "USD", [])
+                warehouse.mark_error(41, "2026-11-09", "USD", "fixture")
+                assert "other_currency_coverage" not in await read("41")
+
+                warehouse.replace_day(52, "2026-11-01", "CNY", [])
+                warehouse.mark_error(52, "2026-11-14", "CNY", "fixture")
+                warehouse.replace_day(52, "2026-11-13", "USD", [])
+                filtered = await read("52", view="asin", q="NO_MATCH")
+                assert not filtered["rows"] and "商品" in filtered["note"]
+                assert filtered["other_currency_coverage"] == [
+                    {"sid": 52, "currency": "CNY", "days": 5, "prev_days": 6},
+                ]
+    asyncio.run(run())

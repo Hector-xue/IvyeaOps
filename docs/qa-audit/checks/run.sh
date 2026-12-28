@@ -13,6 +13,12 @@ qa=docs/qa-audit
 check=$qa/checks
 base=${BASE_SHA:-}
 deep=${DEEP_QA:-false}
+repository=${GITHUB_REPOSITORY:-}
+hosted=no
+if [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted &&
+      ${RUNNER_OS:-} == Linux && ${repository,,} == hector-xue/ivyeaops ]]; then
+  hosted=yes
+fi
 if [[ $suite == dependencies ]]; then
   # The package registries receive public dependency names and versions only.
   rc=0
@@ -49,7 +55,7 @@ fi
 cd "$work/src"
 env -i PATH="$PATH" HOME="$work/home" TMPDIR="$work/tmp" PYTHONUTF8=1 LANG=C.UTF-8 \
     IVYEA_AGENT_AUTO_START=0 IVYEA_AGENT_URL=http://127.0.0.1:9 \
-    suite="$suite" out="$out" work="$work" qa="$qa" check="$check" deep="$deep" bash -euo pipefail <<'ISOLATED' 2>&1 | tee "$out/log.txt"
+    hosted="$hosted" suite="$suite" out="$out" work="$work" qa="$qa" check="$check" deep="$deep" bash -euo pipefail <<'ISOLATED' 2>&1 | tee "$out/log.txt"
 rc=0
 attempt() { "$@" || rc=1; }
 case "$suite" in
@@ -64,7 +70,15 @@ case "$suite" in
     duration=15
     if [[ "$deep" == true ]]; then duration=300; fi
     node "$check/client.cjs" "$out/client.json"
-    attempt python "$check/journey.py" "$out" --previous "$work/previous" --seconds "$duration"
+    if [[ $hosted == yes ]]; then
+      # Only this hosted probe needs credential-free elevation. Keep the other gates unprivileged.
+      sudo -n /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8 \
+        /usr/bin/unshare --mount --net --propagation private /bin/bash "$check/cold_journey.sh" \
+        "$(command -v python)" "$duration" | tar --no-same-owner -xf - -C "$out" || rc=1
+    else
+      echo "BLOCKED: cold journey requires a GitHub-hosted Linux runner with private mounts and distinct users" >&2
+      rc=1
+    fi
     attempt python "$check/inputs.py" "$out"
     attempt python "$check/startup.py" "$out"
     attempt python "$check/history_upgrade.py" "$out" --previous "$work/history-old"
