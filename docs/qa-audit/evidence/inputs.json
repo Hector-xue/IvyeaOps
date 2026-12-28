@@ -1,0 +1,3413 @@
+[
+ {
+  "id": "INPUT-fcc8e82d0939",
+  "entry": "POST /api/client-error",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-1ddf9cfe5e3f",
+  "entry": "GET /api/health",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-04da8a3bc560",
+  "entry": "POST /api/admin/backup",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-22c93a3af9a5",
+  "entry": "GET /api/admin/backups",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-dec7486f04a2",
+  "entry": "POST /api/admin/backup-key",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-5b5d994c61d8",
+  "entry": "POST /api/admin/restore",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-a26d3e575c0a",
+  "entry": "GET /api/admin/jobs",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-83aa6faa4b9e",
+  "entry": "GET /api/audit",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-7137dbb07420",
+  "entry": "POST /api/auth/login",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-a07e3e4c1922",
+  "entry": "POST /api/auth/register",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-a388a4e7ca4f",
+  "entry": "GET /api/auth/me",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-faf007234693",
+  "entry": "POST /api/auth/change-password",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-ae290340afc8",
+  "entry": "GET /api/auth/admin/users",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 list",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-7a3e2ef2395f",
+  "entry": "POST /api/auth/admin/users/{uid}/status",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-16da0c60da22",
+  "entry": "POST /api/auth/admin/users/{uid}/reset-password",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-c10ab2e2df67",
+  "entry": "GET /api/auth/admin/permissions-catalog",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-abfe73bf36be",
+  "entry": "POST /api/auth/admin/users/{uid}/permissions",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-4767b5d3b890",
+  "entry": "POST /api/amazon/asin/inspect",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-376992df1c9f",
+  "entry": "GET /api/amazon/audit/sources",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-e828a3bd0bdf",
+  "entry": "POST /api/amazon/audit/start",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-7126488e4a3a",
+  "entry": "GET /api/amazon/audit/list",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-25cf16468476",
+  "entry": "POST /api/ad-audit/upload",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-ced6392dfa7c",
+  "entry": "PATCH /api/ad-audit/{job_id}/source/{source_id}",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-ee35ddc7e37b",
+  "entry": "POST /api/ad-audit/start",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-af83127243e1",
+  "entry": "GET /api/ad-audit/list",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-447b2db194a7",
+  "entry": "POST /api/monitor/processes/stop",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-474dc35938b2",
+  "entry": "POST /api/monitor/processes/start",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-87faecbdfbca",
+  "entry": "POST /api/monitor/quota/settings",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-88b4a17e6d24",
+  "entry": "POST /api/monitor/accounts/settings",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-5b82543ffca6",
+  "entry": "POST /api/monitor/accounts/{provider}/terminal-hook",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-e9d024164922",
+  "entry": "POST /api/monitor/accounts/{provider}/{account_id}/name",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-3af0bc4d6301",
+  "entry": "GET /api/skill/file/{name:path}",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-6677643ae8e1",
+  "entry": "POST /api/skill/item",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-3168d8d72ad1",
+  "entry": "PUT /api/skill/item/{name:path}",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-e0ee2aeb910e",
+  "entry": "POST /api/skill/item/{name:path}/rename",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-91087037da95",
+  "entry": "PUT /api/skill/file/{name:path}",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-1bac73c6d18a",
+  "entry": "POST /api/skill/snapshots",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-52bfdf80f005",
+  "entry": "GET /api/skill/snapshots",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-1a43de2ce55c",
+  "entry": "GET /api/skill/snapshots/{snapshot_id}/diff",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-bee0ee1b4b91",
+  "entry": "POST /api/skill/snapshots/{snapshot_id}/restore",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-3a77090a5369",
+  "entry": "POST /api/skill/import/github",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-c6178c6317db",
+  "entry": "GET /api/skill/trash",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 list",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-ca69437f2bde",
+  "entry": "PUT /api/skill/settings",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-10a5159fe542",
+  "entry": "POST /api/skill/generate-from-idea",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-8c2522afb4f5",
+  "entry": "POST /api/skill/architect/plan",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-6fb97067aa61",
+  "entry": "POST /api/skill/architect/generate",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-f79c769ad8f6",
+  "entry": "POST /api/skill/architect/oneshot",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-edaf0e1b6422",
+  "entry": "POST /api/skill-market/preview",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-f912e74e22ec",
+  "entry": "POST /api/skill-market/install",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-1ac7bfac1fae",
+  "entry": "POST /api/skill-market/uninstall",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-6048617fb81e",
+  "entry": "POST /api/mcp/",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-e09c2c787223",
+  "entry": "POST /api/mcp",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-da5cfd2346e6",
+  "entry": "GET /api/mcp-admin/tokens",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-202c8efcdf4b",
+  "entry": "POST /api/mcp-admin/tokens",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-fe756c406bd4",
+  "entry": "POST /api/notify/test",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-58aadc8f8484",
+  "entry": "GET /api/notify/budget",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-ad44580c79e4",
+  "entry": "GET /api/notify/budget/summary",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-6dff28197504",
+  "entry": "POST /api/brain/search",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-672d10ee502e",
+  "entry": "POST /api/brain/page",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-e983b1ed8ff2",
+  "entry": "GET /api/brain/file",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-ef7e1523e401",
+  "entry": "PUT /api/brain/file",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-405d68a365b7",
+  "entry": "POST /api/brain/upload",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-124700895c0d",
+  "entry": "POST /api/brain/ingest/text",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-d2022e93e61f",
+  "entry": "POST /api/brain/ingest/url",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-89e89a40c724",
+  "entry": "GET /api/brain/chat/sessions",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-c34d0e3b7bcd",
+  "entry": "POST /api/brain/chat/sessions",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-ebff0d808d70",
+  "entry": "PATCH /api/brain/chat/sessions/{session_id}",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-bce8477225d0",
+  "entry": "POST /api/brain/chat/sessions/{session_id}/messages",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-f9bc9153299e",
+  "entry": "POST /api/brain/chat/sessions/{session_id}/messages/stream",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-0b4e6402c1d3",
+  "entry": "GET /api/listing/projects",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 list",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-8c4dda83f124",
+  "entry": "POST /api/listing/projects",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-244a76ca0aef",
+  "entry": "POST /api/listing/projects/{project_id}/product-info",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-bcdd8c10d9e6",
+  "entry": "POST /api/listing/projects/{project_id}/upload-image",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-0714a64fe10b",
+  "entry": "POST /api/listing/projects/{project_id}/uploaded-image/{filename}/role",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-970bf22ef9ed",
+  "entry": "POST /api/listing/projects/{project_id}/copy",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-7898ba5aaabe",
+  "entry": "GET /api/listing/copy-jobs",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 list",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-69ec2c95a5b3",
+  "entry": "POST /api/listing/copy-jobs",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-7a4bf986de70",
+  "entry": "POST /api/listing/copy-jobs/{job_id}/images",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-5c714c55778b",
+  "entry": "POST /api/listing/projects/{project_id}/plan-image-set",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-c95e32b38598",
+  "entry": "POST /api/listing/projects/{project_id}/creative-set",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-30b7a9fbf218",
+  "entry": "POST /api/listing/projects/{project_id}/review-render",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-b98b2d515f43",
+  "entry": "POST /api/listing/projects/{project_id}/review-image-set",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-f666e5297e8f",
+  "entry": "POST /api/listing/projects/{project_id}/render-image",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-3b8fe6c0141a",
+  "entry": "POST /api/listing/projects/{project_id}/render-set",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-32089597361f",
+  "entry": "GET /api/listing/projects/{project_id}/publish/fields",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-a84a7e9e1ee4",
+  "entry": "POST /api/listing/projects/{project_id}/publish/preview",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-80ecba9f1b70",
+  "entry": "POST /api/listing/projects/{project_id}/publish/{order_id}/submit",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-84562dce7ee2",
+  "entry": "POST /api/listing/projects/{project_id}/publish/{order_id}/reconcile",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-36e7910a2731",
+  "entry": "POST /api/image-translate/workspace/upload",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-904fbba78cc0",
+  "entry": "POST /api/image-translate/folders",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-484474e0596b",
+  "entry": "PATCH /api/image-translate/folders/{folder_id}",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-2f4ea8d35df9",
+  "entry": "POST /api/image-translate/workspace/{image_id}/move",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-618e2f1b6774",
+  "entry": "POST /api/image-translate/translate",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-93243693b68a",
+  "entry": "POST /api/terminal/upload-image",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-cefabbf42fab",
+  "entry": "GET /api/terminal/live/sessions",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-a892888524b8",
+  "entry": "POST /api/terminal/live/sessions",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-90b603fe5f06",
+  "entry": "PATCH /api/terminal/live/sessions/{session_id}",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-6d12d77adeff",
+  "entry": "POST /api/agents/user/git-config",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-3cd2e4d5a133",
+  "entry": "GET /api/agents/user/onboarding-status",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-96a37b2a1bab",
+  "entry": "GET /api/agents/projects",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 list",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-cd2d881f5410",
+  "entry": "GET /api/agents/projects/archived",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-46fd61fc832a",
+  "entry": "POST /api/agents/projects/create-project",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-258856c7fd40",
+  "entry": "POST /api/agents/projects/migrate-legacy-stars",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-3da71a4fa014",
+  "entry": "PUT /api/agents/projects/{project_id}/rename",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-ad1b475129c7",
+  "entry": "PUT /api/agents/providers/sessions/{session_id}",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-e4d42bdf965a",
+  "entry": "GET /api/agents/providers/search/sessions",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-cecd0d3a7bd3",
+  "entry": "POST /api/agents/providers/{provider}/sessions/{session_id}/active-model",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-d0fef8c8c035",
+  "entry": "POST /api/agents/git/initial-commit",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-5821cdc89571",
+  "entry": "POST /api/agents/git/commit",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-cb249e0aa87d",
+  "entry": "POST /api/agents/git/revert-local-commit",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-41706a737795",
+  "entry": "POST /api/agents/git/checkout",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-bf13714477df",
+  "entry": "POST /api/agents/git/create-branch",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-97435873aac9",
+  "entry": "POST /api/agents/git/delete-branch",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-472f52154846",
+  "entry": "POST /api/agents/git/fetch",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-2b5bf7962cf6",
+  "entry": "POST /api/agents/git/pull",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-379797b9ac54",
+  "entry": "POST /api/agents/git/push",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-afa3d89d7cd6",
+  "entry": "POST /api/agents/git/publish",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-2ec557ece97e",
+  "entry": "POST /api/agents/git/discard",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-cbf7f1c93fe2",
+  "entry": "POST /api/agents/git/delete-untracked",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-e237148db710",
+  "entry": "POST /api/agents/git/generate-commit-message",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-d958b95cf4b2",
+  "entry": "POST /api/agents/taskmaster/prd/{project_id}",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-b02c2694b0d0",
+  "entry": "POST /api/agents/taskmaster/apply-template/{project_id}",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-167fd5cadf5a",
+  "entry": "POST /api/agents/taskmaster/add-task/{project_id}",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-7d2c2af7ac05",
+  "entry": "POST /api/agents/taskmaster/parse-prd/{project_id}",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-f67c3b046a6a",
+  "entry": "PUT /api/agents/taskmaster/update-task/{project_id}/{task_id}",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-30cf2d793ba2",
+  "entry": "POST /api/agents/settings/credentials",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-1961a3512cc1",
+  "entry": "GET /api/agents/settings/notification-preferences",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-a86851e865eb",
+  "entry": "PUT /api/agents/settings/notification-preferences",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-b142fd8fb32a",
+  "entry": "POST /api/agents/commands/list",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-bfc3989a907c",
+  "entry": "POST /api/agents/commands/execute",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-9480c207bc1f",
+  "entry": "GET /api/agents/plugins",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-f5379caea241",
+  "entry": "GET /api/agents/projects/{project_id}/file",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-6c342dec0bf7",
+  "entry": "GET /api/agents/projects/{project_id}/files/content",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-af36991ed6bf",
+  "entry": "PUT /api/agents/projects/{project_id}/file",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-ad69bb20cdd3",
+  "entry": "POST /api/agents/projects/{project_id}/files/create",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-40b4d1fb7b7e",
+  "entry": "PUT /api/agents/projects/{project_id}/files/rename",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-3e95dbb3b468",
+  "entry": "DELETE /api/agents/projects/{project_id}/files",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-4fde485329f9",
+  "entry": "POST /api/agents/projects/{project_id}/files/upload",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-92eca4e89691",
+  "entry": "POST /api/agents/projects/{project_id}/upload-images",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-ef04ce4afbb4",
+  "entry": "POST /api/agents/create-folder",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-825948e4849e",
+  "entry": "POST /api/ivyea-agent/chat",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-dd056a59526c",
+  "entry": "POST /api/ivyea-agent/chat/stream",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-b6a94bf0ed6e",
+  "entry": "POST /api/ivyea-agent/chat/permission",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-a2adbd23eab4",
+  "entry": "POST /api/ivyea-agent/chat/rewind",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-5e1a828f7fb6",
+  "entry": "POST /api/ivyea-agent/chat/inject",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-cd7e006fe5e3",
+  "entry": "POST /api/ivyea-agent/chat/question",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-00c1ea283130",
+  "entry": "POST /api/ivyea-agent/chat/cancel",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-79ea4639317c",
+  "entry": "POST /api/ivyea-agent/chat/sessions",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-7844710b654e",
+  "entry": "PATCH /api/ivyea-agent/console/sessions/{session_id}",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-7e9193a12e46",
+  "entry": "POST /api/ivyea-agent/console/sessions/import",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-46e0c2ffc303",
+  "entry": "POST /api/ivyea-agent/console/presets",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-40c841385903",
+  "entry": "POST /api/ivyea-agent/console/workspaces",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-ad7bbb4a8b28",
+  "entry": "POST /api/ivyea-agent/vision/describe",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-fe3087d60d3c",
+  "entry": "GET /api/ivyea-agent/memory/get",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-971158fe8563",
+  "entry": "GET /api/ivyea-agent/memory/history",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-290d04b8486d",
+  "entry": "POST /api/ivyea-agent/memory/write",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-3a3d95fa286c",
+  "entry": "POST /api/ivyea-agent/memory/confirm",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-ca6f09aa583d",
+  "entry": "POST /api/ivyea-agent/memory/reject",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-9dcb6446b38a",
+  "entry": "POST /api/ivyea-agent/memory/irrelevant",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-87deccb61252",
+  "entry": "POST /api/ivyea-agent/memory/core",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-a7d63fb34bb1",
+  "entry": "POST /api/ivyea-agent/memory/prune",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-03adced44a6a",
+  "entry": "POST /api/ivyea-agent/mcp/servers",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-a2a19956445f",
+  "entry": "POST /api/ivyea-agent/auth/{provider_id}/poll",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-b205696892b8",
+  "entry": "POST /api/ivyea-agent/auth/{provider_id}/complete",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-64f4517d07a8",
+  "entry": "POST /api/ivyea-agent/model/catalog",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-126073efc578",
+  "entry": "POST /api/ivyea-agent/model/providers/{provider_id}/probe",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-a9125280b7c4",
+  "entry": "POST /api/ivyea-agent/ops-tools/call",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-0159bdc0a2d8",
+  "entry": "POST /api/ivyea-agent/knowledge/changes/review",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-d5c697cb50de",
+  "entry": "POST /api/ivyea-agent/knowledge/versions/rollback",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-d08083696ea2",
+  "entry": "POST /api/ivyea-agent/knowledge/evidence/draft",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-1bb8d636e954",
+  "entry": "POST /api/ivyea-agent/knowledge/evidence/apply",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-be39e193c39f",
+  "entry": "POST /api/ivyea-agent/knowledge/changes/draft",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-124ec0e64992",
+  "entry": "POST /api/ivyea-agent/knowledge/changes/apply",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-d2ad6893ce4e",
+  "entry": "POST /api/ivyea-agent/knowledge/sync",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-1fafe4696565",
+  "entry": "GET /api/ivyea-agent/knowledge/file",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-b0eda8916f9f",
+  "entry": "POST /api/ivyea-agent/knowledge/update/draft",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-0fc7e0588378",
+  "entry": "POST /api/ivyea-agent/knowledge/update/apply",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-d7c9f0d0eb74",
+  "entry": "POST /api/ivyea-agent/knowledge/upload",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-af001cd77e78",
+  "entry": "POST /api/ivyea-agent/session-files",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-d24df95f843a",
+  "entry": "POST /api/ivyea-agent/knowledge/uploads/apply",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-9302fcfa17cb",
+  "entry": "POST /api/ivyea-agent/knowledge/import-directory",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-ce0447500994",
+  "entry": "POST /api/ivyea-agent/code/bundle",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-014f0cf544c2",
+  "entry": "POST /api/ivyea-agent/code/apply-loop",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-1488d0ad8f93",
+  "entry": "POST /api/ivyea-agent/service/start",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-ec823e79720f",
+  "entry": "POST /api/ivyea-agent/service/stop",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-552378b090b3",
+  "entry": "POST /api/ivyea-agent/service/autostart",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-26b01c2065a1",
+  "entry": "POST /api/ivyea-agent-bridge/tools",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-cfa11dcb9f8d",
+  "entry": "POST /api/ivyea-agent-bridge/prepare",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-3f3e227889f8",
+  "entry": "POST /api/ivyea-agent-bridge/call",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-cf07a2626e2b",
+  "entry": "POST /api/ivyea-agent-bridge/task",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-c482caa845c9",
+  "entry": "POST /api/ivyea-agent-bridge/result",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-2e82ddad515d",
+  "entry": "GET /api/deep-analysis/history",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 list",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-ac187956b94d",
+  "entry": "POST /api/deep-analysis/keyword",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-10de94742352",
+  "entry": "POST /api/deep-analysis/competitor",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-23d5532a9ded",
+  "entry": "POST /api/deep-analysis/traffic",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-99255d0e2bce",
+  "entry": "POST /api/deep-analysis/reviews",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-3a5c45fe3399",
+  "entry": "POST /api/deep-analysis/listing-rewrite",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-7cd6588ea6da",
+  "entry": "POST /api/selection/discover",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-cc15ea8ddf7f",
+  "entry": "POST /api/selection/jobs",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-fd23ee636fc0",
+  "entry": "GET /api/selection/jobs",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 list",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-e12bec65de49",
+  "entry": "GET /api/skill-tools/pinned",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 list",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-402821d996b4",
+  "entry": "POST /api/skill-tools/pin",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-6a228b5bdd61",
+  "entry": "POST /api/skill-tools/run",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-b89773beef1f",
+  "entry": "GET /api/skill-tools/runs",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-9990bf363c83",
+  "entry": "GET /api/skill-tools/runs/{run_id}",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-2a9dc41072a6",
+  "entry": "POST /api/skill-tools/enrich",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-53d09df89063",
+  "entry": "POST /api/skill-tools/repair",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-71a3195e123a",
+  "entry": "GET /api/schedules",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-2627937e9d14",
+  "entry": "POST /api/schedules",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-de7285281a45",
+  "entry": "PATCH /api/schedules/{task_id}",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-9ccae2bdfda9",
+  "entry": "PATCH /api/settings",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-fc88f03461e4",
+  "entry": "POST /api/settings/feishu",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-3c9e2c653254",
+  "entry": "POST /api/settings/search",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-919e9e951c8b",
+  "entry": "POST /api/settings/amazon",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-e713b78c2d47",
+  "entry": "POST /api/settings/amazon/action",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-cbeacaedd5fd",
+  "entry": "POST /api/settings/model-catalog",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-fa4dd767c1f9",
+  "entry": "POST /api/settings/test",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-11790f61c5d2",
+  "entry": "PUT /api/global-agent-custom",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-4683f02d62f9",
+  "entry": "POST /api/global-agent/select",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-709059750aa8",
+  "entry": "POST /api/global-agent/{agent_id}/model",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-f780c2178d45",
+  "entry": "POST /api/global-agent/{agent_id}/probe",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-fcc234fb41f7",
+  "entry": "GET /api/data-sources/operations/profile",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-25b34e8a556c",
+  "entry": "POST /api/data-sources/operations/terms",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-dc267c15e5b4",
+  "entry": "GET /api/data-sources/operations/orders",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-d50d4d00f88f",
+  "entry": "POST /api/data-sources/operations/orders",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-8b1323c823af",
+  "entry": "POST /api/data-sources/operations/orders/{oid}/receipt",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-07aaa315574d",
+  "entry": "GET /api/data-sources/warehouse",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-7ad97f6dd679",
+  "entry": "POST /api/data-sources/warehouse",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-c92bec2c8d3a",
+  "entry": "POST /api/data-sources",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-4c8c9d003e23",
+  "entry": "POST /api/data-sources/probe",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-09e7c6e91cf3",
+  "entry": "POST /api/data-sources/autoconfig",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-753b7b12a65c",
+  "entry": "POST /api/data-sources/remap",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-29173549d3c0",
+  "entry": "POST /api/data-sources/test",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-593c10ab73dc",
+  "entry": "POST /api/data-sources/oauth/start",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-ccf5af2f4af3",
+  "entry": "GET /api/data-sources/oauth/status",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-377b5b6730a8",
+  "entry": "POST /api/data-sources/oauth/logout",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-67ba1f27c99e",
+  "entry": "GET /api/data-sources/refresh",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-160d52296ef4",
+  "entry": "POST /api/data-sources/refresh",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-3a96a265b481",
+  "entry": "GET /api/data-sources/lingxing-boards/{kind}",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-ed0b9205406c",
+  "entry": "GET /api/data-sources/lingxing-reports/{kind}",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-8f4bb6d35c83",
+  "entry": "POST /api/data-sources/lingxing-reports/{kind}/import",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-85cc8633e456",
+  "entry": "GET /api/data-sources/ad-advice",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-b5eca5233847",
+  "entry": "POST /api/data-sources/ad-advice",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-075bbc95571c",
+  "entry": "GET /api/data-sources/ad-tasks",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-02761d878f3c",
+  "entry": "POST /api/data-sources/ad-tasks",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-c516d2eeebb0",
+  "entry": "POST /api/data-sources/ad-tasks/{tid}",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-e78a09541bab",
+  "entry": "GET /api/data-sources/store-preference",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-960d74ec9c8e",
+  "entry": "POST /api/data-sources/store-preference",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-8370687cb283",
+  "entry": "POST /api/data-sources/lingxing-products",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-d2e76b341833",
+  "entry": "POST /api/data-sources/gateway",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-e37519159bae",
+  "entry": "POST /api/data-sources/members/{source}",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-f56c979d73f8",
+  "entry": "POST /api/data-sources/shop-bridge",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-136a167ecaab",
+  "entry": "POST /api/data/{capability}",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-b834fdf8a17d",
+  "entry": "POST /api/desk/nodes",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-56ee447f5292",
+  "entry": "POST /api/desk/tasks",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-a2f81ecac8df",
+  "entry": "POST /api/desk/confirms/{cid}",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-c3efcc934d16",
+  "entry": "POST /api/desk-node/hello",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-bd7d7393868a",
+  "entry": "POST /api/desk-node/tasks/{task_id}/report",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-e1cae85c91d5",
+  "entry": "POST /api/desk-node/tasks/{task_id}/finish",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-16a57af2fab2",
+  "entry": "GET /api/git/status",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-981798c856c4",
+  "entry": "GET /api/git/diff",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-a6c13cd38af5",
+  "entry": "POST /api/git/stage",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-b6d2f34cd03d",
+  "entry": "POST /api/git/unstage",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-2e3c9d5594d5",
+  "entry": "POST /api/git/discard",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-e37f47bd9c36",
+  "entry": "POST /api/git/commit",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-b94d7bdcfd12",
+  "entry": "GET /api/git/log",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-a5753af8f491",
+  "entry": "GET /api/git/branches",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-06b46ce3d933",
+  "entry": "POST /api/git/checkout",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-fac79600e7c1",
+  "entry": "POST /api/git/create-branch",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-755930a08ae6",
+  "entry": "GET /api/setup/install-stream",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-c4fc5fba7422",
+  "entry": "POST /api/autofix/diagnose",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-759009313917",
+  "entry": "GET /api/lingxing/accounts",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-98169fe24eee",
+  "entry": "POST /api/lingxing/accounts",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-ce47b69d2dd4",
+  "entry": "POST /api/lingxing/accounts/primary-name",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-3ecf242cbe27",
+  "entry": "GET /api/lingxing/audit",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-cc9a8707dbe3",
+  "entry": "GET /api/lingxing/optimizer/runs",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-df9424fac176",
+  "entry": "GET /api/lingxing/datasets",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-1e2e4fadc62a",
+  "entry": "POST /api/lingxing/read/{dataset}",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-8922bf946103",
+  "entry": "GET /api/lingxing/auto/config",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-0ef2cd2a2fa3",
+  "entry": "PATCH /api/lingxing/auto/config",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-82be72381967",
+  "entry": "GET /api/lingxing/auto/runs",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-a6acc3721535",
+  "entry": "GET /api/lingxing/operate/op-types",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-185ee4fbf457",
+  "entry": "POST /api/lingxing/operate/manual",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-be98b54814e9",
+  "entry": "POST /api/lingxing/operate/batch-tickets",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-3edbc7c801f0",
+  "entry": "POST /api/lingxing/operate/tickets/batch",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-fd2de6582bc1",
+  "entry": "GET /api/lingxing/operate/tickets",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-2f5c23dcb6e8",
+  "entry": "POST /api/lingxing/operate/tickets/{tid}/confirm",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-8e5aa6390ad0",
+  "entry": "POST /api/lingxing/ads/start/preview",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-327faa3489e6",
+  "entry": "POST /api/lingxing/ads/start/{order_id}/submit",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-132f656ddfb5",
+  "entry": "POST /api/lingxing/ads/start/{order_id}/reconcile",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-92b0fbf9944c",
+  "entry": "POST /api/lingxing/ads/rules/{sid}",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-b98e53c83e29",
+  "entry": "POST /api/lingxing/operate/tickets/{tid}/reconcile",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-7e9457746b3d",
+  "entry": "GET /api/cockpit/ads/hourly",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-986a5ba92364",
+  "entry": "POST /api/cockpit/ads/adjust",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-015a44d5986f",
+  "entry": "GET /api/cockpit/status",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-a899a3b7207d",
+  "entry": "POST /api/inbox/read",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-efd330b40a13",
+  "entry": "POST /api/preview/xlsx",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-41157912a0c2",
+  "entry": "POST /api/preview/web",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-a7863e481048",
+  "entry": "POST /api/media/video",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-330261d73ee2",
+  "entry": "POST /api/connections/source-health/recheck",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-d72e96a87523",
+  "entry": "POST /api/connections/source-health/fix",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-459fc69c46c0",
+  "entry": "POST /api/mail/detect",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-2a03f4e898f3",
+  "entry": "GET /api/mail/stats",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-19d456e1719a",
+  "entry": "GET /api/mail/messages",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-0d3467b7134a",
+  "entry": "PATCH /api/mail/messages/{mid}",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-7ddae539b123",
+  "entry": "POST /api/mail/messages/{mid}/send",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-9a7b225431c9",
+  "entry": "POST /api/automation/reminders",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-bd8a4a866019",
+  "entry": "POST /api/automation/steps/{step_id}/enable",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-5482ecd6f94d",
+  "entry": "POST /api/automation/steps/{step_id}/mode",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-c389e73818d9",
+  "entry": "POST /api/automation/runs/{run_id}/act",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-0b6cf13be4b9",
+  "entry": "POST /api/automation/steps/{step_id}/config",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-bc5c3bff60db",
+  "entry": "POST /api/automation/steps/{step_id}/mute",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-aecab6c05874",
+  "entry": "GET /api/digital",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-a9530e728c02",
+  "entry": "POST /api/digital/schedule",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-14e5710ec8cd",
+  "entry": "POST /api/digital/launch",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-4b3d96fb122f",
+  "entry": "POST /api/digital/launch/{mid}",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-0211bbaaa1be",
+  "entry": "GET /api/bots/roster",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-74afce9ed3d5",
+  "entry": "PUT /api/bots/roster/{bot_id}",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-666d2a4ca96b",
+  "entry": "POST /api/bots/roster/{bot_id}/memory",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-abac07947308",
+  "entry": "GET /api/bots/personas/templates",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-cc7e7c40c799",
+  "entry": "POST /api/bots/personas",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-4d9af963a5b9",
+  "entry": "PATCH /api/bots/personas/{pid}",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-c9ce8ef46130",
+  "entry": "GET /api/bots/missions",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-8fcd5b94724d",
+  "entry": "POST /api/bots/missions",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-86d7efdc66eb",
+  "entry": "POST /api/bots/missions/{mid}/followup",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-8861f774e8b9",
+  "entry": "POST /api/bots/missions/{mid}/cards",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-cdddd65d4084",
+  "entry": "PATCH /api/bots/missions/{mid}/cards/{cid}",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-7cf31a907c33",
+  "entry": "POST /api/bots/missions/{mid}/cards/{cid}/prompt",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-41f7512b3ddb",
+  "entry": "POST /api/bots/missions/{mid}/cards/{cid}/reply",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-db32f39e15d8",
+  "entry": "POST /api/bots/missions/{mid}/cards/{cid}/steer",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-7006c2f61358",
+  "entry": "POST /api/bots/missions/{mid}/cards/{cid}/permission",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-16081a6834b7",
+  "entry": "POST /api/bots/missions/{mid}/cards/{cid}/comments",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-312e326c6804",
+  "entry": "GET /api/bots/triggers",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-72d99f472024",
+  "entry": "POST /api/bots/triggers",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-10e055f9b48e",
+  "entry": "PATCH /api/bots/triggers/{tid}",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-1b6f62592293",
+  "entry": "GET /api/bots/missions/{mid}/cards/{cid}/preview",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-86c785d01319",
+  "entry": "GET /api/bots/missions/{mid}/cards/{cid}/raw",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-95e85c13b8b8",
+  "entry": "GET /api/bots/patrol",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-645ad91f1ecb",
+  "entry": "PUT /api/bots/patrol",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-a88cb4fe50fc",
+  "entry": "GET /api/bots/sources",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-6ed2ea4b3765",
+  "entry": "POST /api/bots/sources/preview",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-3b6dc3271087",
+  "entry": "POST /api/bots/sources",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-ff1f5d97a31f",
+  "entry": "PATCH /api/bots/sources/{sid}",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-4e43351802ea",
+  "entry": "GET /api/bots/discussions",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-85d0da84bf6b",
+  "entry": "POST /api/bots/discussions",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-d096620aad37",
+  "entry": "POST /api/bots/discussions/{did}/mission",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-11a79f06f2f7",
+  "entry": "POST /api/bots/missions/{mid}/knowledge",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-8f1f02406bf7",
+  "entry": "POST /api/bots/personas/distill",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-b1bb09fc7476",
+  "entry": "POST /api/bots/personas/from-draft",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-6fe8755b930c",
+  "entry": "GET /api/bi/status",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-21f073c20bfa",
+  "entry": "POST /api/bi/sync",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-87cb4c9b976d",
+  "entry": "GET /api/market/history",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 list",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-1ac27ada8556",
+  "entry": "POST /api/market/history",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-5f4e123d609c",
+  "entry": "POST /api/market/research",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-2c454372d35d",
+  "entry": "POST /api/market/pulse",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-5140278a130b",
+  "entry": "GET /api/playbook/history",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 list",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-42c77911822f",
+  "entry": "POST /api/playbook/history",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-de058a476114",
+  "entry": "POST /api/playbook/generate",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-8b11c9d40cf8",
+  "entry": "POST /api/insight/estimate",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-b50ebb794f8e",
+  "entry": "POST /api/insight/jobs",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-bf76f8c4c14d",
+  "entry": "POST /api/home/watch",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-9ea19a268494",
+  "entry": "POST /api/home/pulse",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-7105d8d4b85d",
+  "entry": "POST /api/home/category",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-013f77acab47",
+  "entry": "GET /api/home/category-result",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-2199e6e6befd",
+  "entry": "GET /api/home/market-watch",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 list",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-dbc75680bc94",
+  "entry": "POST /api/home/market-watch",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-2ba6da2f972b",
+  "entry": "GET /api/home/market-series",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-ab64025c2480",
+  "entry": "PUT /api/home/auto-record",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-3b9307b0a446",
+  "entry": "POST /api/home/market-daily-backfill",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-884e257a34be",
+  "entry": "POST /api/home/market-backfill",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-5392a732e12e",
+  "entry": "GET /api/home/keywords",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "空白账户读取返回 200，正文可解析为列表或对象",
+  "status": "PASS",
+  "actual": "200 list",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-d52dabd8ce2a",
+  "entry": "POST /api/home/keyword",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-df0e88ed2875",
+  "entry": "POST /api/home/keyword-pulse",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-cedba680791c",
+  "entry": "POST /api/home/keyword-extends",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-aff2cef8cd70",
+  "entry": "GET /api/home/keyword-extends",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-c2c1ffd7671f",
+  "entry": "POST /api/home/keyword-extends-sales",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-57d74b74e399",
+  "entry": "POST /api/assistant/image",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-0d42cc52e31e",
+  "entry": "POST /api/assistant/image/ref",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ },
+ {
+  "id": "INPUT-4c2d96cac69b",
+  "entry": "GET /api/assistant/image/status",
+  "dependency": "隔离 FastAPI / 合成管理员",
+  "expected": "缺少声明的必填输入，返回 422 和非空字段错误",
+  "status": "PASS",
+  "actual": "422 dict",
+  "evidence": "evidence/inputs.json"
+ }
+]

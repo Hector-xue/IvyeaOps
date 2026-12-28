@@ -1,0 +1,34 @@
+"""Bind platform deferrals to passing cases in this attempt's strict Linux suite."""
+
+import json
+from pathlib import Path
+import sys
+
+
+def verify(root, attempt):
+    def load(name, group):
+        folder = root / f"{name}-{attempt}"
+        summary = json.loads((folder / "results.json").read_text(encoding="utf8"))
+        if summary["group"] != group:
+            raise ValueError("incorrect suite: " + name)
+        return summary
+
+    for suite in ("browser", "contracts", "metrics", "dependencies"):
+        load("qa-" + suite, suite)
+    load("app", "app")
+    tests = load("qa-tools", "tools")["junit"]["all.xml"]["records"]
+    passed = {t[0] for t in tests if t[2] == "passed"}
+    if not passed or any(t[2] != "passed" for t in tests):
+        raise ValueError("strict Linux case outcomes incomplete")
+    for i in range(5):
+        rows = load("backend-" + str(i), "backend")["junit"]["backend.xml"]["records"]
+        if not rows or any(r[2] not in ("passed", "skipped") for r in rows):
+            raise ValueError("invalid platform outcomes")
+        deferred = {r[0] for r in rows if r[2] == "skipped"}
+        if deferred - passed:
+            raise ValueError(f"backend-{i} has {len(deferred - passed)} unverified deferred cases")
+        print(f"backend-{i}", len(rows), "deferred and verified on Linux", len(deferred))
+
+
+if __name__ == "__main__":
+    verify(Path(sys.argv[1]), int(sys.argv[2]))

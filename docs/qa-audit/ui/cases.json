@@ -1,0 +1,983 @@
+[
+ {
+  "id": "UI-D001",
+  "entry": "/store?gw=shop&source=web&tab=ads&seg=suggest",
+  "expected": "quiet-dark 进入 /store，内容含「reading light」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/store · 2 视口 · 5.05s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-D002",
+  "entry": "/console",
+  "expected": "quiet-dark 进入 /console，内容含「目标模式」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/console · 2 视口 · 4.25s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-D003",
+  "entry": "/bots?tab=employees",
+  "expected": "quiet-dark 进入 /bots，内容含「数字员工」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/bots · 2 视口 · 3.19s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-D004",
+  "entry": "/brain",
+  "expected": "quiet-dark 进入 /brain，内容含「知识库」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/brain · 2 视口 · 7.14s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-D005",
+  "entry": "/bi",
+  "expected": "quiet-dark 进入 /bi，内容含「经营分析」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/bi · 2 视口 · 17.13s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-D006",
+  "entry": "/warehouse",
+  "expected": "quiet-dark 进入 /warehouse，内容含「本机数据仓」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/warehouse · 2 视口 · 6.28s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-D007",
+  "entry": "/market",
+  "expected": "quiet-dark 进入 /market，内容含「市场调研」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/market · 2 视口 · 9.28s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-D008",
+  "entry": "/listing",
+  "expected": "quiet-dark 进入 /listing，内容含「Listing」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/listing · 2 视口 · 7.92s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-D009",
+  "entry": "/image-translate",
+  "expected": "quiet-dark 进入 /image-translate，内容含「翻译」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/image-translate · 2 视口 · 10.45s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-D010",
+  "entry": "/dashboard",
+  "expected": "quiet-dark 进入 /dashboard，内容含「大盘」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/dashboard · 2 视口 · 11.67s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-D011",
+  "entry": "/store",
+  "expected": "quiet-dark 进入 /store，内容含「广告」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/store · 2 视口 · 14.79s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-D012",
+  "entry": "/automation",
+  "expected": "quiet-dark 进入 /automation，内容含「自动化」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/automation · 2 视口 · 13.21s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-D013",
+  "entry": "/hub-settings",
+  "expected": "quiet-dark 进入 /hub-settings，内容含「配置」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/hub-settings · 2 视口 · 7.05s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-J01-1440",
+  "entry": "/store?gw=shop&source=web&tab=ads&seg=suggest",
+  "expected": "关键词至活动五项可用，切换条件不保留旧选择，工单取消需原因且回显",
+  "actual": "五个类型请求范围正确，筛选清空勾选，reading light → pending → 已取消，原因回显",
+  "status": "PASS",
+  "evidence": "ui/shots/UI-J01-1440.png",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-J01-390",
+  "entry": "/store?gw=shop&source=web&tab=ads&seg=suggest",
+  "expected": "关键词至活动五项可用，切换条件不保留旧选择，工单取消需原因且回显",
+  "actual": "五个类型请求范围正确，筛选清空勾选，reading light → pending → 已取消，原因回显",
+  "status": "PASS",
+  "evidence": "ui/shots/UI-J01-390.png",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-J02-1440",
+  "entry": "/store?gw=shop&source=web&tab=tickets&ticketMix=1",
+  "expected": "来源、状态筛选、切回后的请求和待办一致",
+  "actual": "本机空态 → API 8 单 → 拒绝 3 单 → 本机空态，5.3 秒未增加跨来源请求",
+  "status": "PASS",
+  "evidence": "ui/journeys.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-J02-390",
+  "entry": "/store?gw=shop&source=web&tab=tickets&ticketMix=1",
+  "expected": "来源、状态筛选、切回后的请求和待办一致",
+  "actual": "本机空态 → API 8 单 → 拒绝 3 单 → 本机空态，5.3 秒未增加跨来源请求",
+  "status": "PASS",
+  "evidence": "ui/journeys.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-J03-1440",
+  "entry": "/console?followups=1",
+  "expected": "目标模式保留审批，长输入完整，停止后等待回执",
+  "actual": "只读不能开目标，逐步审批携带完整长输入和 remote，收到模拟 cancelled 回执并收尾",
+  "status": "PASS",
+  "evidence": "ui/journeys.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-J03-390",
+  "entry": "/console?followups=1",
+  "expected": "目标模式保留审批，长输入完整，停止后等待回执",
+  "actual": "只读不能开目标，逐步审批携带完整长输入和 remote，收到模拟 cancelled 回执并收尾",
+  "status": "PASS",
+  "evidence": "ui/journeys.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-J04-1440",
+  "entry": "/image-translate?manyImages=1",
+  "expected": "144 张图库首尾可选，两张进入下一步",
+  "actual": "滚动选择 144 张中首尾两张，2 张按钮可点击，未生成付费图片",
+  "status": "PASS",
+  "evidence": "ui/journeys.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-J04-390",
+  "entry": "/image-translate?manyImages=1",
+  "expected": "144 张图库首尾可选，两张进入下一步",
+  "actual": "滚动选择 144 张中首尾两张，2 张按钮可点击，未生成付费图片",
+  "status": "PASS",
+  "evidence": "ui/journeys.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-J05-1440",
+  "entry": "/market",
+  "expected": "全局搜索键盘聚焦、退出、跳转和返回",
+  "actual": "Ctrl+K 聚焦，Esc 关闭，Enter 跳到数据仓，浏览器返回市场调研",
+  "status": "PASS",
+  "evidence": "ui/journeys.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-J05-390",
+  "entry": "/market",
+  "expected": "全局搜索键盘聚焦、退出、跳转和返回",
+  "actual": "Ctrl+K 聚焦，Esc 关闭，Enter 跳到数据仓，浏览器返回市场调研",
+  "status": "PASS",
+  "evidence": "ui/journeys.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-J06-1440",
+  "entry": "/console?setup=1",
+  "expected": "从首启进入连接管理",
+  "actual": "欢迎页 → Agent 检测 → 连接配置，未触发安装",
+  "status": "PASS",
+  "evidence": "ui/journeys.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-J06-390",
+  "entry": "/console?setup=1",
+  "expected": "从首启进入连接管理",
+  "actual": "欢迎页 → Agent 检测 → 连接配置，未触发安装",
+  "status": "PASS",
+  "evidence": "ui/journeys.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-J07-1440",
+  "entry": "/store?gw=shop&source=web&tab=ads&seg=suggest",
+  "expected": "投放类型控件的字体和字形数一致，宽高变化不超过 2px，灰度 RMS ≤15",
+  "actual": "(356, 35)，亮度 RMS=0.00",
+  "status": "PASS",
+  "evidence": "ui/journeys.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-J07-390",
+  "entry": "/store?gw=shop&source=web&tab=ads&seg=suggest",
+  "expected": "投放类型控件的字体和字形数一致，宽高变化不超过 2px，灰度 RMS ≤15",
+  "actual": "(326, 39)，亮度 RMS=0.00",
+  "status": "PASS",
+  "evidence": "ui/journeys.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-J08-1440",
+  "entry": "/store?gw=shop&source=web&tab=promo&promoFixture=long",
+  "expected": "促销图、表、卡片在不同日期与商品筛选下可复算，长品名可展开",
+  "actual": "30 天和 7 天六项 KPI、每日图柱金额与商品表合计一致，按日、ASIN 筛选并展开长品名",
+  "status": "PASS",
+  "evidence": "ui/journeys.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-J08-390",
+  "entry": "/store?gw=shop&source=web&tab=promo&promoFixture=long",
+  "expected": "促销图、表、卡片在不同日期与商品筛选下可复算，长品名可展开",
+  "actual": "30 天和 7 天六项 KPI、每日图柱金额与商品表合计一致，按日、ASIN 筛选并展开长品名",
+  "status": "PASS",
+  "evidence": "ui/journeys.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-J09-1440",
+  "entry": "/store?gw=shop&source=web&tab=profit&feeOnly=1&slowOps=1",
+  "expected": "慢响应下过期警示和刷新进度可见，负费用正确归店，零分母不显示比率",
+  "actual": "−12.34 USD 仅计入一店，零销售分母为横线，未产生成本以外的商品排名，快照过期和刷新进度可见",
+  "status": "PASS",
+  "evidence": "ui/journeys.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-J09-390",
+  "entry": "/store?gw=shop&source=web&tab=profit&feeOnly=1&slowOps=1",
+  "expected": "慢响应下过期警示和刷新进度可见，负费用正确归店，零分母不显示比率",
+  "actual": "−12.34 USD 仅计入一店，零销售分母为横线，未产生成本以外的商品排名，快照过期和刷新进度可见",
+  "status": "PASS",
+  "evidence": "ui/journeys.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R001",
+  "entry": "/login?as=anon",
+  "expected": "zhumo-light 进入 /login，内容含「密码」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/login · 11 视口 · 19.75s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R002",
+  "entry": "/",
+  "expected": "zhumo-light 进入 /console，内容含「目标模式」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/console · 11 视口 · 11.38s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R003",
+  "entry": "/console",
+  "expected": "zhumo-light 进入 /console，内容含「目标模式」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/console · 11 视口 · 9.19s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R004",
+  "entry": "/bots",
+  "expected": "zhumo-light 进入 /bots，内容含「工作单」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/bots · 11 视口 · 10.18s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R005",
+  "entry": "/bots/m0000000001",
+  "expected": "zhumo-light 进入 /bots/m0000000001，内容含「露营椅市场调研」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/bots/m0000000001 · 11 视口 · 13.79s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R006",
+  "entry": "/capabilities",
+  "expected": "zhumo-light 进入 /capabilities，内容含「社区市场」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/capabilities · 11 视口 · 9.75s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R007",
+  "entry": "/approvals",
+  "expected": "zhumo-light 进入 /approvals，内容含「待审批」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/approvals · 11 视口 · 7.29s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R008",
+  "entry": "/community-market",
+  "expected": "zhumo-light 进入 /capabilities?tab=community，内容含「社区市场」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/capabilities · 11 视口 · 9.84s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R009",
+  "entry": "/automation",
+  "expected": "zhumo-light 进入 /automation，内容含「自动化」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/automation · 11 视口 · 9.28s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R010",
+  "entry": "/schedules?task=S-1",
+  "expected": "zhumo-light 进入 /automation?step=task:S-1，内容含「自动化」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/automation · 11 视口 · 8.25s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R011",
+  "entry": "/dashboard",
+  "expected": "zhumo-light 进入 /dashboard，内容含「大盘」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/dashboard · 11 视口 · 10.28s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R012",
+  "entry": "/store",
+  "expected": "zhumo-light 进入 /store，内容含「广告」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/store · 11 视口 · 15.1s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R013",
+  "entry": "/warehouse",
+  "expected": "zhumo-light 进入 /warehouse，内容含「本机数据仓」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/warehouse · 11 视口 · 12.8s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R014",
+  "entry": "/asin/B0CHAIR001",
+  "expected": "zhumo-light 进入 /asin/B0CHAIR001，内容含「B0CHAIR001」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/asin/B0CHAIR001 · 11 视口 · 17.83s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R015",
+  "entry": "/inbox",
+  "expected": "zhumo-light 进入 /inbox，内容含「收件箱」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/inbox · 2 视口 · 4.24s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R016",
+  "entry": "/bi",
+  "expected": "zhumo-light 进入 /bi，内容含「经营分析」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/bi · 11 视口 · 17.73s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R017",
+  "entry": "/tools",
+  "expected": "zhumo-light 进入 /tools，内容含「分析工具」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/tools · 2 视口 · 10.75s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R018",
+  "entry": "/skill/trash",
+  "expected": "zhumo-light 进入 /capabilities?tab=skills&seg=manage&sub=trash，内容含「回收站」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/capabilities · 2 视口 · 5.28s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R019",
+  "entry": "/terminal",
+  "expected": "zhumo-light 进入 /terminal，内容含「终端」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/terminal · 2 视口 · 5.6s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R020",
+  "entry": "/servmon",
+  "expected": "zhumo-light 进入 /servmon，内容含「监控」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/servmon · 2 视口 · 11.69s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R021",
+  "entry": "/news",
+  "expected": "zhumo-light 进入 /dashboard，内容含「大盘」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/dashboard · 2 视口 · 6.64s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R022",
+  "entry": "/brain",
+  "expected": "zhumo-light 进入 /brain，内容含「知识库」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/brain · 2 视口 · 10.45s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R023",
+  "entry": "/agents",
+  "expected": "zhumo-light 进入 /agents，内容含「Claude」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/agents · 2 视口 · 4.03s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R024",
+  "entry": "/listing",
+  "expected": "zhumo-light 进入 /listing，内容含「Listing」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/listing · 2 视口 · 8.81s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R025",
+  "entry": "/freight",
+  "expected": "zhumo-light 进入 /dashboard，内容含「大盘」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/dashboard · 2 视口 · 7.37s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R026",
+  "entry": "/market",
+  "expected": "zhumo-light 进入 /market，内容含「市场调研」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/market · 11 视口 · 17.39s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R027",
+  "entry": "/playbook",
+  "expected": "zhumo-light 进入 /playbook，内容含「打法推荐」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/playbook · 2 视口 · 8.47s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R028",
+  "entry": "/keywords",
+  "expected": "zhumo-light 进入 /keywords，内容含「关键词」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/keywords · 2 视口 · 7.06s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R029",
+  "entry": "/users",
+  "expected": "zhumo-light 进入 /users，内容含「账号」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/users · 2 视口 · 5.43s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R030",
+  "entry": "/assistant",
+  "expected": "zhumo-light 进入 /console，内容含「目标模式」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/console · 2 视口 · 4.37s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R031",
+  "entry": "/imagegen",
+  "expected": "zhumo-light 进入 /console，内容含「目标模式」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/console · 2 视口 · 3.68s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R032",
+  "entry": "/image-translate",
+  "expected": "zhumo-light 进入 /image-translate，内容含「翻译」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/image-translate · 2 视口 · 7.62s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R033",
+  "entry": "/idea-skill",
+  "expected": "zhumo-light 进入 /capabilities?tab=skills&seg=create，内容含「创建」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/capabilities · 2 视口 · 4.71s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R034",
+  "entry": "/skill-tools?tool=inspect",
+  "expected": "zhumo-light 进入 /capabilities?tab=skills&seg=run&tool=inspect，内容含「运行」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/capabilities · 2 视口 · 7.13s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R035",
+  "entry": "/skill-hub?tab=manage&tool=inspect",
+  "expected": "zhumo-light 进入 /capabilities?tab=skills&seg=manage&tool=inspect，内容含「管理」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/capabilities · 2 视口 · 6.31s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R036",
+  "entry": "/deep-analysis",
+  "expected": "zhumo-light 进入 /tools，内容含「分析工具」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/tools · 2 视口 · 18.68s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R037",
+  "entry": "/lingxing?tab=operate",
+  "expected": "zhumo-light 进入 /store，内容含「工单」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/store · 2 视口 · 12.3s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R038",
+  "entry": "/hub-settings",
+  "expected": "zhumo-light 进入 /hub-settings，内容含「配置」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/hub-settings · 2 视口 · 9.57s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R039",
+  "entry": "/__unknown",
+  "expected": "zhumo-light 进入 /__unknown，内容含「这个页面不存在」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/__unknown · 2 视口 · 10.88s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R040",
+  "entry": "/store?gw=shop&source=web&tab=ads&seg=suggest",
+  "expected": "zhumo-light 进入 /store，内容含「reading light」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/store · 11 视口 · 17.7s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R041",
+  "entry": "/store?gw=shop&source=web&tab=profit&feeOnly=1&slowOps=1",
+  "expected": "zhumo-light 进入 /store，内容含「12.34」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/store · 11 视口 · 26.09s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R042",
+  "entry": "/store?gw=shop&source=web&tab=tickets&ticketMix=1",
+  "expected": "zhumo-light 进入 /store，内容含「暂无本机广告工单」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/store · 11 视口 · 19.18s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R043",
+  "entry": "/store?gw=shop&source=web&tab=promo&promoFixture=long",
+  "expected": "zhumo-light 进入 /store，内容含「促销」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/store · 11 视口 · 16.46s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R044",
+  "entry": "/image-translate?manyImages=1",
+  "expected": "zhumo-light 进入 /image-translate，内容含「翻译」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/image-translate · 11 视口 · 26.95s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R045",
+  "entry": "/console?setup=1",
+  "expected": "zhumo-light 进入 /console，内容含「欢迎使用 IvyeaOps」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/console · 2 视口 · 3.33s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R046",
+  "entry": "/users?as=user",
+  "expected": "zhumo-light 进入 /dashboard，内容含「大盘」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/dashboard · 2 视口 · 6.58s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R047",
+  "entry": "/hub-settings?as=operator",
+  "expected": "zhumo-light 进入 /dashboard，内容含「大盘」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/dashboard · 2 视口 · 9.27s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R048",
+  "entry": "/automation?tab=rules",
+  "expected": "zhumo-light 进入 /automation，内容含「自动建单」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/automation · 2 视口 · 8.73s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R049",
+  "entry": "/bots?tab=employees",
+  "expected": "zhumo-light 进入 /bots，内容含「数字员工」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/bots · 11 视口 · 17.64s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R050",
+  "entry": "/bots?tab=patrol",
+  "expected": "zhumo-light 进入 /bots，内容含「巡视」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/bots · 2 视口 · 7.77s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R051",
+  "entry": "/bots?tab=discuss",
+  "expected": "zhumo-light 进入 /bots，内容含「群聊讨论」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/bots · 2 视口 · 9.44s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R052",
+  "entry": "/skill/market",
+  "expected": "zhumo-light 进入 /capabilities?tab=community，内容含「社区市场」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/capabilities · 2 视口 · 8.56s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R053",
+  "entry": "/skill/browse?name=example",
+  "expected": "zhumo-light 进入 /capabilities?tab=skills&seg=manage&name=example，内容含「管理」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/capabilities · 2 视口 · 11.87s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R054",
+  "entry": "/skill/settings",
+  "expected": "zhumo-light 进入 /capabilities?tab=skills&seg=manage&sub=settings，内容含「管理」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/capabilities · 2 视口 · 9.34s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R055",
+  "entry": "/store?gw=shop&source=web&tab=inventory",
+  "expected": "zhumo-light 进入 /store，内容含「库存」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/store · 2 视口 · 8.64s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R056",
+  "entry": "/store?source=api&tab=ads&lxerr=1",
+  "expected": "zhumo-light 进入 /store，内容含「504 upstream」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/store · 2 视口 · 6.04s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R057",
+  "entry": "/store?source=api&tab=ads&lxoff=1",
+  "expected": "zhumo-light 进入 /store，内容含「领星」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/store · 2 视口 · 4.4s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R058",
+  "entry": "/store?source=api&tab=ads&seg=launch",
+  "expected": "zhumo-light 进入 /store，内容含「起步与规则」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/store · 2 视口 · 15.89s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R059",
+  "entry": "/store?source=api&tab=promo",
+  "expected": "zhumo-light 进入 /store，内容含「促销」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/store · 2 视口 · 7.13s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R060",
+  "entry": "/store?source=api&tab=profit",
+  "expected": "zhumo-light 进入 /store，内容含「利润」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/store · 2 视口 · 8.51s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R061",
+  "entry": "/dashboard?tab=keyword",
+  "expected": "zhumo-light 进入 /dashboard，内容含「关键词」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/dashboard · 2 视口 · 6.54s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R062",
+  "entry": "/dashboard?tab=competitor",
+  "expected": "zhumo-light 进入 /dashboard，内容含「竞品」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/dashboard · 2 视口 · 7.06s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R063",
+  "entry": "/dashboard?tab=own",
+  "expected": "zhumo-light 进入 /dashboard，内容含「自有 ASIN」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/dashboard · 2 视口 · 16.61s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R064",
+  "entry": "/bi?tab=sales",
+  "expected": "zhumo-light 进入 /bi，内容含「销售与流量」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/bi · 2 视口 · 35.93s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R065",
+  "entry": "/bi?tab=ads",
+  "expected": "zhumo-light 进入 /bi，内容含「广告」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/bi · 2 视口 · 6.15s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R066",
+  "entry": "/bi?tab=profit",
+  "expected": "zhumo-light 进入 /bi，内容含「利润」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/bi · 2 视口 · 5.48s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R067",
+  "entry": "/bi?tab=detail",
+  "expected": "zhumo-light 进入 /bi，内容含「明细」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/bi · 2 视口 · 4.07s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R068",
+  "entry": "/brain?tab=governance",
+  "expected": "zhumo-light 进入 /brain，内容含「治理中心」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/brain · 2 视口 · 2.7s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R069",
+  "entry": "/brain?tab=memory",
+  "expected": "zhumo-light 进入 /brain，内容含「记忆」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/brain · 2 视口 · 3.23s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R070",
+  "entry": "/brain?tab=upload",
+  "expected": "zhumo-light 进入 /brain，内容含「上传」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/brain · 2 视口 · 4.85s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R071",
+  "entry": "/brain?tab=pages",
+  "expected": "zhumo-light 进入 /brain，内容含「页面」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/brain · 2 视口 · 3.95s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R072",
+  "entry": "/capabilities?tab=auth",
+  "expected": "zhumo-light 进入 /capabilities，内容含「授权」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/capabilities · 2 视口 · 3.95s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R073",
+  "entry": "/capabilities?tab=agents",
+  "expected": "zhumo-light 进入 /capabilities，内容含「智能体」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/capabilities · 2 视口 · 2.72s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R074",
+  "entry": "/capabilities?tab=mcp",
+  "expected": "zhumo-light 进入 /capabilities，内容含「MCP」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/capabilities · 2 视口 · 1.61s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R075",
+  "entry": "/warehouse?tab=health",
+  "expected": "zhumo-light 进入 /warehouse，内容含「数据健康」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/warehouse · 2 视口 · 2.15s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R076",
+  "entry": "/warehouse?tab=connect",
+  "expected": "zhumo-light 进入 /warehouse，内容含「我的账号」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/warehouse · 2 视口 · 1.87s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R077",
+  "entry": "/warehouse?tab=help",
+  "expected": "zhumo-light 进入 /warehouse，内容含「演示」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/warehouse · 2 视口 · 1.72s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ },
+ {
+  "id": "UI-R078",
+  "entry": "/warehouse?tab=records",
+  "expected": "zhumo-light 进入 /warehouse，内容含「记录」，视口与主题正确、无页面级横溢和未捕获异常",
+  "actual": "/warehouse · 2 视口 · 2.19s",
+  "status": "PASS",
+  "evidence": "ui/metrics.jsonl",
+  "dependency": "Playwright · Chrome · React + harness 离线数据"
+ }
+]

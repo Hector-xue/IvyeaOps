@@ -1,0 +1,565 @@
+{
+  "app-1": {
+    "sha256": "beae374574d5fccf57d6a5fcdafa23ded2f49f6777ebc2fd82662a65460e69de",
+    "group": "app",
+    "junit": {
+      "app.xml": {
+        "counts": {
+          "passed": 448
+        },
+        "exceptions": {}
+      }
+    },
+    "cases": {},
+    "signals": {
+      "app.log": {
+        "passed": 1
+      }
+    },
+    "captures": {}
+  },
+  "backend-0-1": {
+    "sha256": "40be9ccc28521503e443961480db3d0f3392ba53d327ad41352a1ca0b2a55437",
+    "group": "backend",
+    "junit": {
+      "backend.xml": {
+        "counts": {
+          "passed": 2212,
+          "skipped": 19
+        },
+        "exceptions": {}
+      }
+    },
+    "cases": {},
+    "signals": {
+      "backend.log": {
+        "passed": 1,
+        "skipped": 1
+      }
+    },
+    "captures": {}
+  },
+  "backend-1-1": {
+    "sha256": "607dfbd8693d900ef5ce25d0397a8075e75ab6326ffe0a6185afa872f2314ebc",
+    "group": "backend",
+    "junit": {
+      "backend.xml": {
+        "counts": {
+          "passed": 2191,
+          "skipped": 40
+        },
+        "exceptions": {}
+      }
+    },
+    "cases": {},
+    "signals": {
+      "backend.log": {
+        "passed": 1,
+        "skipped": 1
+      }
+    },
+    "captures": {}
+  },
+  "backend-2-1": {
+    "sha256": "df29902f2563cc72fcdee7b617e96a2dc91af70b12dc395e1ebfc19e7d6f3f7c",
+    "group": "backend",
+    "junit": {
+      "backend.xml": {
+        "counts": {
+          "passed": 2191,
+          "skipped": 40
+        },
+        "exceptions": {}
+      }
+    },
+    "cases": {},
+    "signals": {
+      "backend.log": {
+        "passed": 1,
+        "skipped": 1
+      }
+    },
+    "captures": {}
+  },
+  "backend-3-1": {
+    "sha256": "3b20405551bf8f5685fe684e3888c6e2eda702010dbc6f61bb7ddbfeb13aac46",
+    "group": "backend",
+    "junit": {
+      "backend.xml": {
+        "counts": {
+          "passed": 2212,
+          "skipped": 19
+        },
+        "exceptions": {}
+      }
+    },
+    "cases": {},
+    "signals": {
+      "backend.log": {
+        "passed": 1,
+        "skipped": 1
+      }
+    },
+    "captures": {}
+  },
+  "backend-4-1": {
+    "sha256": "e3b01734afec5095885bb2c9117f99b4bd6cc26452656d29e4f128cfbe268cff",
+    "group": "backend",
+    "junit": {
+      "backend.xml": {
+        "counts": {
+          "passed": 2212,
+          "skipped": 19
+        },
+        "exceptions": {}
+      }
+    },
+    "cases": {},
+    "signals": {
+      "backend.log": {
+        "passed": 1,
+        "skipped": 1
+      }
+    },
+    "captures": {}
+  },
+  "qa-browser-1": {
+    "sha256": "6c04f7b70f942a7f6fe8c5aaf783a3e266f06ac10e1b58b917d295910fc0d127",
+    "group": "browser",
+    "browser": [
+      [
+        "harness",
+        1,
+        281.48
+      ],
+      [
+        "accounts-section",
+        0,
+        2.43
+      ],
+      [
+        "activity-line",
+        0,
+        2.28
+      ],
+      [
+        "agent-settings",
+        1,
+        1.12
+      ],
+      [
+        "approval-modes",
+        0,
+        0.21
+      ],
+      [
+        "artifact-preview",
+        0,
+        7.04
+      ],
+      [
+        "automation-and-console-rail",
+        0,
+        11.25
+      ],
+      [
+        "bots",
+        0,
+        26.46
+      ],
+      [
+        "capabilities-sources",
+        0,
+        4.7
+      ],
+      [
+        "citation-restatement",
+        0,
+        0.57
+      ],
+      [
+        "console-derive",
+        0,
+        0.21
+      ],
+      [
+        "deep-tools-and-head",
+        1,
+        62.86
+      ],
+      [
+        "external-session",
+        0,
+        1.68
+      ],
+      [
+        "fab-drag",
+        0,
+        10.66
+      ],
+      [
+        "followups",
+        0,
+        19.47
+      ],
+      [
+        "global-agent",
+        1,
+        1.32
+      ],
+      [
+        "header-clip",
+        0,
+        32.14
+      ],
+      [
+        "keyword-strategy-form",
+        0,
+        2.32
+      ],
+      [
+        "knowledge-governance",
+        1,
+        20.46
+      ],
+      [
+        "listing-truth",
+        0,
+        2.48
+      ],
+      [
+        "live-dock",
+        0,
+        17.57
+      ],
+      [
+        "live-reattach",
+        0,
+        0.26
+      ],
+      [
+        "live-turn",
+        0,
+        19.87
+      ],
+      [
+        "quota-panel",
+        0,
+        3.23
+      ],
+      [
+        "report-back",
+        0,
+        13.71
+      ],
+      [
+        "report-history-lib",
+        0,
+        0.21
+      ],
+      [
+        "session-restore",
+        0,
+        0.21
+      ],
+      [
+        "session-url",
+        0,
+        18.41
+      ],
+      [
+        "source-all",
+        0,
+        2.89
+      ],
+      [
+        "source-health-fix",
+        0,
+        3.33
+      ],
+      [
+        "stream-scroll",
+        0,
+        3.32
+      ],
+      [
+        "turn-stats",
+        0,
+        0.21
+      ],
+      [
+        "video-attach",
+        1,
+        8.24
+      ]
+    ],
+    "junit": {
+      "browser/harness.xml": {
+        "counts": {
+          "passed": 97,
+          "failure": 4
+        },
+        "exceptions": {
+          "failure": 4
+        }
+      }
+    },
+    "cases": {
+      "ui/cases.json": {
+        "counts": {
+          "PASS": 89,
+          "FAIL": 20
+        },
+        "failures": [
+          "UI-R041",
+          "UI-R042",
+          "UI-R046",
+          "UI-R047",
+          "UI-R048",
+          "UI-R071",
+          "UI-R075",
+          "UI-J01-390",
+          "UI-J01-1440",
+          "UI-J02-390",
+          "UI-J02-1440",
+          "UI-J03-390",
+          "UI-J03-1440",
+          "UI-J04-390",
+          "UI-J04-1440",
+          "UI-J07-390",
+          "UI-J08-390",
+          "UI-J08-1440",
+          "UI-J09-390",
+          "UI-J09-1440"
+        ]
+      },
+      "ui/diagnostics/fixture-cases.json": {
+        "counts": {
+          "FAIL": 2
+        },
+        "failures": [
+          "UI-F01",
+          "UI-F02"
+        ]
+      }
+    },
+    "signals": {
+      "log.txt": {
+        "Traceback": 3,
+        "AssertionError": 4,
+        "ValueError": 2,
+        "OperationalError": 1,
+        "audit_log": 2,
+        "failed": 6
+      },
+      "browser/browser.ndjson": {},
+      "browser/harness.txt": {
+        "failed": 2,
+        "passed": 1
+      },
+      "console.log": {
+        "Traceback": 3,
+        "AssertionError": 4,
+        "ValueError": 2,
+        "OperationalError": 1,
+        "audit_log": 2,
+        "failed": 6
+      }
+    },
+    "captures": {
+      "23ee20724c92ba683f5d.png": "23ee20724c92ba683f5db9808e619ffb55b080d180d118d4cd63c7a5ceac9a2e",
+      "6aa617eba4196f2a0648.png": "6aa617eba4196f2a06483d3ec4033a110efbb9ebcd6d47a61efa15bbde34a131",
+      "c9d61d8f99626e4af60a.png": "c9d61d8f99626e4af60af561c4a42993f234f3f0bc0315985c678f58a19d73d8",
+      "725ebaf14230331fa09b.png": "725ebaf14230331fa09b409894b54c1a8b81940541774472e135dcb1833a2712",
+      "54098d0a9df8cad164ac.png": "54098d0a9df8cad164ac79021e51ea6ee2b0be9a2c3c39367e65faebd932e682",
+      "a1cf759083eaf937911f.png": "a1cf759083eaf937911f148f65f596e614b65d984e627cc5cb390203b13fbe79",
+      "fa3af5cd250199b6b6b3.png": "fa3af5cd250199b6b6b378f67fc273631dee041e19d04c04c0182ebba5ee8ac7",
+      "574d73c5840e883ebd83.png": "574d73c5840e883ebd83e8754906d0a580f7370e9811f2ec48259640d1d70161",
+      "a9a114af7b9736457036.png": "a9a114af7b9736457036b8e8f311a4d7c1a9506deb0f84ec33dad7a5d5aa70d7",
+      "5b4bde6219a3eb880ae0.png": "5b4bde6219a3eb880ae0de2cd4e28495ebed4da91f27c075a2215f70562f88fe",
+      "2413232f624a723329b7.png": "2413232f624a723329b708bf9ad12b98a7ddfdb4652dee1e62f14810bc70c4a7",
+      "1013af438ee78e1bb3c2.png": "1013af438ee78e1bb3c2b9b0db9aab1a121a6386b10bd93e9bf3984fac8aee40",
+      "e0134ee5f812767d3ebe.png": "e0134ee5f812767d3ebe0a53109f9bd9f2c9d72d0b1993e03eeba0f3dbc450d3",
+      "38e59fa89b2724891223.png": "38e59fa89b27248912234db080ab72910658442c5ab20815d45722e03100b322",
+      "31383624fa376ed5e6cf.png": "31383624fa376ed5e6cf35c2fd9172dc8e1c3dce310c71c9d0e86b326b0db44e",
+      "f0357753c71848edcf88.png": "f0357753c71848edcf8896164d52772af11b1c793a6f8f9591d61bebc6895f70",
+      "2b258c7fc8bec5d3311c.png": "2b258c7fc8bec5d3311c890fa41ef7927a61e7fbe64e39eabeb13b781128d68e",
+      "f896faff84e53555aff7.png": "f896faff84e53555aff79e3b0bea19c7714e205a5caa763aad1a8c14bcbfd89a",
+      "79541cf6527b2174cc76.png": "79541cf6527b2174cc7601d70ef899224ab70b8515413ed561113547bfbc4d5f",
+      "cc5b036613353787d4c1.png": "cc5b036613353787d4c1b3870913dae4a901118765684ebd1cc825aafcbbc835",
+      "69eeab6fc2468c6b278d.png": "69eeab6fc2468c6b278dfc8c26eeb821b0d513f18cec99daa1335d84b21b194e",
+      "96d1b9a4b38dc8f3b5a5.png": "96d1b9a4b38dc8f3b5a58914e2a8bc9f9fba8239b4d84a87fd95f2003faf81cb",
+      "b6b5aac51edb034159fb.png": "b6b5aac51edb034159fb194470465de5400240047e3f83fbbbcd33f895f74143",
+      "f44168decc203b396053.png": "f44168decc203b3960532c3fca8f5f2544919741c5662b3d3e8561a64ca7450e",
+      "68b0b91ceb775ace8408.png": "68b0b91ceb775ace8408003055d31228ad376a5ceb27fd5c88edafa6a5aa6fec",
+      "f4a3c37849ce6a5213ea.png": "f4a3c37849ce6a5213ea22a7eccdb3745bc8847134dffa870b922cd0ec0eae49",
+      "cc41b7ffb459c6503d5e.png": "cc41b7ffb459c6503d5ecaa90f8c781026a306cf3545ded658cba08f2f175907",
+      "158b9cbbd27132def1fc.png": "158b9cbbd27132def1fccb2f124b9e5897951ce3a4833ca067ebd7eb417abda2",
+      "2c4b66d3d3aca3c01802.png": "2c4b66d3d3aca3c018028e26bc438fbd25d2cdf8e13715d75c7893bc61163a3d"
+    }
+  },
+  "qa-contracts-1": {
+    "sha256": "7b58673d35c012bc131246338d90021a70298061e7d3c83e2eb84be3d1ad00e5",
+    "group": "contracts",
+    "junit": {},
+    "cases": {
+      "inputs.json": {
+        "counts": {
+          "PASS": 374
+        },
+        "failures": []
+      },
+      "journey.json": {
+        "counts": {
+          "PASS": 8,
+          "FAIL": 3
+        },
+        "failures": [
+          "FLOW-READS",
+          "FLOW-COLLISION",
+          "FLOW-BLANK"
+        ]
+      }
+    },
+    "signals": {
+      "log.txt": {
+        "Traceback": 7,
+        "AssertionError": 4,
+        "ValueError": 4,
+        "OperationalError": 3,
+        "resolve client contracts": 2,
+        "audit_log": 8,
+        "missing audit event": 2,
+        "failed": 2,
+        "passed": 1,
+        "skipped": 2,
+        "changed. Review cases": 1
+      },
+      "diff.txt": {},
+      "console.log": {
+        "Traceback": 7,
+        "AssertionError": 4,
+        "ValueError": 4,
+        "OperationalError": 3,
+        "resolve client contracts": 2,
+        "audit_log": 8,
+        "missing audit event": 2,
+        "failed": 2,
+        "passed": 1,
+        "skipped": 2,
+        "changed. Review cases": 1
+      }
+    },
+    "captures": {}
+  },
+  "qa-dependencies-1": {
+    "sha256": "80cf14a7ff9cd0525cbee632fe591cebefe58a5b2016210843b276af140df551",
+    "group": "dependencies",
+    "npm": {
+      "low": 6,
+      "moderate": 11,
+      "high": 12,
+      "critical": 1,
+      "total": 30
+    },
+    "python_advisories": 8,
+    "junit": {},
+    "cases": {},
+    "signals": {
+      "console.log": {}
+    },
+    "captures": {}
+  },
+  "qa-metrics-1": {
+    "sha256": "a92b7ae900320f27ae7864c6a45eb1881d8293e0e8d24be718d855695f46e1b0",
+    "group": "metrics",
+    "junit": {
+      "metrics.xml": {
+        "counts": {
+          "error": 1
+        },
+        "exceptions": {
+          "ImportError": 1
+        }
+      }
+    },
+    "cases": {
+      "cases.json": {
+        "counts": {
+          "NOT TESTED": 41
+        },
+        "failures": []
+      }
+    },
+    "signals": {
+      "log.txt": {
+        "ImportError": 2,
+        "Traceback": 2,
+        "ValueError": 2,
+        "skipped": 1
+      },
+      "console.log": {
+        "ImportError": 2,
+        "Traceback": 2,
+        "ValueError": 2,
+        "skipped": 1
+      }
+    },
+    "captures": {}
+  },
+  "qa-tools-1": {
+    "sha256": "29c75c517d9bee270ea1121a745f91b35187311fabf3336f7257403192eb837a",
+    "group": "tools",
+    "junit": {
+      "skills.xml": {
+        "counts": {
+          "passed": 6
+        },
+        "exceptions": {}
+      },
+      "all.xml": {
+        "counts": {
+          "passed": 2231
+        },
+        "exceptions": {}
+      }
+    },
+    "cases": {
+      "cases.json": {
+        "counts": {
+          "PARTIAL": 492,
+          "PASS": 60,
+          "FAIL": 9
+        },
+        "failures": [
+          "AT-FLOW-memory-not-found",
+          "AT-FLOW-schema-market_collect_data",
+          "AT-FLOW-schema-market_generate_report",
+          "AT-FLOW-schema-playbook_generate_report",
+          "AT-FLOW-schema-image_generate",
+          "AT-FLOW-schema-image_status",
+          "AT-FLOW-schema-show_image",
+          "AT-FLOW-listing_create_project-blank",
+          "AT-FLOW-listing.create_project-punctuation"
+        ]
+      }
+    },
+    "signals": {
+      "log.txt": {
+        "Traceback": 2,
+        "ValueError": 4,
+        "tool test failure": 2,
+        "Four in-memory mutations detected": 1,
+        "passed": 2
+      },
+      "console.log": {
+        "Traceback": 2,
+        "ValueError": 4,
+        "tool test failure": 2,
+        "Four in-memory mutations detected": 1,
+        "passed": 2
+      }
+    },
+    "captures": {}
+  }
+}

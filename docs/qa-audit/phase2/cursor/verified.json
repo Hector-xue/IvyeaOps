@@ -1,0 +1,140 @@
+{
+  "kind": "Offline source replay, synthetic browser APIs and hook scheduler, no rendering",
+  "node": "v22.22.2",
+  "project": "Synthetic SQLite via project_service._project_item, simulated response status 404",
+  "driven": [
+    "claude",
+    "codex",
+    "hermes",
+    "ivyea"
+  ],
+  "results": [
+    {
+      "entry": "new",
+      "initial": {},
+      "selected": null,
+      "provider": "claude",
+      "preferred": null,
+      "cursorModel": "gpt-5.3-codex",
+      "persisted": null,
+      "errorLogs": 0,
+      "configCalls": []
+    },
+    {
+      "entry": "new",
+      "initial": {
+        "selected-provider": "cursor"
+      },
+      "selected": null,
+      "provider": "claude",
+      "preferred": "cursor",
+      "cursorModel": "gpt-5.3-codex",
+      "persisted": null,
+      "errorLogs": 0,
+      "configCalls": []
+    },
+    {
+      "entry": "sidebar",
+      "initial": {},
+      "selected": "cursor",
+      "provider": "cursor",
+      "preferred": "cursor",
+      "cursorModel": "gpt-5.3-codex",
+      "persisted": null,
+      "errorLogs": 0,
+      "configCalls": [
+        [
+          "GET",
+          "/api/agents/cursor/config",
+          404
+        ]
+      ]
+    },
+    {
+      "entry": "url",
+      "initial": {},
+      "selected": "cursor",
+      "provider": "cursor",
+      "preferred": "cursor",
+      "cursorModel": "gpt-5.3-codex",
+      "persisted": null,
+      "errorLogs": 0,
+      "configCalls": [
+        [
+          "GET",
+          "/api/agents/cursor/config",
+          404
+        ]
+      ]
+    },
+    {
+      "entry": "url",
+      "initial": {
+        "selected-provider": "cursor"
+      },
+      "selected": "cursor",
+      "provider": "cursor",
+      "preferred": "cursor",
+      "cursorModel": "gpt-5.3-codex",
+      "persisted": null,
+      "errorLogs": 0,
+      "configCalls": [
+        [
+          "GET",
+          "/api/agents/cursor/config",
+          404
+        ]
+      ]
+    },
+    {
+      "entry": "url",
+      "initial": {
+        "selected-provider": "cursor",
+        "cursor-model": "fixture-stored"
+      },
+      "selected": "cursor",
+      "provider": "cursor",
+      "preferred": "cursor",
+      "cursorModel": "fixture-stored",
+      "persisted": "fixture-stored",
+      "errorLogs": 0,
+      "configCalls": [
+        [
+          "GET",
+          "/api/agents/cursor/config",
+          404
+        ]
+      ]
+    },
+    {
+      "entry": "orphan",
+      "initial": {},
+      "selected": "claude",
+      "provider": "claude",
+      "preferred": null,
+      "cursorModel": "gpt-5.3-codex",
+      "persisted": null,
+      "errorLogs": 0,
+      "configCalls": []
+    },
+    {
+      "entry": "orphan",
+      "initial": {
+        "selected-provider": "cursor"
+      },
+      "selected": "cursor",
+      "provider": "cursor",
+      "preferred": "cursor",
+      "cursorModel": "gpt-5.3-codex",
+      "persisted": null,
+      "errorLogs": 0,
+      "configCalls": [
+        [
+          "GET",
+          "/api/agents/cursor/config",
+          404
+        ]
+      ]
+    }
+  ]
+}

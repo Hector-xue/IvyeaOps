@@ -1,0 +1,218 @@
+============================= test session starts ==============================
+platform linux -- Python 3.9.25, pytest-8.4.2, pluggy-1.6.0 -- /usr/bin/python3
+hypothesis profile 'default'
+rootdir: <repo>
+plugins: anyio-4.12.1, timeout-2.4.0, hypothesis-6.141.1, asyncio-1.2.0
+timeout: 240.0s
+timeout method: thread
+timeout func_only: False
+asyncio: mode=strict, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 43 items
+
+../docs/qa-audit/metrics/test_metrics.py::test_business_math PASSED      [  2%]
+../docs/qa-audit/metrics/test_metrics.py::test_zero_denominators PASSED  [  4%]
+../docs/qa-audit/metrics/test_metrics.py::test_same_asin_multi_store PASSED [  6%]
+../docs/qa-audit/metrics/test_metrics.py::test_atomic_retry PASSED       [  9%]
+../docs/qa-audit/metrics/test_metrics.py::test_bad_pages[duplicate] PASSED [ 11%]
+../docs/qa-audit/metrics/test_metrics.py::test_bad_pages[short] PASSED   [ 13%]
+../docs/qa-audit/metrics/test_metrics.py::test_bad_pages[changed] PASSED [ 16%]
+../docs/qa-audit/metrics/test_metrics.py::test_bad_pages[foreign_currency] PASSED [ 18%]
+../docs/qa-audit/metrics/test_metrics.py::test_bad_pages[missing_amount] PASSED [ 20%]
+../docs/qa-audit/metrics/test_metrics.py::test_bad_pages[unassigned] PASSED [ 23%]
+../docs/qa-audit/metrics/test_metrics.py::test_invalid_source_never_complete[sid] FAILED [ 25%]
+../docs/qa-audit/metrics/test_metrics.py::test_invalid_source_never_complete[currency] FAILED [ 27%]
+../docs/qa-audit/metrics/test_metrics.py::test_invalid_source_never_complete[spend] FAILED [ 30%]
+../docs/qa-audit/metrics/test_metrics.py::test_invalid_source_never_complete[orders] FAILED [ 32%]
+../docs/qa-audit/metrics/test_metrics.py::test_timezone_and_dst PASSED   [ 34%]
+../docs/qa-audit/metrics/test_metrics.py::test_compare_and_csv PASSED    [ 37%]
+../docs/qa-audit/metrics/test_metrics.py::test_buybox_sort FAILED        [ 39%]
+../docs/qa-audit/metrics/test_metrics.py::test_csv_ascending FAILED      [ 41%]
+../docs/qa-audit/metrics/test_metrics.py::test_parent_search FAILED      [ 44%]
+../docs/qa-audit/metrics/test_metrics.py::test_diagnosis_rounding FAILED [ 46%]
+../docs/qa-audit/metrics/test_metrics.py::test_web_xlsx_to_export PASSED [ 48%]
+../docs/qa-audit/metrics/test_metrics.py::test_reject_bad_xlsx[duplicate] PASSED [ 51%]
+../docs/qa-audit/metrics/test_metrics.py::test_reject_bad_xlsx[checksum] PASSED [ 53%]
+../docs/qa-audit/metrics/test_metrics.py::test_reject_bad_xlsx[out_of_range] PASSED [ 55%]
+../docs/qa-audit/metrics/test_metrics.py::test_reject_bad_xlsx[invalid_day] PASSED [ 58%]
+../docs/qa-audit/metrics/test_metrics.py::test_reject_bad_xlsx[count] PASSED [ 60%]
+../docs/qa-audit/metrics/test_metrics.py::test_web_partial_margin FAILED [ 62%]
+../docs/qa-audit/metrics/test_metrics.py::test_web_blank_margin_tool FAILED [ 65%]
+../docs/qa-audit/metrics/test_metrics.py::test_overview_truncation PASSED [ 67%]
+../docs/qa-audit/metrics/test_metrics.py::test_settlement PASSED         [ 69%]
+../docs/qa-audit/metrics/test_metrics.py::test_undetermined_currency FAILED [ 72%]
+../docs/qa-audit/metrics/test_metrics.py::test_campaigns PASSED          [ 74%]
+../docs/qa-audit/metrics/test_metrics.py::test_inventory PASSED          [ 76%]
+../docs/qa-audit/metrics/test_metrics.py::test_promo_attribution PASSED  [ 79%]
+../docs/qa-audit/metrics/test_metrics.py::test_unknown_campaign_currency FAILED [ 81%]
+../docs/qa-audit/metrics/test_metrics.py::test_upload_preserves_previous[bad_xlsx] PASSED [ 83%]
+../docs/qa-audit/metrics/test_metrics.py::test_upload_preserves_previous[too_large] PASSED [ 86%]
+../docs/qa-audit/metrics/test_metrics.py::test_upload_preserves_previous[ambiguous] PASSED [ 88%]
+../docs/qa-audit/metrics/test_metrics.py::test_upload_preserves_previous[zero_bytes] PASSED [ 90%]
+../docs/qa-audit/metrics/test_metrics.py::test_revision_and_preference PASSED [ 93%]
+../docs/qa-audit/metrics/test_metrics.py::test_health_and_pending FAILED [ 95%]
+../docs/qa-audit/metrics/browser_metrics.py::test_web_view FAILED        [ 97%]
+../docs/qa-audit/metrics/browser_metrics.py::test_hidden_search FAILED   [100%]
+
+=================================== FAILURES ===================================
+___________________ test_invalid_source_never_complete[sid] ____________________
+../docs/qa-audit/metrics/test_metrics.py:282: in test_invalid_source_never_complete
+    assert result.get("quality") not in ("complete", None)
+E   AssertionError: assert 'complete' not in ('complete', None)
+E    +  where 'complete' = <built-in method get of dict object at 0x7f89829b5700>('quality')
+E    +    where <built-in method get of dict object at 0x7f89829b5700> = {'complete_days': 1, 'currency': 'USD', 'days': 1, 'end': '2025-01-12', ...}.get
+_________________ test_invalid_source_never_complete[currency] _________________
+../docs/qa-audit/metrics/test_metrics.py:282: in test_invalid_source_never_complete
+    assert result.get("quality") not in ("complete", None)
+E   AssertionError: assert 'complete' not in ('complete', None)
+E    +  where 'complete' = <built-in method get of dict object at 0x7f89829f7a40>('quality')
+E    +    where <built-in method get of dict object at 0x7f89829f7a40> = {'complete_days': 1, 'currency': 'USD', 'days': 1, 'end': '2025-01-12', ...}.get
+__________________ test_invalid_source_never_complete[spend] ___________________
+../docs/qa-audit/metrics/test_metrics.py:282: in test_invalid_source_never_complete
+    assert result.get("quality") not in ("complete", None)
+E   AssertionError: assert 'complete' not in ('complete', None)
+E    +  where 'complete' = <built-in method get of dict object at 0x7f8982a32dc0>('quality')
+E    +    where <built-in method get of dict object at 0x7f8982a32dc0> = {'complete_days': 1, 'currency': 'USD', 'days': 1, 'end': '2025-01-12', ...}.get
+__________________ test_invalid_source_never_complete[orders] __________________
+../docs/qa-audit/metrics/test_metrics.py:282: in test_invalid_source_never_complete
+    assert result.get("quality") not in ("complete", None)
+E   AssertionError: assert 'complete' not in ('complete', None)
+E    +  where 'complete' = <built-in method get of dict object at 0x7f8982a72f80>('quality')
+E    +    where <built-in method get of dict object at 0x7f8982a72f80> = {'complete_days': 1, 'currency': 'USD', 'days': 1, 'end': '2025-01-12', ...}.get
+_______________________________ test_buybox_sort _______________________________
+../docs/qa-audit/metrics/test_metrics.py:322: in test_buybox_sort
+    assert [r["asin"] for r in data] == [B, A]
+E   AssertionError: assert ['B0DEMO0001', 'B0DEMO0002'] == ['B0DEMO0002', 'B0DEMO0001']
+E
+E     At index 0 diff: 'B0DEMO0001' != 'B0DEMO0002'
+E
+E     Full diff:
+E       [
+E     +     'B0DEMO0001',
+E           'B0DEMO0002',
+E     -     'B0DEMO0001',
+E       ]
+______________________________ test_csv_ascending ______________________________
+../docs/qa-audit/metrics/test_metrics.py:332: in test_csv_ascending
+    assert rows == [B, A] and output == rows
+E   AssertionError: assert (['B0DEMO0002', 'B0DEMO0001'] == ['B0DEMO0002', 'B0DEMO0001']
+E
+E     Full diff:
+E       [
+E           'B0DEMO0002',
+E           'B0DEMO0001',
+E       ] and ['B0DEMO0001', 'B0DEMO0002'] == ['B0DEMO0002', 'B0DEMO0001']
+E
+E     At index 0 diff: 'B0DEMO0001' != 'B0DEMO0002'
+E
+E     Full diff:
+E       [
+E     +     'B0DEMO0001',
+E           'B0DEMO0002',
+E     -     'B0DEMO0001',
+E       ])
+______________________________ test_parent_search ______________________________
+../docs/qa-audit/metrics/test_metrics.py:340: in test_parent_search
+    assert (row["amount"], row["afn_fulfillable_quantity"]) == (120.25, 18)
+E   assert (120.25, 24.0) == (120.25, 18)
+E
+E     At index 1 diff: 24.0 != 18
+E
+E     Full diff:
+E       (
+E           120.25,
+E     -     18,
+E     +     24.0,
+E       )
+___________________________ test_diagnosis_rounding ____________________________
+../docs/qa-audit/metrics/test_metrics.py:354: in test_diagnosis_rounding
+    assert r["delta_pts"] == 1.2 and abs(r["rate_pts"] + r["mix_pts"] - r["delta_pts"]) <= 0.01
+E   assert (1.2 == 1.2 and 1.2 <= 0.01)
+E    +  where 1.2 = abs(((0.0 + 0.0) - 1.2))
+___________________________ test_web_partial_margin ____________________________
+../docs/qa-audit/metrics/test_metrics.py:440: in test_web_partial_margin
+    assert result.get("quality") not in ("complete", None) or t["margin"] is None
+E   AssertionError: assert ('complete' not in ('complete', None) or 0.05 is None)
+E    +  where 'complete' = <built-in method get of dict object at 0x7f8982a4dac0>('quality')
+E    +    where <built-in method get of dict object at 0x7f8982a4dac0> = {'complete_days': 1, 'currency': 'USD', 'days': 1, 'end': '2025-01-12', ...}.get
+__________________________ test_web_blank_margin_tool __________________________
+../docs/qa-audit/metrics/test_metrics.py:456: in test_web_blank_margin_tool
+    assert dec["profit"] is None and dec["margin"] is None and dec["delta_pts"] is None
+E   assert (0.0 is None)
+__________________________ test_undetermined_currency __________________________
+../docs/qa-audit/metrics/test_metrics.py:531: in test_undetermined_currency
+    assert result.get("quality") not in ("complete", None) or {r["currency"] for r in result["stores"]} == {
+E   AssertionError: assert ('complete' not in ('complete', None) or {''} == {'EUR', 'USD'}
+E    +  where 'complete' = <built-in method get of dict object at 0x7f89828e6640>('quality')
+E    +    where <built-in method get of dict object at 0x7f89828e6640> = {'days': 7, 'provisional': False, 'quality': 'complete', 'rows': [{'ads_cost': None, 'asin': 'B0DEMO0001', 'currency': '', 'margin': 0.2, ...}, {'ads_cost': None, 'asin': 'B0DEMO0002', 'currency': '', 'margin': 0.3, ...}], ...}.get
+E
+E     Extra items in the left set:
+E     ''
+E     Extra items in the right set:
+E     'USD'
+E     'EUR'
+E     ...
+E
+E     ...Full output truncated (7 lines hidden), use '-vv' to show)
+________________________ test_unknown_campaign_currency ________________________
+../docs/qa-audit/metrics/test_metrics.py:630: in test_unknown_campaign_currency
+    assert ads["mixed_currency"] or t["spend"] is None or ads["errors"]
+E   assert (False or 30.0 is None or [])
+___________________________ test_health_and_pending ____________________________
+../docs/qa-audit/metrics/test_metrics.py:676: in test_health_and_pending
+    from app.services import data_health
+app/services/data_health.py:16: in <module>
+    from app.services import brain_files, cockpit_sync, lingxing_openapi, lingxing_service
+app/services/cockpit_sync.py:31: in <module>
+    _lock = asyncio.Lock()
+/usr/lib64/python3.9/asyncio/locks.py:81: in __init__
+    self._loop = events.get_event_loop()
+/usr/lib64/python3.9/asyncio/events.py:642: in get_event_loop
+    raise RuntimeError('There is no current event loop in thread %r.'
+E   RuntimeError: There is no current event loop in thread 'MainThread'.
+________________________________ test_web_view _________________________________
+../docs/qa-audit/metrics/browser_metrics.py:83: in test_web_view
+    assert B in actual[0] and A in actual[1]
+E   AssertionError: assert ('B0DEMO0002' in '示例B0DEMO0001 B0DEMO0001 模拟甲 \tUS$120.25\t4\t5\tUS$30.06\t80\t5.0%\t80.0%\tUS$13.75\t27.4%\t11.4%\tUS$21.25\t17.7%\t20.0%\t—\t18')
+______________________________ test_hidden_search ______________________________
+../docs/qa-audit/metrics/browser_metrics.py:101: in test_hidden_search
+    assert "200" in txt
+E   AssertionError: assert '200' in '模拟甲\n\tUS$120.25\t4\t5\tUS$30.06\t80\t5.0%\t80.0%\tUS$13.75\t27.4%\t11.4%\tUS$21.25\t17.7%\t20.0%'
+=============================== warnings summary ===============================
+docs/qa-audit/metrics/test_metrics.py::test_business_math
+  <site-packages>/fastapi/openapi/utils.py:255: UserWarning: Duplicate Operation ID plugin_unsupported_api_agents_plugins__rest__delete for function plugin_unsupported at <repo>/server/app/agents/routers/plugins.py
+    warnings.warn(message, stacklevel=1)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED ../docs/qa-audit/metrics/test_metrics.py::test_invalid_source_never_complete[sid]
+FAILED ../docs/qa-audit/metrics/test_metrics.py::test_invalid_source_never_complete[currency]
+FAILED ../docs/qa-audit/metrics/test_metrics.py::test_invalid_source_never_complete[spend]
+FAILED ../docs/qa-audit/metrics/test_metrics.py::test_invalid_source_never_complete[orders]
+FAILED ../docs/qa-audit/metrics/test_metrics.py::test_buybox_sort - Assertion...
+FAILED ../docs/qa-audit/metrics/test_metrics.py::test_csv_ascending - Asserti...
+FAILED ../docs/qa-audit/metrics/test_metrics.py::test_parent_search - assert ...
+FAILED ../docs/qa-audit/metrics/test_metrics.py::test_diagnosis_rounding - as...
+FAILED ../docs/qa-audit/metrics/test_metrics.py::test_web_partial_margin - As...
+FAILED ../docs/qa-audit/metrics/test_metrics.py::test_web_blank_margin_tool
+FAILED ../docs/qa-audit/metrics/test_metrics.py::test_undetermined_currency
+FAILED ../docs/qa-audit/metrics/test_metrics.py::test_unknown_campaign_currency
+FAILED ../docs/qa-audit/metrics/test_metrics.py::test_health_and_pending - Ru...
+FAILED ../docs/qa-audit/metrics/browser_metrics.py::test_web_view - Assertion...
+FAILED ../docs/qa-audit/metrics/browser_metrics.py::test_hidden_search - Asse...
+============= 15 failed, 28 passed, 1 warning in 306.01s (0:05:06) =============
+
+DATA-028 fixture correction and targeted retest
+============================= test session starts ==============================
+platform linux -- Python 3.9.25, pytest-8.4.2, pluggy-1.6.0 -- /usr/bin/python3
+hypothesis profile 'default'
+rootdir: <repo>
+plugins: anyio-4.12.1, timeout-2.4.0, hypothesis-6.141.1, asyncio-1.2.0
+timeout: 180.0s
+timeout method: thread
+timeout func_only: False
+asyncio: mode=strict, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 41 items / 40 deselected / 1 selected
+
+../docs/qa-audit/metrics/test_metrics.py::test_health_and_pending PASSED [100%]
+
+====================== 1 passed, 40 deselected in 29.07s =======================

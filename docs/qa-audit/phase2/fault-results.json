@@ -1,0 +1,182 @@
+[
+  {
+    "id": "acos",
+    "file": "app/services/bi/query.py",
+    "status": "PASS",
+    "clean": {
+      "exit": 0,
+      "matched": true,
+      "evidence": "[0.25, 0.1, 4.0]"
+    },
+    "mutant": {
+      "exit": 42,
+      "matched": true,
+      "evidence": "[0.1, 0.1, 4.0]"
+    },
+    "restored": {
+      "exit": 0,
+      "matched": true,
+      "evidence": "[0.25, 0.1, 4.0]"
+    }
+  },
+  {
+    "id": "tacos",
+    "file": "app/services/bi/query.py",
+    "status": "PASS",
+    "clean": {
+      "exit": 0,
+      "matched": true,
+      "evidence": "[0.25, 0.1, 4.0]"
+    },
+    "mutant": {
+      "exit": 42,
+      "matched": true,
+      "evidence": "[0.25, 0.25, 4.0]"
+    },
+    "restored": {
+      "exit": 0,
+      "matched": true,
+      "evidence": "[0.25, 0.1, 4.0]"
+    }
+  },
+  {
+    "id": "roas",
+    "file": "app/services/bi/query.py",
+    "status": "PASS",
+    "clean": {
+      "exit": 0,
+      "matched": true,
+      "evidence": "[0.25, 0.1, 4.0]"
+    },
+    "mutant": {
+      "exit": 42,
+      "matched": true,
+      "evidence": "[0.25, 0.1, 10.0]"
+    },
+    "restored": {
+      "exit": 0,
+      "matched": true,
+      "evidence": "[0.25, 0.1, 4.0]"
+    }
+  },
+  {
+    "id": "api-method",
+    "file": "router.py",
+    "status": "PASS",
+    "clean": {
+      "exit": 0,
+      "matched": true,
+      "evidence": "get get 0"
+    },
+    "mutant": {
+      "exit": 42,
+      "matched": true,
+      "evidence": "get post 1"
+    },
+    "restored": {
+      "exit": 0,
+      "matched": true,
+      "evidence": "get get 0"
+    }
+  },
+  {
+    "id": "remove",
+    "file": "current.json",
+    "status": "PASS",
+    "clean": {
+      "exit": 0,
+      "matched": true,
+      "evidence": "Registry consistency only. See probe.py exit status for actual outcomes."
+    },
+    "mutant": {
+      "exit": 1,
+      "matched": true,
+      "evidence": "AT-AGENT-task_log removed"
+    },
+    "restored": {
+      "exit": 0,
+      "matched": true,
+      "evidence": "Registry consistency only. See probe.py exit status for actual outcomes."
+    }
+  },
+  {
+    "id": "required",
+    "file": "current.json",
+    "status": "PASS",
+    "clean": {
+      "exit": 0,
+      "matched": true,
+      "evidence": "Registry consistency only. See probe.py exit status for actual outcomes."
+    },
+    "mutant": {
+      "exit": 1,
+      "matched": true,
+      "evidence": "AT-OPS-listing.create_project changed required"
+    },
+    "restored": {
+      "exit": 0,
+      "matched": true,
+      "evidence": "Registry consistency only. See probe.py exit status for actual outcomes."
+    }
+  },
+  {
+    "id": "risk",
+    "file": "current.json",
+    "status": "PASS",
+    "clean": {
+      "exit": 0,
+      "matched": true,
+      "evidence": "Registry consistency only. See probe.py exit status for actual outcomes."
+    },
+    "mutant": {
+      "exit": 1,
+      "matched": true,
+      "evidence": "AT-OPS-mail.send changed risk"
+    },
+    "restored": {
+      "exit": 0,
+      "matched": true,
+      "evidence": "Registry consistency only. See probe.py exit status for actual outcomes."
+    }
+  },
+  {
+    "id": "warehouse-overview",
+    "file": "app/services/bi/warehouse.py",
+    "status": "PASS",
+    "clean": {
+      "exit": 0,
+      "matched": true,
+      "evidence": "passed"
+    },
+    "mutant": {
+      "exit": 42,
+      "matched": true,
+      "evidence": "assert ov[\"prev\"][\"start\"] == \"2026-11-01\" and ov[\"prev\"][\"totals\"][\"amount\"] == 300 0.0"
+    },
+    "restored": {
+      "exit": 0,
+      "matched": true,
+      "evidence": "passed"
+    }
+  },
+  {
+    "id": "csv-cap",
+    "file": "app/services/bi/query.py",
+    "status": "PASS",
+    "clean": {
+      "exit": 0,
+      "matched": true,
+      "evidence": "passed"
+    },
+    "mutant": {
+      "exit": 42,
+      "matched": true,
+      "evidence": "assert len(lines) == 1 + n + 1 5001"
+    },
+    "restored": {
+      "exit": 0,
+      "matched": true,
+      "evidence": "passed"
+    }
+  }
+]

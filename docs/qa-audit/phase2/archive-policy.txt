@@ -1,0 +1,6 @@
+complete 0
+missing 2
+extra 1
+corrupt 9
+different 1
+empty_notes 1

@@ -1,0 +1,5 @@
+Assertion case-sensitive /claude/ matches src False
+Title Claude
+Observed inline SVG SHA-256 after URL decoding and quote normalization a3101f3047a119aa11825ad9369510f0c472428c8c52d420e31bc62db44a8364
+Source claude.svg SHA-256 after trimming a3101f3047a119aa11825ad9369510f0c472428c8c52d420e31bc62db44a8364
+Same SVG content. Original test failure retained. Later settings assertions did not run.

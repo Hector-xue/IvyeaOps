@@ -1,0 +1,139 @@
+{
+ "bi.sqlite3": [
+  "bi_asin_daily",
+  "bi_stores",
+  "bi_sync_days"
+ ],
+ "mail.sqlite3": [
+  "mail_messages",
+  "mail_state"
+ ],
+ "agent_sessions.sqlite3": [
+  "agent_messages",
+  "agent_sessions",
+  "agent_summaries",
+  "agents"
+ ],
+ "terminal_live.sqlite3": [
+  "sqlite_sequence",
+  "terminal_history",
+  "terminal_sessions"
+ ],
+ "warehouse.db": [
+  "entries",
+  "gateway_history",
+  "gateway_ttls",
+  "stats"
+ ],
+ "home_monitor.sqlite3": [
+  "home_asin_image",
+  "home_category_result",
+  "home_category_snapshot",
+  "home_keyword",
+  "home_keyword_extends",
+  "home_market_node",
+  "home_market_snapshot",
+  "home_market_watch",
+  "home_snapshot",
+  "home_watch",
+  "sqlite_sequence"
+ ],
+ "lingxing.sqlite3": [
+  "lingxing_audit",
+  "lingxing_auto_runs",
+  "lingxing_cache",
+  "lingxing_op_ticket",
+  "lingxing_optimizer_runs",
+  "sqlite_sequence"
+ ],
+ "image_workspace.sqlite3": [
+  "folders",
+  "workspace_images"
+ ],
+ "mcp_tokens.sqlite3": [
+  "mcp_tokens"
+ ],
+ "jobs.sqlite3": [
+  "jobs"
+ ],
+ "listing_copy_jobs.sqlite3": [
+  "copy_jobs"
+ ],
+ "audit.sqlite3": [
+  "audit_log",
+  "sqlite_sequence"
+ ],
+ "schedules.sqlite3": [
+  "scheduled_runs",
+  "scheduled_tasks"
+ ],
+ "desk.sqlite3": [
+  "confirms",
+  "nodes",
+  "steps",
+  "tasks"
+ ],
+ "members.sqlite3": [
+  "browser_grants",
+  "dispatch",
+  "permissions",
+  "shop_bridge",
+  "store_preferences",
+  "web_accounts",
+  "web_ad_reviews",
+  "web_ad_tasks",
+  "web_bi_days",
+  "web_market",
+  "web_market_choice",
+  "web_refresh",
+  "web_refresh_request",
+  "web_retries",
+  "workbench"
+ ],
+ "commerce.sqlite3": [
+  "ad_actions",
+  "ad_changes",
+  "ad_observed",
+  "ad_reports",
+  "ad_reserved",
+  "ad_reviews",
+  "ad_state",
+  "ad_watch",
+  "assets",
+  "circuits",
+  "orders",
+  "staff_checks"
+ ],
+ "users.sqlite3": [
+  "sqlite_sequence",
+  "users"
+ ],
+ "brain_chat.sqlite3": [
+  "brain_chat_messages",
+  "brain_chat_sessions",
+  "brain_uploads"
+ ],
+ "market_history.sqlite3": [
+  "market_history"
+ ],
+ "token_archive.sqlite3": [
+  "token_daily"
+ ],
+ "playbook_history.sqlite3": [
+  "playbook_history"
+ ],
+ "console_sessions.sqlite3": [
+  "console_approvals",
+  "console_files",
+  "console_presets",
+  "console_sessions",
+  "console_workspaces"
+ ],
+ "listing.sqlite3": [
+  "listing_jobs",
+  "listing_projects"
+ ],
+ "users/1/playbook_history.sqlite3": [
+  "playbook_history"
+ ]
+}

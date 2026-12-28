@@ -1,0 +1,12 @@
+manifest size 109
+rejected empty
+rejected missing
+rejected duplicate
+rejected extra
+rejected FAIL
+rejected PARTIAL
+rejected NOT TESTED
+rejected BLOCKED
+rejected NOT APPLICABLE
+rejected SKIPPED
+rejected unknown

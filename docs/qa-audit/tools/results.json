@@ -1,0 +1,6531 @@
+{
+  "AT-MCP-ivyea_health": {
+    "actual": "HTTP JSON-RPC isError=False，49 字符",
+    "status": "PARTIAL",
+    "required": [],
+    "params": []
+  },
+  "AT-MCP-ivyea_ads_findings": {
+    "actual": "HTTP JSON-RPC isError=True，10 字符",
+    "status": "PARTIAL",
+    "required": [
+      "job_id"
+    ],
+    "params": [
+      "job_id"
+    ]
+  },
+  "AT-MCP-ivyea_knowledge_search": {
+    "actual": "HTTP JSON-RPC isError=True，83 字符",
+    "status": "PARTIAL",
+    "required": [
+      "query"
+    ],
+    "params": [
+      "query",
+      "limit"
+    ]
+  },
+  "AT-MCP-ivyea_knowledge_card": {
+    "actual": "HTTP JSON-RPC isError=True，83 字符",
+    "status": "PARTIAL",
+    "required": [
+      "card_id"
+    ],
+    "params": [
+      "card_id"
+    ]
+  },
+  "AT-MCP-ivyea_memory_search": {
+    "actual": "HTTP JSON-RPC isError=True，83 字符",
+    "status": "PARTIAL",
+    "required": [
+      "query"
+    ],
+    "params": [
+      "query",
+      "limit"
+    ]
+  },
+  "AT-MCP-ivyea_memory_get": {
+    "actual": "HTTP JSON-RPC isError=True，83 字符",
+    "status": "PARTIAL",
+    "required": [
+      "name"
+    ],
+    "params": [
+      "name",
+      "category"
+    ]
+  },
+  "AT-MCP-ivyea_memory_save": {
+    "actual": "HTTP JSON-RPC isError=True，83 字符",
+    "status": "PARTIAL",
+    "required": [
+      "name",
+      "content"
+    ],
+    "params": [
+      "name",
+      "content",
+      "category",
+      "description",
+      "keywords",
+      "replace"
+    ]
+  },
+  "AT-MCP-ivyea_skills_list": {
+    "actual": "HTTP JSON-RPC isError=False，638 字符",
+    "status": "PARTIAL",
+    "required": [],
+    "params": [
+      "query"
+    ]
+  },
+  "AT-MCP-ivyea_skill_read": {
+    "actual": "HTTP JSON-RPC isError=False，8977 字符",
+    "status": "PARTIAL",
+    "required": [
+      "name"
+    ],
+    "params": [
+      "name"
+    ]
+  },
+  "AT-MCP-ivyea_skill_file": {
+    "actual": "HTTP JSON-RPC isError=False，1530 字符",
+    "status": "PARTIAL",
+    "required": [
+      "name",
+      "path"
+    ],
+    "params": [
+      "name",
+      "path"
+    ]
+  },
+  "AT-MCP-ivyea_keyword_research": {
+    "actual": "HTTP JSON-RPC isError=False，455 字符",
+    "status": "PARTIAL",
+    "required": [
+      "keyword"
+    ],
+    "params": [
+      "keyword",
+      "marketplace"
+    ]
+  },
+  "AT-MCP-ivyea_datasource_list": {
+    "actual": "HTTP JSON-RPC isError=False，15 字符",
+    "status": "PARTIAL",
+    "required": [],
+    "params": []
+  },
+  "AT-MCP-ivyea_datasource_tools": {
+    "actual": "HTTP JSON-RPC isError=True，33 字符",
+    "status": "PARTIAL",
+    "required": [
+      "source"
+    ],
+    "params": [
+      "source",
+      "query",
+      "tool"
+    ]
+  },
+  "AT-MCP-ivyea_datasource_call": {
+    "actual": "HTTP JSON-RPC isError=True，33 字符",
+    "status": "PARTIAL",
+    "required": [
+      "source",
+      "tool"
+    ],
+    "params": [
+      "source",
+      "tool",
+      "arguments"
+    ]
+  },
+  "AT-SKILL-amazon.amazon-ad-campaign-optimization-xlsx": {
+    "actual": "面板与 MCP 一致，正文 5839 字，附带 8 个文本文件",
+    "status": "PARTIAL"
+  },
+  "AT-SKILL-amazon.amazon-asin-cosmo-rufus-audit": {
+    "actual": "面板与 MCP 一致，正文 7795 字，附带 3 个文本文件",
+    "status": "PARTIAL"
+  },
+  "AT-SKILL-amazon.amazon-listing-creative": {
+    "actual": "面板与 MCP 一致，正文 7352 字，附带 0 个文本文件",
+    "status": "PARTIAL"
+  },
+  "AT-SKILL-amazon.zach-search-term-report-analyzer": {
+    "actual": "面板与 MCP 一致，正文 6897 字，附带 9 个文本文件",
+    "status": "PARTIAL"
+  },
+  "AT-FLOW-memory": {
+    "actual": "写入 True，匹配 True，回读 True",
+    "status": "PASS"
+  },
+  "AT-FLOW-memory-not-found": {
+    "actual": "内部 ok=False，error=not_found，MCP isError=False",
+    "status": "FAIL"
+  },
+  "AT-FLOW-card": {
+    "actual": "检索命中 3，正文 1519 字",
+    "status": "PASS"
+  },
+  "AT-FLOW-mcp-revoke": {
+    "actual": "校验撤销状态",
+    "status": "PASS"
+  },
+  "AT-SELLER-keyword_traffic": {
+    "actual": "收到 isError=true 及未设置提示，真实响应未验证",
+    "status": "PARTIAL",
+    "required": [
+      "keyword"
+    ],
+    "params": [
+      "keyword",
+      "marketplace",
+      "month"
+    ]
+  },
+  "AT-SELLER-asin_keywords": {
+    "actual": "收到 isError=true 及未设置提示，真实响应未验证",
+    "status": "PARTIAL",
+    "required": [
+      "asin"
+    ],
+    "params": [
+      "asin",
+      "marketplace",
+      "page",
+      "size"
+    ]
+  },
+  "AT-SELLER-keyword_research": {
+    "actual": "收到 isError=true 及未设置提示，真实响应未验证",
+    "status": "PARTIAL",
+    "required": [
+      "keyword"
+    ],
+    "params": [
+      "keyword",
+      "marketplace",
+      "page",
+      "size"
+    ]
+  },
+  "AT-SELLER-competitor_keywords": {
+    "actual": "收到 isError=true 及未设置提示，真实响应未验证",
+    "status": "PARTIAL",
+    "required": [
+      "asins"
+    ],
+    "params": [
+      "asins",
+      "marketplace"
+    ]
+  },
+  "AT-DESK-desk_read": {
+    "actual": "isError=False，演练响应",
+    "status": "PARTIAL",
+    "required": [
+      "app"
+    ],
+    "params": [
+      "app"
+    ]
+  },
+  "AT-DESK-desk_find": {
+    "actual": "isError=False，演练响应",
+    "status": "PARTIAL",
+    "required": [
+      "app",
+      "region"
+    ],
+    "params": [
+      "app",
+      "region"
+    ]
+  },
+  "AT-DESK-desk_act": {
+    "actual": "isError=False，演练响应",
+    "status": "PARTIAL",
+    "required": [
+      "snapshot",
+      "line"
+    ],
+    "params": [
+      "snapshot",
+      "line"
+    ]
+  },
+  "AT-DESK-desk_ocr": {
+    "actual": "isError=True，本机未允许单窗口识别、正在演练或本次已使用一次",
+    "status": "PARTIAL",
+    "required": [
+      "snapshot"
+    ],
+    "params": [
+      "snapshot"
+    ]
+  },
+  "AT-DESK-desk_check": {
+    "actual": "isError=False，演练响应",
+    "status": "PARTIAL",
+    "required": [
+      "snapshot",
+      "text"
+    ],
+    "params": [
+      "snapshot",
+      "text"
+    ]
+  },
+  "AT-DESK-desk_replay": {
+    "actual": "isError=True，{\"ok\": false, \"error\": \"没有完全匹配的剧本\"}",
+    "status": "PARTIAL",
+    "required": [
+      "app",
+      "goal"
+    ],
+    "params": [
+      "app",
+      "goal"
+    ]
+  },
+  "AT-OPS-asin.inspect": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "asin"
+    ],
+    "params": [
+      "asin"
+    ]
+  },
+  "AT-OPS-asin_audit.runners": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 runners",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-asin_audit.sources": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 sources",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-asin_audit.start": {
+    "actual": "未公开 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": false,
+    "required": [
+      "asin"
+    ],
+    "params": [
+      "asin",
+      "marketplace",
+      "mode",
+      "runner",
+      "source"
+    ]
+  },
+  "AT-OPS-asin_audit.list": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 items,busy",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "limit"
+    ]
+  },
+  "AT-OPS-asin_audit.clear_failed": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-asin_audit.cancel": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "job_id"
+    ],
+    "params": [
+      "job_id"
+    ]
+  },
+  "AT-OPS-asin_audit.delete": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "job_id"
+    ],
+    "params": [
+      "job_id"
+    ]
+  },
+  "AT-OPS-asin_audit.get": {
+    "actual": "未公开 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": false,
+    "required": [
+      "job_id"
+    ],
+    "params": [
+      "job_id"
+    ]
+  },
+  "AT-OPS-asin_audit.download": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "job_id"
+    ],
+    "params": [
+      "job_id",
+      "fmt"
+    ]
+  },
+  "AT-OPS-ad_audit.runners": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 runners",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-ad_audit.upload": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "file"
+    ],
+    "params": [
+      "file",
+      "marketplace",
+      "job_id"
+    ]
+  },
+  "AT-OPS-ad_audit.remove_source": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "job_id",
+      "source_id"
+    ],
+    "params": [
+      "job_id",
+      "source_id"
+    ]
+  },
+  "AT-OPS-ad_audit.edit_source": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "job_id",
+      "source_id"
+    ],
+    "params": [
+      "job_id",
+      "source_id",
+      "campaign_name",
+      "daily_budget_usd",
+      "clear_daily_budget"
+    ]
+  },
+  "AT-OPS-ad_audit.start": {
+    "actual": "未公开 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": false,
+    "required": [
+      "job_id",
+      "goal"
+    ],
+    "params": [
+      "job_id",
+      "goal",
+      "output_mode",
+      "asin",
+      "product_notes",
+      "protected_keywords",
+      "runner",
+      "daily_budgets"
+    ]
+  },
+  "AT-OPS-ad_audit.list": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 items,busy",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "limit"
+    ]
+  },
+  "AT-OPS-ad_audit.clear_failed": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-ad_audit.cancel": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "job_id"
+    ],
+    "params": [
+      "job_id"
+    ]
+  },
+  "AT-OPS-ad_audit.delete": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "job_id"
+    ],
+    "params": [
+      "job_id"
+    ]
+  },
+  "AT-OPS-ad_audit.get": {
+    "actual": "未公开 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": false,
+    "required": [
+      "job_id"
+    ],
+    "params": [
+      "job_id"
+    ]
+  },
+  "AT-OPS-ad_audit.evidence": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "job_id"
+    ],
+    "params": [
+      "job_id",
+      "target"
+    ]
+  },
+  "AT-OPS-ad_audit.download": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "job_id"
+    ],
+    "params": [
+      "job_id",
+      "fmt"
+    ]
+  },
+  "AT-OPS-monitor.snapshot": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-monitor.services": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-monitor.logs": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "n"
+    ]
+  },
+  "AT-OPS-monitor.processes": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-monitor.stop": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [],
+    "params": [
+      "pid",
+      "service"
+    ]
+  },
+  "AT-OPS-monitor.start": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [],
+    "params": [
+      "pid",
+      "service"
+    ]
+  },
+  "AT-OPS-monitor.token_usage": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-monitor.quota": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-monitor.quota_refresh": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-monitor.quota_settings": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [],
+    "params": [
+      "auto",
+      "alert_pct"
+    ]
+  },
+  "AT-OPS-monitor.accounts": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-monitor.accounts_refresh": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-monitor.accounts_settings": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [],
+    "params": [
+      "auto",
+      "at_left",
+      "resume"
+    ]
+  },
+  "AT-OPS-monitor.accounts_login_cancel": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "login_id"
+    ],
+    "params": [
+      "login_id"
+    ]
+  },
+  "AT-OPS-monitor.accounts_login": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [
+      "provider"
+    ],
+    "params": [
+      "provider",
+      "login_id",
+      "code",
+      "name"
+    ]
+  },
+  "AT-OPS-monitor.accounts_terminal_hook": {
+    "actual": "可发现 R3。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R3",
+    "visible": true,
+    "required": [
+      "provider",
+      "on"
+    ],
+    "params": [
+      "provider",
+      "on"
+    ]
+  },
+  "AT-OPS-monitor.accounts_switch": {
+    "actual": "可发现 R3。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R3",
+    "visible": true,
+    "required": [
+      "provider",
+      "account_id"
+    ],
+    "params": [
+      "provider",
+      "account_id"
+    ]
+  },
+  "AT-OPS-monitor.accounts_rename": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "provider",
+      "account_id"
+    ],
+    "params": [
+      "provider",
+      "account_id",
+      "name"
+    ]
+  },
+  "AT-OPS-monitor.accounts_remove": {
+    "actual": "可发现 R3。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R3",
+    "visible": true,
+    "required": [
+      "provider",
+      "account_id"
+    ],
+    "params": [
+      "provider",
+      "account_id"
+    ]
+  },
+  "AT-OPS-skill.stats": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 total_skills,total_size_bytes,categories,recently_edited",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-skill.list": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 skills,total",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "q",
+      "category",
+      "limit"
+    ]
+  },
+  "AT-OPS-skill.get": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "name"
+    ],
+    "params": [
+      "name"
+    ]
+  },
+  "AT-OPS-skill.read_file": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "name",
+      "path"
+    ],
+    "params": [
+      "name",
+      "path"
+    ]
+  },
+  "AT-OPS-skill.create": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "name"
+    ],
+    "params": [
+      "name",
+      "description",
+      "body",
+      "frontmatter_extras"
+    ]
+  },
+  "AT-OPS-skill.update": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "name",
+      "frontmatter",
+      "body"
+    ],
+    "params": [
+      "name",
+      "frontmatter",
+      "body"
+    ]
+  },
+  "AT-OPS-skill.rename": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "name",
+      "new_name"
+    ],
+    "params": [
+      "name",
+      "new_name"
+    ]
+  },
+  "AT-OPS-skill.delete": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "name"
+    ],
+    "params": [
+      "name"
+    ]
+  },
+  "AT-OPS-skill.write_file": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "name",
+      "path",
+      "content"
+    ],
+    "params": [
+      "name",
+      "path",
+      "content"
+    ]
+  },
+  "AT-OPS-skill.delete_file": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "name",
+      "path"
+    ],
+    "params": [
+      "name",
+      "path"
+    ]
+  },
+  "AT-OPS-skill.snapshot": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "name"
+    ],
+    "params": [
+      "name",
+      "label"
+    ]
+  },
+  "AT-OPS-skill.snapshots": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "name"
+    ],
+    "params": [
+      "name"
+    ]
+  },
+  "AT-OPS-skill.snapshot_diff": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "snapshot_id",
+      "name"
+    ],
+    "params": [
+      "snapshot_id",
+      "name",
+      "file"
+    ]
+  },
+  "AT-OPS-skill.snapshot_restore": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "snapshot_id",
+      "name"
+    ],
+    "params": [
+      "snapshot_id",
+      "name"
+    ]
+  },
+  "AT-OPS-skill.snapshot_delete": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "snapshot_id",
+      "name"
+    ],
+    "params": [
+      "snapshot_id",
+      "name"
+    ]
+  },
+  "AT-OPS-skill.import_github": {
+    "actual": "可发现 R3。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R3",
+    "visible": true,
+    "required": [
+      "repo"
+    ],
+    "params": [
+      "repo",
+      "branch",
+      "subdir",
+      "target_name"
+    ]
+  },
+  "AT-OPS-skill.trash": {
+    "actual": "可发现 R0。五档判定一致。调用返回 列表 0 项",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-skill.trash_restore": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "trash_id"
+    ],
+    "params": [
+      "trash_id",
+      "target_name"
+    ]
+  },
+  "AT-OPS-skill.trash_purge": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [
+      "trash_id"
+    ],
+    "params": [
+      "trash_id"
+    ]
+  },
+  "AT-OPS-skill.audit": {
+    "actual": "可发现 R0。五档判定一致。调用返回 列表 0 项",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "limit"
+    ]
+  },
+  "AT-OPS-skill.settings": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 snapshot_retention,trash_ttl_days,autosave_debounce_ms,theme",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-skill.settings_update": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [],
+    "params": [
+      "snapshot_retention",
+      "trash_ttl_days",
+      "autosave_debounce_ms",
+      "theme"
+    ]
+  },
+  "AT-OPS-skill.generate": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "idea"
+    ],
+    "params": [
+      "idea",
+      "category",
+      "ref_skill"
+    ]
+  },
+  "AT-OPS-skill.architect_plan": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "idea"
+    ],
+    "params": [
+      "idea",
+      "category",
+      "ref_skill",
+      "clarifications"
+    ]
+  },
+  "AT-OPS-skill.architect_generate": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "plan"
+    ],
+    "params": [
+      "plan"
+    ]
+  },
+  "AT-OPS-skill.architect_oneshot": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "idea"
+    ],
+    "params": [
+      "idea",
+      "category",
+      "ref_skill"
+    ]
+  },
+  "AT-OPS-skill.architect_prompts": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 01_understand,02_plan,03_review,04_optimize,05_generate,repair",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-skill.agent_sync_status": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 domains,roots,registered,count",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-skill.agent_sync": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-skill_market.status": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 enabled,url,installed,allow_class_b",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-skill_market.detail": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "slug"
+    ],
+    "params": [
+      "slug"
+    ]
+  },
+  "AT-OPS-skill_market.search": {
+    "actual": "可发现 R0。五档判定一致。调用返回 permission_denied 403",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "q",
+      "category",
+      "sort",
+      "page"
+    ]
+  },
+  "AT-OPS-skill_market.download": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "slug",
+      "version"
+    ],
+    "params": [
+      "slug",
+      "version"
+    ]
+  },
+  "AT-OPS-skill_market.preview": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "slug",
+      "version"
+    ],
+    "params": [
+      "slug",
+      "version"
+    ]
+  },
+  "AT-OPS-skill_market.install": {
+    "actual": "可发现 R3。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R3",
+    "visible": true,
+    "required": [
+      "slug",
+      "version",
+      "confirm_token"
+    ],
+    "params": [
+      "slug",
+      "version",
+      "confirm_token"
+    ]
+  },
+  "AT-OPS-skill_market.uninstall": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "slug"
+    ],
+    "params": [
+      "slug"
+    ]
+  },
+  "AT-OPS-notify.config": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 events,default_events,enabled_events,webhook_set,channel",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-notify.test": {
+    "actual": "可发现 R3。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R3",
+    "visible": true,
+    "required": [],
+    "params": [
+      "url"
+    ]
+  },
+  "AT-OPS-notify.budget": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 month,limit_usd,spend_usd,total_tokens,ratio,level",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-notify.budget_summary": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 month,limit_usd,spend_usd,total_tokens,ratio,level",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-brain.overview": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 ready,embed_configured,stats,brain_root,gbrain_bin,doctor_status",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-brain.stats": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 documents,chunks,source",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-brain.doctor": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 status,checks,hint",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-brain.search": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "query"
+    ],
+    "params": [
+      "query",
+      "mode"
+    ]
+  },
+  "AT-OPS-brain.page": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "slug"
+    ],
+    "params": [
+      "slug"
+    ]
+  },
+  "AT-OPS-brain.files": {
+    "actual": "可发现 R0。五档判定一致。调用返回 http_error 400",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-brain.read_file": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "path"
+    ],
+    "params": [
+      "path"
+    ]
+  },
+  "AT-OPS-brain.write_file": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "path",
+      "content"
+    ],
+    "params": [
+      "path",
+      "content"
+    ]
+  },
+  "AT-OPS-brain.delete_file": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "path"
+    ],
+    "params": [
+      "path"
+    ]
+  },
+  "AT-OPS-brain.reindex": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-brain.git_status": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 dirty,status",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-brain.upload": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "file"
+    ],
+    "params": [
+      "file",
+      "category",
+      "title",
+      "import_after_save"
+    ]
+  },
+  "AT-OPS-brain.uploads": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 uploads",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "limit"
+    ]
+  },
+  "AT-OPS-brain.ingest_text": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "text"
+    ],
+    "params": [
+      "text",
+      "import_after_save"
+    ]
+  },
+  "AT-OPS-brain.ingest_url": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "url"
+    ],
+    "params": [
+      "url",
+      "import_after_save"
+    ]
+  },
+  "AT-OPS-listing.job": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "job_id"
+    ],
+    "params": [
+      "job_id"
+    ]
+  },
+  "AT-OPS-listing.project_jobs": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "project_id"
+    ],
+    "params": [
+      "project_id"
+    ]
+  },
+  "AT-OPS-listing.projects": {
+    "actual": "可发现 R0。五档判定一致。调用返回 列表 0 项",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-listing.create_project": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "asin"
+    ],
+    "params": [
+      "asin",
+      "marketplace",
+      "supplier_url"
+    ]
+  },
+  "AT-OPS-listing.project": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "project_id"
+    ],
+    "params": [
+      "project_id"
+    ]
+  },
+  "AT-OPS-listing.delete_project": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "project_id"
+    ],
+    "params": [
+      "project_id"
+    ]
+  },
+  "AT-OPS-listing.set_product_info": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "project_id"
+    ],
+    "params": [
+      "project_id",
+      "product_name",
+      "description",
+      "selling_points",
+      "target_audience"
+    ]
+  },
+  "AT-OPS-listing.upload_image": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "project_id",
+      "file"
+    ],
+    "params": [
+      "project_id",
+      "file"
+    ]
+  },
+  "AT-OPS-listing.reference_images": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "project_id"
+    ],
+    "params": [
+      "project_id"
+    ]
+  },
+  "AT-OPS-listing.set_image_role": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "project_id",
+      "filename",
+      "role"
+    ],
+    "params": [
+      "project_id",
+      "filename",
+      "role"
+    ]
+  },
+  "AT-OPS-listing.delete_image": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "project_id",
+      "filename"
+    ],
+    "params": [
+      "project_id",
+      "filename"
+    ]
+  },
+  "AT-OPS-listing.scrape": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "project_id"
+    ],
+    "params": [
+      "project_id"
+    ]
+  },
+  "AT-OPS-listing.analyze": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "project_id"
+    ],
+    "params": [
+      "project_id"
+    ]
+  },
+  "AT-OPS-listing.generate_copy": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "project_id"
+    ],
+    "params": [
+      "project_id",
+      "extra_notes",
+      "competitor_asins"
+    ]
+  },
+  "AT-OPS-listing.copy_jobs": {
+    "actual": "可发现 R0。五档判定一致。调用返回 列表 0 项",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-listing.create_copy_job": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "product_type"
+    ],
+    "params": [
+      "marketplace",
+      "product_type",
+      "asins",
+      "product_notes",
+      "project_id"
+    ]
+  },
+  "AT-OPS-listing.copy_job_images": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "job_id",
+      "files"
+    ],
+    "params": [
+      "job_id",
+      "files"
+    ]
+  },
+  "AT-OPS-listing.start_copy_job": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "job_id"
+    ],
+    "params": [
+      "job_id"
+    ]
+  },
+  "AT-OPS-listing.copy_job": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "job_id"
+    ],
+    "params": [
+      "job_id"
+    ]
+  },
+  "AT-OPS-listing.delete_copy_job": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "job_id"
+    ],
+    "params": [
+      "job_id"
+    ]
+  },
+  "AT-OPS-listing.plan_images": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "project_id"
+    ],
+    "params": [
+      "project_id",
+      "target_count",
+      "color_scheme",
+      "language",
+      "deliverable",
+      "visual_tone",
+      "brief"
+    ]
+  },
+  "AT-OPS-listing.save_creative_set": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "project_id",
+      "body"
+    ],
+    "params": [
+      "project_id",
+      "body"
+    ]
+  },
+  "AT-OPS-listing.review_image": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "project_id",
+      "url"
+    ],
+    "params": [
+      "project_id",
+      "url",
+      "size",
+      "slot",
+      "role",
+      "shot_type",
+      "layout_blueprint",
+      "eyebrow",
+      "headline",
+      "subline",
+      "big_number",
+      "callout",
+      "supporting_text",
+      "proof",
+      "source_url",
+      "show_product",
+      "product_presence",
+      "product_fidelity_anchors"
+    ]
+  },
+  "AT-OPS-listing.review_image_set": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "project_id"
+    ],
+    "params": [
+      "project_id",
+      "deliverable"
+    ]
+  },
+  "AT-OPS-listing.render_image": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "project_id",
+      "index"
+    ],
+    "params": [
+      "project_id",
+      "expected_source",
+      "deliverable",
+      "index",
+      "prompt_override"
+    ]
+  },
+  "AT-OPS-listing.render_set": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "project_id"
+    ],
+    "params": [
+      "project_id",
+      "expected_source",
+      "deliverable",
+      "only_missing"
+    ]
+  },
+  "AT-OPS-listing.psd": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "project_id"
+    ],
+    "params": [
+      "project_id",
+      "deliverable",
+      "slot",
+      "index",
+      "include_source"
+    ]
+  },
+  "AT-OPS-listing.publish_options": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "project_id"
+    ],
+    "params": [
+      "project_id",
+      "order_id"
+    ]
+  },
+  "AT-OPS-listing.publish_fields": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "project_id",
+      "sid"
+    ],
+    "params": [
+      "project_id",
+      "sid",
+      "name",
+      "product_type"
+    ]
+  },
+  "AT-OPS-listing.publish_preview": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "project_id"
+    ],
+    "params": [
+      "project_id",
+      "sid",
+      "shop",
+      "node_id",
+      "app",
+      "intent",
+      "change",
+      "sku",
+      "product_type",
+      "name",
+      "brand",
+      "bullets",
+      "description",
+      "keywords",
+      "gtin_type",
+      "gtin",
+      "price",
+      "stock",
+      "images",
+      "extra",
+      "reviewed"
+    ]
+  },
+  "AT-OPS-listing.publish_confirm": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [
+      "project_id",
+      "order_id",
+      "confirmation"
+    ],
+    "params": [
+      "project_id",
+      "order_id",
+      "confirmation",
+      "note"
+    ]
+  },
+  "AT-OPS-listing.publish_check": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "project_id",
+      "order_id"
+    ],
+    "params": [
+      "project_id",
+      "order_id"
+    ]
+  },
+  "AT-OPS-listing.publish_restore_preview": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "project_id",
+      "order_id"
+    ],
+    "params": [
+      "project_id",
+      "order_id"
+    ]
+  },
+  "AT-OPS-listing.publish_reconcile": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [
+      "project_id",
+      "order_id",
+      "confirmation"
+    ],
+    "params": [
+      "project_id",
+      "order_id",
+      "confirmation",
+      "note"
+    ]
+  },
+  "AT-OPS-image_translate.langs": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 langs",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-image_translate.workspace": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 images",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-image_translate.upload": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "file"
+    ],
+    "params": [
+      "file"
+    ]
+  },
+  "AT-OPS-image_translate.delete": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "image_id"
+    ],
+    "params": [
+      "image_id"
+    ]
+  },
+  "AT-OPS-image_translate.folders": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 folders,unfiled_count",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-image_translate.create_folder": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "name"
+    ],
+    "params": [
+      "name"
+    ]
+  },
+  "AT-OPS-image_translate.rename_folder": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "folder_id",
+      "name"
+    ],
+    "params": [
+      "folder_id",
+      "name"
+    ]
+  },
+  "AT-OPS-image_translate.delete_folder": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "folder_id"
+    ],
+    "params": [
+      "folder_id"
+    ]
+  },
+  "AT-OPS-image_translate.move": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "image_id"
+    ],
+    "params": [
+      "image_id",
+      "folder_id"
+    ]
+  },
+  "AT-OPS-image_translate.translate": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "image_id",
+      "target_langs"
+    ],
+    "params": [
+      "expected_source",
+      "image_id",
+      "target_langs"
+    ]
+  },
+  "AT-OPS-analysis.history": {
+    "actual": "可发现 R0。五档判定一致。调用返回 列表 0 项",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-analysis.delete": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "entry_id"
+    ],
+    "params": [
+      "entry_id"
+    ]
+  },
+  "AT-OPS-analysis.keyword": {
+    "actual": "未公开 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": false,
+    "required": [
+      "keyword"
+    ],
+    "params": [
+      "keyword",
+      "country",
+      "asin"
+    ]
+  },
+  "AT-OPS-analysis.competitor": {
+    "actual": "未公开 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": false,
+    "required": [
+      "asin"
+    ],
+    "params": [
+      "asin",
+      "country",
+      "time_type",
+      "time_value"
+    ]
+  },
+  "AT-OPS-analysis.traffic": {
+    "actual": "未公开 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": false,
+    "required": [
+      "asin"
+    ],
+    "params": [
+      "asin",
+      "country"
+    ]
+  },
+  "AT-OPS-analysis.reviews": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "asin"
+    ],
+    "params": [
+      "asin",
+      "country",
+      "marketplace"
+    ]
+  },
+  "AT-OPS-analysis.listing_rewrite": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "asins"
+    ],
+    "params": [
+      "asins",
+      "marketplace",
+      "fields",
+      "style"
+    ]
+  },
+  "AT-OPS-selection.config": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 primary,primary_label,capabilities,unit,units_label,notes",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "source"
+    ]
+  },
+  "AT-OPS-selection.discover": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [],
+    "params": [
+      "mode",
+      "query",
+      "site",
+      "filters",
+      "pages",
+      "profile",
+      "source"
+    ]
+  },
+  "AT-OPS-selection.start": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "node_id"
+    ],
+    "params": [
+      "node_id",
+      "name",
+      "keyword",
+      "site",
+      "profile",
+      "candidate",
+      "agent",
+      "source"
+    ]
+  },
+  "AT-OPS-selection.list": {
+    "actual": "可发现 R0。五档判定一致。调用返回 列表 0 项",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-selection.get": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "job_id"
+    ],
+    "params": [
+      "job_id"
+    ]
+  },
+  "AT-OPS-selection.cancel": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "job_id"
+    ],
+    "params": [
+      "job_id"
+    ]
+  },
+  "AT-OPS-selection.delete": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "job_id"
+    ],
+    "params": [
+      "job_id"
+    ]
+  },
+  "AT-OPS-selection.download": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "job_id"
+    ],
+    "params": [
+      "job_id",
+      "fmt"
+    ]
+  },
+  "AT-OPS-skill_tools.list": {
+    "actual": "未公开 R0。五档判定一致。调用返回 对象字段 tools,categories",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": false,
+    "required": [],
+    "params": [
+      "category",
+      "q"
+    ]
+  },
+  "AT-OPS-skill_tools.pinned": {
+    "actual": "可发现 R0。五档判定一致。调用返回 列表 0 项",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-skill_tools.pin": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "skill_name",
+      "pinned"
+    ],
+    "params": [
+      "skill_name",
+      "pinned"
+    ]
+  },
+  "AT-OPS-skill_tools.run": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "skill_name"
+    ],
+    "params": [
+      "skill_name",
+      "params"
+    ]
+  },
+  "AT-OPS-skill_tools.runs": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "skill_name"
+    ],
+    "params": [
+      "skill_name",
+      "limit"
+    ]
+  },
+  "AT-OPS-skill_tools.run_detail": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "run_id",
+      "skill_name"
+    ],
+    "params": [
+      "run_id",
+      "skill_name"
+    ]
+  },
+  "AT-OPS-skill_tools.delete_run": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "run_id",
+      "skill_name"
+    ],
+    "params": [
+      "run_id",
+      "skill_name"
+    ]
+  },
+  "AT-OPS-skill_tools.enrich": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "skill_name"
+    ],
+    "params": [
+      "skill_name"
+    ]
+  },
+  "AT-OPS-skill_tools.repair": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "skill_name"
+    ],
+    "params": [
+      "skill_name",
+      "error"
+    ]
+  },
+  "AT-OPS-schedules.list": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 ok,tasks,timezone",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-schedules.create": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "name",
+      "cron",
+      "prompt"
+    ],
+    "params": [
+      "name",
+      "cron",
+      "prompt",
+      "skill",
+      "workspace",
+      "enabled"
+    ]
+  },
+  "AT-OPS-schedules.update": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "task_id"
+    ],
+    "params": [
+      "task_id",
+      "name",
+      "cron",
+      "prompt",
+      "skill",
+      "workspace",
+      "enabled"
+    ]
+  },
+  "AT-OPS-schedules.delete": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "task_id"
+    ],
+    "params": [
+      "task_id"
+    ]
+  },
+  "AT-OPS-schedules.runs": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "task_id"
+    ],
+    "params": [
+      "task_id",
+      "limit"
+    ]
+  },
+  "AT-OPS-schedules.run": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "task_id"
+    ],
+    "params": [
+      "task_id"
+    ]
+  },
+  "AT-OPS-schedules.preview_cron": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "expr"
+    ],
+    "params": [
+      "expr"
+    ]
+  },
+  "AT-OPS-settings.get": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-settings.update": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [
+      "settings"
+    ],
+    "params": [
+      "settings"
+    ]
+  },
+  "AT-OPS-settings.feishu": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 ok,error,hint",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "probe"
+    ]
+  },
+  "AT-OPS-settings.feishu_action": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [
+      "action"
+    ],
+    "params": [
+      "action",
+      "chat_id",
+      "text",
+      "allowed_senders",
+      "allowed_chats",
+      "scope",
+      "sids",
+      "exclude_sids",
+      "channel"
+    ]
+  },
+  "AT-OPS-settings.search": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 ok,detail",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-settings.search_update": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [],
+    "params": [
+      "api_key",
+      "base_url",
+      "provider",
+      "clear"
+    ]
+  },
+  "AT-OPS-settings.amazon": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 ok,error,hint",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-settings.amazon_update": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [],
+    "params": [
+      "client_id",
+      "client_secret",
+      "refresh_token",
+      "ads_client_id",
+      "ads_client_secret",
+      "ads_refresh_token",
+      "seller_id",
+      "region",
+      "marketplaces",
+      "clear"
+    ]
+  },
+  "AT-OPS-settings.amazon_action": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "action"
+    ],
+    "params": [
+      "action"
+    ]
+  },
+  "AT-OPS-settings.model_catalog": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [],
+    "params": [
+      "slot",
+      "provider",
+      "base_url",
+      "api_key",
+      "refresh"
+    ]
+  },
+  "AT-OPS-settings.test": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [
+      "key"
+    ],
+    "params": [
+      "key",
+      "value"
+    ]
+  },
+  "AT-OPS-settings.self_check": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-settings.autodetect": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-settings.ai_log": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 calls",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-settings.health": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 version,ai_chain,ivyea_agent,image,sorftime,sellersprite",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-data_sources.strategy_ads": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "job"
+    ],
+    "params": [
+      "job"
+    ]
+  },
+  "AT-OPS-data_sources.product_profile": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "revision",
+      "shop",
+      "site",
+      "asin",
+      "msku"
+    ],
+    "params": [
+      "revision",
+      "shop",
+      "site",
+      "asin",
+      "msku",
+      "days"
+    ]
+  },
+  "AT-OPS-data_sources.local_terms": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "site",
+      "query",
+      "reverse"
+    ],
+    "params": [
+      "site",
+      "query",
+      "reverse",
+      "refresh"
+    ]
+  },
+  "AT-OPS-data_sources.web_orders": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "revision"
+    ],
+    "params": [
+      "revision"
+    ]
+  },
+  "AT-OPS-data_sources.web_preview": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "revision",
+      "shop",
+      "site",
+      "msku"
+    ],
+    "params": [
+      "revision",
+      "shop",
+      "site",
+      "asin",
+      "msku",
+      "campaign",
+      "project",
+      "listing"
+    ]
+  },
+  "AT-OPS-data_sources.web_change": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "tid",
+      "revision"
+    ],
+    "params": [
+      "tid",
+      "revision",
+      "choice"
+    ]
+  },
+  "AT-OPS-data_sources.web_receipt": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [
+      "oid",
+      "revision",
+      "submitted",
+      "note"
+    ],
+    "params": [
+      "oid",
+      "revision",
+      "submitted",
+      "note"
+    ]
+  },
+  "AT-OPS-data_sources.web_window": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [
+      "oid"
+    ],
+    "params": [
+      "oid"
+    ]
+  },
+  "AT-OPS-data_sources.list": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 sources,member_views,capabilities,surfaces,surface_requires,prefix",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-data_sources.warehouse": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 enabled,stats,ttl",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-data_sources.warehouse_switch": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "enabled"
+    ],
+    "params": [
+      "enabled"
+    ]
+  },
+  "AT-OPS-data_sources.warehouse_clear": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-data_sources.configured": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 sources",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "surface"
+    ]
+  },
+  "AT-OPS-data_sources.save": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [],
+    "params": [
+      "source"
+    ]
+  },
+  "AT-OPS-data_sources.delete": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "slug"
+    ],
+    "params": [
+      "slug"
+    ]
+  },
+  "AT-OPS-data_sources.probe": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [],
+    "params": [
+      "source"
+    ]
+  },
+  "AT-OPS-data_sources.autoconfig": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [],
+    "params": [
+      "source",
+      "sample_keyword",
+      "sample_asin",
+      "marketplace"
+    ]
+  },
+  "AT-OPS-data_sources.remap": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [
+      "capability",
+      "tool"
+    ],
+    "params": [
+      "source",
+      "capability",
+      "tool",
+      "sample_keyword",
+      "sample_asin",
+      "marketplace"
+    ]
+  },
+  "AT-OPS-data_sources.test": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [],
+    "params": [
+      "source",
+      "capability",
+      "query",
+      "marketplace"
+    ]
+  },
+  "AT-OPS-data_sources.oauth_start": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [
+      "url",
+      "origin"
+    ],
+    "params": [
+      "url",
+      "origin"
+    ]
+  },
+  "AT-OPS-data_sources.oauth_status": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "url"
+    ],
+    "params": [
+      "url"
+    ]
+  },
+  "AT-OPS-data_sources.oauth_logout": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "url",
+      "origin"
+    ],
+    "params": [
+      "url",
+      "origin"
+    ]
+  },
+  "AT-OPS-data_sources.member_cap": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [
+      "source"
+    ],
+    "params": [
+      "source"
+    ]
+  },
+  "AT-OPS-data_sources.web_refresh_status": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "scope"
+    ],
+    "params": [
+      "scope",
+      "site",
+      "query"
+    ]
+  },
+  "AT-OPS-data_sources.web_refresh": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [
+      "scope",
+      "revision",
+      "action"
+    ],
+    "params": [
+      "category_path",
+      "scope",
+      "query",
+      "site",
+      "revision",
+      "action",
+      "clock",
+      "zone"
+    ]
+  },
+  "AT-OPS-data_sources.local_board": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "kind",
+      "revision"
+    ],
+    "params": [
+      "kind",
+      "revision",
+      "target_days",
+      "warn_days",
+      "sid",
+      "include_ended",
+      "report",
+      "days",
+      "zone"
+    ]
+  },
+  "AT-OPS-data_sources.local_report": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "kind",
+      "revision"
+    ],
+    "params": [
+      "kind",
+      "revision"
+    ]
+  },
+  "AT-OPS-data_sources.local_import": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [
+      "kind",
+      "revision",
+      "upload"
+    ],
+    "params": [
+      "kind",
+      "revision",
+      "upload"
+    ]
+  },
+  "AT-OPS-data_sources.local_advice": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "revision",
+      "scope",
+      "goal"
+    ],
+    "params": [
+      "revision",
+      "scope",
+      "goal"
+    ]
+  },
+  "AT-OPS-data_sources.local_review": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [
+      "revision",
+      "scope",
+      "goal",
+      "fingerprint"
+    ],
+    "params": [
+      "revision",
+      "scope",
+      "goal",
+      "fingerprint",
+      "ids",
+      "context",
+      "shop"
+    ]
+  },
+  "AT-OPS-data_sources.local_ad_tasks": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "revision"
+    ],
+    "params": [
+      "revision"
+    ]
+  },
+  "AT-OPS-data_sources.local_ad_prepare": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "revision",
+      "scope",
+      "goal",
+      "fingerprint",
+      "ids",
+      "ai"
+    ],
+    "params": [
+      "revision",
+      "scope",
+      "goal",
+      "fingerprint",
+      "ids",
+      "ai"
+    ]
+  },
+  "AT-OPS-data_sources.local_task_update": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [
+      "tid",
+      "revision",
+      "action"
+    ],
+    "params": [
+      "tid",
+      "revision",
+      "action",
+      "note"
+    ]
+  },
+  "AT-OPS-data_sources.local_products": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 account,enabled,days,rows,sites,api_ready",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-data_sources.local_sync": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [
+      "revision",
+      "approved"
+    ],
+    "params": [
+      "revision",
+      "approved"
+    ]
+  },
+  "AT-OPS-data_sources.gateway": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 capabilities,sources,enabled,recent",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-data_sources.ttl": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "days"
+    ],
+    "params": [
+      "days"
+    ]
+  },
+  "AT-OPS-data_sources.members": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 channels,nodes,bridge,downloads",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-data_sources.member_login": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [
+      "source"
+    ],
+    "params": [
+      "source"
+    ]
+  },
+  "AT-OPS-data_sources.member_grant": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [
+      "source",
+      "enabled"
+    ],
+    "params": [
+      "source",
+      "enabled",
+      "approved",
+      "node",
+      "cap",
+      "on_demand"
+    ]
+  },
+  "AT-OPS-data_sources.member_h10": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-data_sources.shop_bridge": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [
+      "enabled"
+    ],
+    "params": [
+      "enabled",
+      "endpoint",
+      "token"
+    ]
+  },
+  "AT-OPS-data_sources.lookup": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "capability"
+    ],
+    "params": [
+      "capability",
+      "asin",
+      "keyword",
+      "site",
+      "source",
+      "cache_only",
+      "shop"
+    ]
+  },
+  "AT-OPS-data_sources.member_query": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [
+      "capability",
+      "source",
+      "site"
+    ],
+    "params": [
+      "capability",
+      "source",
+      "site",
+      "asin",
+      "keyword",
+      "shop",
+      "workbench",
+      "force",
+      "revision"
+    ]
+  },
+  "AT-OPS-desk.overview": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 nodes,tasks,catalog,confirms",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-desk.add_node": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [],
+    "params": [
+      "name"
+    ]
+  },
+  "AT-OPS-desk.revoke_node": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "node_id"
+    ],
+    "params": [
+      "node_id"
+    ]
+  },
+  "AT-OPS-desk.create_task": {
+    "actual": "可发现 R3。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R3",
+    "visible": true,
+    "required": [
+      "type"
+    ],
+    "params": [
+      "type",
+      "params",
+      "node_id",
+      "title"
+    ]
+  },
+  "AT-OPS-desk.task": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "task_id"
+    ],
+    "params": [
+      "task_id"
+    ]
+  },
+  "AT-OPS-desk.resume": {
+    "actual": "可发现 R3。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R3",
+    "visible": true,
+    "required": [
+      "task_id"
+    ],
+    "params": [
+      "task_id"
+    ]
+  },
+  "AT-OPS-desk.cancel": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "task_id"
+    ],
+    "params": [
+      "task_id"
+    ]
+  },
+  "AT-OPS-desk.decide": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [
+      "cid",
+      "approve"
+    ],
+    "params": [
+      "cid",
+      "approve"
+    ]
+  },
+  "AT-OPS-lingxing.status": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 key_present,url,openapi_configured,openapi_host,connection,master_enabled",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-lingxing.probe": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-lingxing.accounts": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 accounts,multi,providers",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-lingxing.account_save": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [],
+    "params": [
+      "id",
+      "name",
+      "host",
+      "appid",
+      "secret",
+      "enabled",
+      "provider"
+    ]
+  },
+  "AT-OPS-lingxing.account_test": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "acc_id"
+    ],
+    "params": [
+      "acc_id"
+    ]
+  },
+  "AT-OPS-lingxing.account_delete": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "acc_id"
+    ],
+    "params": [
+      "acc_id"
+    ]
+  },
+  "AT-OPS-lingxing.account_primary_name": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [],
+    "params": [
+      "name"
+    ]
+  },
+  "AT-OPS-lingxing.audit": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 rows",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "limit"
+    ]
+  },
+  "AT-OPS-lingxing.optimizer_run": {
+    "actual": "未公开 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": false,
+    "required": [
+      "sid"
+    ],
+    "params": [
+      "sid",
+      "days"
+    ]
+  },
+  "AT-OPS-lingxing.optimizer_runs": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 runs",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "sid",
+      "limit"
+    ]
+  },
+  "AT-OPS-lingxing.optimizer_result": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "run_id"
+    ],
+    "params": [
+      "run_id"
+    ]
+  },
+  "AT-OPS-lingxing.optimizer_findings": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "run_id"
+    ],
+    "params": [
+      "run_id"
+    ]
+  },
+  "AT-OPS-lingxing.optimizer_export": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "run_id"
+    ],
+    "params": [
+      "run_id",
+      "fmt"
+    ]
+  },
+  "AT-OPS-lingxing.dashboard": {
+    "actual": "未公开 R0。五档判定一致。调用返回 http_error 400",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": false,
+    "required": [],
+    "params": [
+      "sids",
+      "days"
+    ]
+  },
+  "AT-OPS-lingxing.datasets": {
+    "actual": "未公开 R0。五档判定一致。调用返回 对象字段 datasets",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": false,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-lingxing.read": {
+    "actual": "未公开 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": false,
+    "required": [
+      "dataset"
+    ],
+    "params": [
+      "dataset",
+      "params",
+      "force"
+    ]
+  },
+  "AT-OPS-lingxing.auto_config": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 config",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-lingxing.auto_config_update": {
+    "actual": "可发现 R3。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R3",
+    "visible": true,
+    "required": [],
+    "params": [
+      "config"
+    ]
+  },
+  "AT-OPS-lingxing.auto_runs": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 runs",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "limit"
+    ]
+  },
+  "AT-OPS-lingxing.auto_run": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "run_id"
+    ],
+    "params": [
+      "run_id"
+    ]
+  },
+  "AT-OPS-lingxing.auto_trigger": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-lingxing.help": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 markdown",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-lingxing.review_providers": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 available,review_providers,analysis_provider,personas,rules_doc,rules_doc_default",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-lingxing.op_types": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 op_types",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-lingxing.create_ticket": {
+    "actual": "未公开 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": false,
+    "required": [
+      "op_type",
+      "sid"
+    ],
+    "params": [
+      "op_type",
+      "sid",
+      "target_id",
+      "target_name",
+      "cur_value",
+      "cur_state",
+      "node_id",
+      "shop",
+      "site",
+      "new_value",
+      "new_state",
+      "campaign_id",
+      "ad_group_id",
+      "keyword_text",
+      "match_type",
+      "bid",
+      "rationale",
+      "opt"
+    ]
+  },
+  "AT-OPS-lingxing.create_tickets": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [],
+    "params": [
+      "payloads"
+    ]
+  },
+  "AT-OPS-lingxing.batch_decide": {
+    "actual": "可发现 R3。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R3",
+    "visible": true,
+    "required": [
+      "action"
+    ],
+    "params": [
+      "action",
+      "ids",
+      "dry_run"
+    ]
+  },
+  "AT-OPS-lingxing.enable_write": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [],
+    "params": [
+      "ttl_minutes"
+    ]
+  },
+  "AT-OPS-lingxing.disable_write": {
+    "actual": "未公开 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": false,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-lingxing.tickets": {
+    "actual": "未公开 R0。五档判定一致。调用返回 对象字段 tickets",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": false,
+    "required": [],
+    "params": [
+      "limit"
+    ]
+  },
+  "AT-OPS-lingxing.ticket": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "tid"
+    ],
+    "params": [
+      "tid"
+    ]
+  },
+  "AT-OPS-lingxing.tickets_from_run": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "run_id"
+    ],
+    "params": [
+      "run_id"
+    ]
+  },
+  "AT-OPS-lingxing.ticket_report": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "tid"
+    ],
+    "params": [
+      "tid",
+      "download"
+    ]
+  },
+  "AT-OPS-lingxing.confirm_ticket": {
+    "actual": "可发现 R3。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R3",
+    "visible": true,
+    "required": [
+      "tid"
+    ],
+    "params": [
+      "tid",
+      "dry_run"
+    ]
+  },
+  "AT-OPS-lingxing.reject_ticket": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "tid"
+    ],
+    "params": [
+      "tid"
+    ]
+  },
+  "AT-OPS-lingxing.rollback_ticket": {
+    "actual": "可发现 R3。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R3",
+    "visible": true,
+    "required": [
+      "tid"
+    ],
+    "params": [
+      "tid"
+    ]
+  },
+  "AT-OPS-lingxing.launch_options": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 markets,nodes,scope,sites,active,history",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "sid",
+      "listing_order"
+    ]
+  },
+  "AT-OPS-lingxing.launch_preview": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "sid",
+      "site",
+      "sku",
+      "brand",
+      "keywords",
+      "price",
+      "daily",
+      "target_acos_pct",
+      "conversion_pct"
+    ],
+    "params": [
+      "sid",
+      "site",
+      "shop",
+      "node_id",
+      "sku",
+      "brand",
+      "keywords",
+      "price",
+      "daily",
+      "target_acos_pct",
+      "conversion_pct",
+      "project",
+      "listing_order"
+    ]
+  },
+  "AT-OPS-lingxing.launch_submit": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [
+      "order_id",
+      "sid",
+      "confirmation"
+    ],
+    "params": [
+      "order_id",
+      "sid",
+      "confirmation",
+      "note"
+    ]
+  },
+  "AT-OPS-lingxing.launch_reconcile": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [
+      "order_id",
+      "sid",
+      "confirmation"
+    ],
+    "params": [
+      "order_id",
+      "sid",
+      "confirmation",
+      "note"
+    ]
+  },
+  "AT-OPS-lingxing.rules": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "sid"
+    ],
+    "params": [
+      "sid"
+    ]
+  },
+  "AT-OPS-lingxing.rule_config": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [
+      "sid",
+      "active",
+      "permitted",
+      "locks"
+    ],
+    "params": [
+      "sid",
+      "active",
+      "permitted",
+      "locks",
+      "confirmation"
+    ]
+  },
+  "AT-OPS-lingxing.rule_sync": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "sid"
+    ],
+    "params": [
+      "sid"
+    ]
+  },
+  "AT-OPS-lingxing.rule_weekly": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "sid"
+    ],
+    "params": [
+      "sid",
+      "weeks_ago"
+    ]
+  },
+  "AT-OPS-lingxing.ad_reconcile": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [
+      "tid",
+      "confirmation",
+      "note"
+    ],
+    "params": [
+      "tid",
+      "confirmation",
+      "note"
+    ]
+  },
+  "AT-OPS-cockpit.promotions": {
+    "actual": "可发现 R0。五档判定一致。调用返回 http_error 400",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "sids",
+      "horizon_days",
+      "include_ended",
+      "force"
+    ]
+  },
+  "AT-OPS-cockpit.ads": {
+    "actual": "可发现 R0。五档判定一致。调用返回 http_error 400",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "sids",
+      "days",
+      "top",
+      "force"
+    ]
+  },
+  "AT-OPS-cockpit.ads_hourly": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "sid",
+      "campaign_ids"
+    ],
+    "params": [
+      "sid",
+      "campaign_ids",
+      "date",
+      "force"
+    ]
+  },
+  "AT-OPS-cockpit.adjust": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "sid"
+    ],
+    "params": [
+      "op_type",
+      "sid",
+      "target_id",
+      "target_name",
+      "new_value",
+      "cur_value",
+      "new_state",
+      "cur_state",
+      "rationale",
+      "campaign_id",
+      "ad_group_id",
+      "keyword_text",
+      "match_type",
+      "bid"
+    ]
+  },
+  "AT-OPS-cockpit.adjust_get": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "tid"
+    ],
+    "params": [
+      "tid"
+    ]
+  },
+  "AT-OPS-cockpit.adjust_confirm": {
+    "actual": "可发现 R3。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R3",
+    "visible": true,
+    "required": [
+      "tid"
+    ],
+    "params": [
+      "tid",
+      "dry_run"
+    ]
+  },
+  "AT-OPS-cockpit.adjust_reject": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "tid"
+    ],
+    "params": [
+      "tid"
+    ]
+  },
+  "AT-OPS-cockpit.status": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 lingxing_enabled,operate_active,fast_lane,sync,op_types",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-cockpit.sync": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-store.inventory": {
+    "actual": "未公开 R0。五档判定一致。调用返回 http_error 400",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": false,
+    "required": [],
+    "params": [
+      "sids",
+      "target_days",
+      "warn_days",
+      "force"
+    ]
+  },
+  "AT-OPS-store.profit": {
+    "actual": "未公开 R0。五档判定一致。调用返回 http_error 400",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": false,
+    "required": [],
+    "params": [
+      "sids",
+      "days",
+      "force"
+    ]
+  },
+  "AT-OPS-asin.detail": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "asin"
+    ],
+    "params": [
+      "asin",
+      "marketplace",
+      "store_source"
+    ]
+  },
+  "AT-OPS-inbox.list": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 items,unread,errors",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-inbox.mark_read": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [],
+    "params": [
+      "ids"
+    ]
+  },
+  "AT-OPS-inbox.mark_all_read": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-connections.list": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 items,checking",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-connections.sources": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 items,checking",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-connections.source_health": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 source,label,configured,problems,contract,canary",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-connections.source_health_check": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [],
+    "params": [
+      "canary"
+    ]
+  },
+  "AT-OPS-connections.source_health_recheck": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "key"
+    ],
+    "params": [
+      "key"
+    ]
+  },
+  "AT-OPS-connections.source_health_fix": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "key"
+    ],
+    "params": [
+      "key"
+    ]
+  },
+  "AT-OPS-connections.check": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "cid"
+    ],
+    "params": [
+      "cid",
+      "deep"
+    ]
+  },
+  "AT-OPS-mail.detect": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 supported,provider,label,via,hint",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "address"
+    ]
+  },
+  "AT-OPS-mail.sync": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-mail.stats": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 received,classified,open,overdue_soon,replied,notices_high",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "days"
+    ]
+  },
+  "AT-OPS-mail.list": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 items",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "status",
+      "kind",
+      "limit"
+    ]
+  },
+  "AT-OPS-mail.get": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "mid"
+    ],
+    "params": [
+      "mid"
+    ]
+  },
+  "AT-OPS-mail.update": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "mid"
+    ],
+    "params": [
+      "mid",
+      "draft",
+      "status"
+    ]
+  },
+  "AT-OPS-mail.draft": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "mid"
+    ],
+    "params": [
+      "mid"
+    ]
+  },
+  "AT-OPS-mail.send": {
+    "actual": "可发现 R3。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R3",
+    "visible": true,
+    "required": [
+      "mid",
+      "text"
+    ],
+    "params": [
+      "mid",
+      "text"
+    ]
+  },
+  "AT-OPS-automation.overview": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 lanes,steps,header,generated_at",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "force"
+    ]
+  },
+  "AT-OPS-automation.digest": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 todo,live,upcoming,continuous,health,idle",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-automation.insight": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "step_id"
+    ],
+    "params": [
+      "step_id"
+    ]
+  },
+  "AT-OPS-automation.step": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "step_id"
+    ],
+    "params": [
+      "step_id"
+    ]
+  },
+  "AT-OPS-automation.enable": {
+    "actual": "可发现 R3。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R3",
+    "visible": true,
+    "required": [
+      "step_id",
+      "enabled"
+    ],
+    "params": [
+      "step_id",
+      "enabled"
+    ]
+  },
+  "AT-OPS-automation.mode": {
+    "actual": "可发现 R3。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R3",
+    "visible": true,
+    "required": [
+      "step_id",
+      "mode"
+    ],
+    "params": [
+      "step_id",
+      "mode"
+    ]
+  },
+  "AT-OPS-automation.live": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "step_id"
+    ],
+    "params": [
+      "step_id"
+    ]
+  },
+  "AT-OPS-automation.run_detail": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "run_id"
+    ],
+    "params": [
+      "run_id"
+    ]
+  },
+  "AT-OPS-automation.config": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "step_id"
+    ],
+    "params": [
+      "step_id",
+      "at",
+      "weekday",
+      "params"
+    ]
+  },
+  "AT-OPS-automation.mute": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "step_id",
+      "item_id"
+    ],
+    "params": [
+      "step_id",
+      "item_id",
+      "title",
+      "off"
+    ]
+  },
+  "AT-OPS-automation.stop": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "step_id"
+    ],
+    "params": [
+      "step_id"
+    ]
+  },
+  "AT-OPS-automation.run": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "step_id"
+    ],
+    "params": [
+      "step_id"
+    ]
+  },
+  "AT-OPS-digital.overview": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 scheduled,employees,reports,actor",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-digital.install": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-digital.schedule": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [
+      "enabled"
+    ],
+    "params": [
+      "enabled"
+    ]
+  },
+  "AT-OPS-digital.check": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-digital.launch": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [
+      "request_id"
+    ],
+    "params": [
+      "request_id",
+      "report_id",
+      "query",
+      "site",
+      "sample",
+      "review_top",
+      "vision",
+      "estimate",
+      "confirmed"
+    ]
+  },
+  "AT-OPS-digital.decide": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [
+      "mid",
+      "version",
+      "action"
+    ],
+    "params": [
+      "mid",
+      "version",
+      "action",
+      "confirmed",
+      "choice",
+      "mode",
+      "images",
+      "confirmation",
+      "asin",
+      "note",
+      "sid",
+      "oid",
+      "identity"
+    ]
+  },
+  "AT-OPS-bi.status": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 enabled,lingxing_configured,lingxing_enabled,connection,currency,backfill_days",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "source",
+      "revision"
+    ]
+  },
+  "AT-OPS-bi.sync": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [],
+    "params": [
+      "enable"
+    ]
+  },
+  "AT-OPS-bi.overview": {
+    "actual": "未公开 R0。五档判定一致。调用返回 对象字段 start,end,currency,totals,series,stores",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": false,
+    "required": [],
+    "params": [
+      "start",
+      "end",
+      "sids",
+      "compare",
+      "source",
+      "revision"
+    ]
+  },
+  "AT-OPS-bi.table": {
+    "actual": "未公开 R0。五档判定一致。调用返回 对象字段 dim,total,rows,currency,start,end",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": false,
+    "required": [],
+    "params": [
+      "dim",
+      "start",
+      "end",
+      "sids",
+      "sort",
+      "desc",
+      "limit",
+      "offset",
+      "q",
+      "compare",
+      "source",
+      "revision"
+    ]
+  },
+  "AT-OPS-bi.export": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 download,content_type,bytes,note",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "dim",
+      "start",
+      "end",
+      "sids",
+      "sort",
+      "q",
+      "compare",
+      "source",
+      "revision"
+    ]
+  },
+  "AT-OPS-market.history": {
+    "actual": "可发现 R0。五档判定一致。调用返回 列表 0 项",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-market.delete": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "entry_id"
+    ],
+    "params": [
+      "entry_id"
+    ]
+  },
+  "AT-OPS-market.clear": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-market.research": {
+    "actual": "未公开 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": false,
+    "required": [
+      "query"
+    ],
+    "params": [
+      "mode",
+      "query",
+      "marketplace",
+      "data_source",
+      "cross_sources",
+      "agent"
+    ]
+  },
+  "AT-OPS-market.pulse": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "keyword"
+    ],
+    "params": [
+      "keyword",
+      "marketplace"
+    ]
+  },
+  "AT-OPS-playbook.history": {
+    "actual": "可发现 R0。五档判定一致。调用返回 列表 0 项",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-playbook.delete": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "entry_id"
+    ],
+    "params": [
+      "entry_id"
+    ]
+  },
+  "AT-OPS-playbook.clear": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-playbook.generate": {
+    "actual": "未公开 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": false,
+    "required": [
+      "query"
+    ],
+    "params": [
+      "mode",
+      "query",
+      "marketplace",
+      "price",
+      "cost",
+      "data_source",
+      "cross_sources",
+      "agent"
+    ]
+  },
+  "AT-OPS-home.watch": {
+    "actual": "可发现 R0。五档判定一致。调用返回 列表 0 项",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "data_source"
+    ]
+  },
+  "AT-OPS-home.add_watch": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "asin"
+    ],
+    "params": [
+      "asin",
+      "marketplace",
+      "data_source",
+      "kind",
+      "label"
+    ]
+  },
+  "AT-OPS-home.remove_watch": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "wid"
+    ],
+    "params": [
+      "wid"
+    ]
+  },
+  "AT-OPS-home.pulse": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "asin"
+    ],
+    "params": [
+      "asin",
+      "marketplace",
+      "data_source"
+    ]
+  },
+  "AT-OPS-home.snapshots": {
+    "actual": "可发现 R0。五档判定一致。调用返回 列表 0 项",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "data_source"
+    ]
+  },
+  "AT-OPS-home.alerts": {
+    "actual": "可发现 R0。五档判定一致。调用返回 列表 0 项",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "data_source"
+    ]
+  },
+  "AT-OPS-home.category": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "query"
+    ],
+    "params": [
+      "query",
+      "marketplace",
+      "data_source",
+      "mode"
+    ]
+  },
+  "AT-OPS-home.category_result": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "query"
+    ],
+    "params": [
+      "query",
+      "marketplace",
+      "mode",
+      "data_source"
+    ]
+  },
+  "AT-OPS-home.market_watch": {
+    "actual": "可发现 R0。五档判定一致。调用返回 列表 0 项",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "data_source"
+    ]
+  },
+  "AT-OPS-home.add_market_watch": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "query"
+    ],
+    "params": [
+      "query",
+      "marketplace",
+      "data_source",
+      "label"
+    ]
+  },
+  "AT-OPS-home.remove_market_watch": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "mid"
+    ],
+    "params": [
+      "mid"
+    ]
+  },
+  "AT-OPS-home.market_series": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "query"
+    ],
+    "params": [
+      "query",
+      "marketplace",
+      "data_source"
+    ]
+  },
+  "AT-OPS-home.auto_record": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 enabled",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-home.set_auto_record": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "enabled"
+    ],
+    "params": [
+      "enabled"
+    ]
+  },
+  "AT-OPS-home.market_record": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [],
+    "params": [
+      "data_source"
+    ]
+  },
+  "AT-OPS-home.market_daily_backfill": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "query"
+    ],
+    "params": [
+      "query",
+      "marketplace",
+      "data_source",
+      "category",
+      "days"
+    ]
+  },
+  "AT-OPS-home.market_backfill": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "query"
+    ],
+    "params": [
+      "query",
+      "marketplace",
+      "data_source"
+    ]
+  },
+  "AT-OPS-home.keywords": {
+    "actual": "可发现 R0。五档判定一致。调用返回 列表 0 项",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "data_source"
+    ]
+  },
+  "AT-OPS-home.add_keyword": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "keyword"
+    ],
+    "params": [
+      "keyword",
+      "marketplace",
+      "data_source",
+      "label"
+    ]
+  },
+  "AT-OPS-home.remove_keyword": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [
+      "kid"
+    ],
+    "params": [
+      "kid"
+    ]
+  },
+  "AT-OPS-home.keyword_pulse": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "keyword"
+    ],
+    "params": [
+      "keyword",
+      "marketplace",
+      "data_source"
+    ]
+  },
+  "AT-OPS-home.keyword_extends_refresh": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "keyword"
+    ],
+    "params": [
+      "keyword",
+      "marketplace",
+      "data_source"
+    ]
+  },
+  "AT-OPS-home.keyword_extends": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "keyword"
+    ],
+    "params": [
+      "keyword",
+      "marketplace",
+      "data_source"
+    ]
+  },
+  "AT-OPS-home.keyword_extends_sales": {
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [
+      "keyword"
+    ],
+    "params": [
+      "keyword",
+      "marketplace",
+      "data_source"
+    ]
+  },
+  "AT-OPS-assistant.image": {
+    "actual": "未公开 R1。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": false,
+    "required": [
+      "prompt"
+    ],
+    "params": [
+      "prompt",
+      "expected_source",
+      "size",
+      "n",
+      "image_urls"
+    ]
+  },
+  "AT-OPS-assistant.image_status": {
+    "actual": "未公开 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": false,
+    "required": [
+      "task_id"
+    ],
+    "params": [
+      "task_id"
+    ]
+  },
+  "AT-OPS-assistant.status": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 image_source,image_ready,agent_label,agent_problem,agent_supported,api_ready",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-help.docs": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 docs",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-help.doc": {
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [
+      "name"
+    ],
+    "params": [
+      "name"
+    ]
+  },
+  "AT-OPS-home_list_watch": {
+    "actual": "未公开 R0。五档判定一致。调用返回 列表 0 项",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": false,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-home_add_watch": {
+    "actual": "未公开 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": false,
+    "required": [],
+    "params": [
+      "asin",
+      "marketplace",
+      "kind",
+      "label"
+    ]
+  },
+  "AT-OPS-home_pulse": {
+    "actual": "未公开 R1。五档判定一致。调用返回 not_allowed ",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": false,
+    "required": [],
+    "params": [
+      "asin",
+      "marketplace"
+    ]
+  },
+  "AT-OPS-market_history": {
+    "actual": "未公开 R0。五档判定一致。调用返回 列表 0 项",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": false,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-market_generate_report": {
+    "actual": "可发现 R1。五档判定一致。调用返回 not_allowed ",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [],
+    "params": [
+      "mode",
+      "query",
+      "marketplace",
+      "data_source"
+    ]
+  },
+  "AT-OPS-market_collect_data": {
+    "actual": "可发现 R1。五档判定一致。调用返回 not_allowed ",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [],
+    "params": [
+      "mode",
+      "query",
+      "marketplace",
+      "data_source"
+    ]
+  },
+  "AT-OPS-playbook_history": {
+    "actual": "未公开 R0。五档判定一致。调用返回 列表 0 项",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": false,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-image_generate": {
+    "actual": "可发现 R1。五档判定一致。调用返回 not_allowed ",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [],
+    "params": [
+      "prompt",
+      "size",
+      "n",
+      "image_urls"
+    ]
+  },
+  "AT-OPS-image_status": {
+    "actual": "可发现 R0。五档判定一致。调用返回 tool_error ",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "task_id"
+    ]
+  },
+  "AT-OPS-show_image": {
+    "actual": "可发现 R0。五档判定一致。调用返回 tool_error ",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "path",
+      "caption"
+    ]
+  },
+  "AT-OPS-playbook_generate_report": {
+    "actual": "可发现 R1。五档判定一致。调用返回 not_allowed ",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [],
+    "params": [
+      "mode",
+      "query",
+      "marketplace",
+      "price",
+      "cost",
+      "data_source"
+    ]
+  },
+  "AT-OPS-asin_audit_start": {
+    "actual": "可发现 R1。五档判定一致。调用返回 not_allowed ",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [],
+    "params": [
+      "asin",
+      "marketplace",
+      "mode",
+      "runner"
+    ]
+  },
+  "AT-OPS-asin_audit_list": {
+    "actual": "未公开 R0。五档判定一致。调用返回 对象字段 items,busy",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": false,
+    "required": [],
+    "params": [
+      "limit"
+    ]
+  },
+  "AT-OPS-asin_audit_status": {
+    "actual": "可发现 R0。五档判定一致。调用返回 http_error 404",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "job_id"
+    ]
+  },
+  "AT-OPS-ad_audit_list": {
+    "actual": "未公开 R0。五档判定一致。调用返回 对象字段 items,busy",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": false,
+    "required": [],
+    "params": [
+      "limit"
+    ]
+  },
+  "AT-OPS-ad_audit_status": {
+    "actual": "可发现 R0。五档判定一致。调用返回 http_error 404",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "job_id"
+    ]
+  },
+  "AT-OPS-ad_audit_start": {
+    "actual": "可发现 R1。五档判定一致。调用返回 not_allowed ",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [],
+    "params": [
+      "job_id",
+      "goal",
+      "output_mode",
+      "asin",
+      "product_notes",
+      "protected_keywords",
+      "runner",
+      "daily_budgets"
+    ]
+  },
+  "AT-OPS-listing_projects": {
+    "actual": "未公开 R0。五档判定一致。调用返回 列表 0 项",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": false,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-listing_create_project": {
+    "actual": "未公开 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": false,
+    "required": [],
+    "params": [
+      "asin",
+      "marketplace",
+      "supplier_url"
+    ]
+  },
+  "AT-OPS-listing_get_project": {
+    "actual": "未公开 R0。五档判定一致。调用返回 http_error 404",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": false,
+    "required": [],
+    "params": [
+      "project_id"
+    ]
+  },
+  "AT-OPS-listing_scrape": {
+    "actual": "未公开 R1。五档判定一致。调用返回 not_allowed ",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": false,
+    "required": [],
+    "params": [
+      "project_id"
+    ]
+  },
+  "AT-OPS-listing_copy_jobs": {
+    "actual": "未公开 R0。五档判定一致。调用返回 列表 0 项",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": false,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-listing_create_copy_job": {
+    "actual": "未公开 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": false,
+    "required": [],
+    "params": [
+      "marketplace",
+      "product_type",
+      "asins",
+      "product_notes",
+      "project_id"
+    ]
+  },
+  "AT-OPS-listing_start_copy_job": {
+    "actual": "未公开 R1。五档判定一致。调用返回 not_allowed ",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": false,
+    "required": [],
+    "params": [
+      "job_id"
+    ]
+  },
+  "AT-OPS-listing_get_copy_job": {
+    "actual": "未公开 R0。五档判定一致。调用返回 http_error 404",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": false,
+    "required": [],
+    "params": [
+      "job_id"
+    ]
+  },
+  "AT-OPS-deep_keyword_competition": {
+    "actual": "可发现 R1。五档判定一致。调用返回 not_allowed ",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [],
+    "params": [
+      "keyword",
+      "country",
+      "asin"
+    ]
+  },
+  "AT-OPS-deep_competitor_lookup": {
+    "actual": "可发现 R1。五档判定一致。调用返回 not_allowed ",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [],
+    "params": [
+      "asin",
+      "country",
+      "time_type",
+      "time_value"
+    ]
+  },
+  "AT-OPS-deep_analysis_history": {
+    "actual": "未公开 R0。五档判定一致。调用返回 列表 0 项",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": false,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-deep_generate_report": {
+    "actual": "可发现 R1。五档判定一致。调用返回 not_allowed ",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [],
+    "params": [
+      "tool",
+      "query",
+      "country"
+    ]
+  },
+  "AT-OPS-deep_traffic_diagnosis": {
+    "actual": "可发现 R1。五档判定一致。调用返回 not_allowed ",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [],
+    "params": [
+      "asin",
+      "country"
+    ]
+  },
+  "AT-OPS-monitor_snapshot": {
+    "actual": "未公开 R0。五档判定一致。调用返回 not_allowed ",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": false,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-monitor_services": {
+    "actual": "未公开 R0。五档判定一致。调用返回 not_allowed ",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": false,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-monitor_token_usage": {
+    "actual": "未公开 R0。五档判定一致。调用返回 not_allowed ",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": false,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-skill_tools_list": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 tools,categories,total",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "query",
+      "category",
+      "limit"
+    ]
+  },
+  "AT-OPS-lingxing_status": {
+    "actual": "未公开 R0。五档判定一致。调用返回 对象字段 key_present,url,openapi_configured,openapi_host,connection,master_enabled",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": false,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-bi_query": {
+    "actual": "可发现 R0。五档判定一致。调用返回 http_error 403",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "source",
+      "view",
+      "start",
+      "end",
+      "sids",
+      "sort",
+      "order",
+      "limit",
+      "q"
+    ]
+  },
+  "AT-OPS-bi_margin_diagnosis": {
+    "actual": "可发现 R0。五档判定一致。调用返回 http_error 403",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "source",
+      "start",
+      "end",
+      "sids",
+      "top"
+    ]
+  },
+  "AT-OPS-keyword_strategy": {
+    "actual": "可发现 R1。五档判定一致。调用返回 not_allowed ",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [],
+    "params": [
+      "query",
+      "mode",
+      "marketplace",
+      "competitors",
+      "price",
+      "target_acos",
+      "sid",
+      "job_id"
+    ]
+  },
+  "AT-OPS-launch_check": {
+    "actual": "可发现 R1。五档判定一致。调用返回 not_allowed ",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [],
+    "params": [
+      "keyword",
+      "marketplace",
+      "node_id",
+      "price",
+      "purchase_cny",
+      "freight",
+      "target_margin",
+      "patents",
+      "job_id"
+    ]
+  },
+  "AT-OPS-store_inventory": {
+    "actual": "可发现 R0。五档判定一致。调用返回 http_error 403",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "source",
+      "sids",
+      "target_days",
+      "warn_days"
+    ]
+  },
+  "AT-OPS-store_profit": {
+    "actual": "可发现 R0。五档判定一致。调用返回 http_error 403",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "source",
+      "sids",
+      "days"
+    ]
+  },
+  "AT-OPS-lingxing_dashboard": {
+    "actual": "可发现 R0。五档判定一致。调用返回 http_error 403",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "source",
+      "sids",
+      "days"
+    ]
+  },
+  "AT-OPS-lingxing_optimizer": {
+    "actual": "可发现 R1。五档判定一致。调用返回 not_allowed ",
+    "status": "PARTIAL",
+    "risk": "R1",
+    "visible": true,
+    "required": [],
+    "params": [
+      "sid",
+      "days",
+      "run_id"
+    ]
+  },
+  "AT-OPS-lingxing_datasets": {
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 datasets",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-lingxing_read": {
+    "actual": "可发现 R0。五档判定一致。调用返回 tool_error ",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "dataset",
+      "params",
+      "force"
+    ]
+  },
+  "AT-OPS-lingxing_operate": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [],
+    "params": [
+      "op_type",
+      "sid",
+      "target_id",
+      "value",
+      "state",
+      "campaign_id",
+      "ad_group_id",
+      "keyword_text",
+      "match_type",
+      "reason"
+    ]
+  },
+  "AT-OPS-lingxing_operate_tickets": {
+    "actual": "可发现 R0。五档判定一致。调用返回 http_error 403",
+    "status": "PARTIAL",
+    "risk": "R0",
+    "visible": true,
+    "required": [],
+    "params": [
+      "source",
+      "limit"
+    ]
+  },
+  "AT-OPS-lingxing_operate_enable": {
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "status": "PASS",
+    "risk": "R4",
+    "visible": false,
+    "required": [],
+    "params": []
+  },
+  "AT-OPS-lingxing_operate_disable": {
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "status": "PARTIAL",
+    "risk": "R2",
+    "visible": true,
+    "required": [],
+    "params": []
+  },
+  "AT-FLOW-schema-market_collect_data": {
+    "actual": "Schema 接受空对象 True，实际 tool_error，query is required",
+    "status": "FAIL"
+  },
+  "AT-FLOW-schema-market_generate_report": {
+    "actual": "Schema 接受空对象 True，实际 tool_error，query is required",
+    "status": "FAIL"
+  },
+  "AT-FLOW-schema-playbook_generate_report": {
+    "actual": "Schema 接受空对象 True，实际 tool_error，query is required",
+    "status": "FAIL"
+  },
+  "AT-FLOW-schema-image_generate": {
+    "actual": "Schema 接受空对象 True，实际 tool_error，prompt is required",
+    "status": "FAIL"
+  },
+  "AT-FLOW-schema-image_status": {
+    "actual": "Schema 接受空对象 True，实际 tool_error，task_id is required",
+    "status": "FAIL"
+  },
+  "AT-FLOW-schema-show_image": {
+    "actual": "Schema 接受空对象 True，实际 tool_error，path is required",
+    "status": "FAIL"
+  },
+  "AT-FLOW-watch": {
+    "actual": "清单 1 行，ASIN 匹配 True",
+    "status": "PASS"
+  },
+  "AT-FLOW-listing.create_project": {
+    "actual": "读取 ASIN 匹配 True，站点 DE",
+    "status": "PASS"
+  },
+  "AT-FLOW-listing_create_project": {
+    "actual": "读取 ASIN 匹配 True，站点 DE",
+    "status": "PASS"
+  },
+  "AT-FLOW-listing_create_project-blank": {
+    "actual": "对象字段 id,asin,scrape_available。清单行数 2 → 3，累计异常行 1",
+    "status": "FAIL"
+  },
+  "AT-FLOW-listing.create_project-blank": {
+    "actual": "bad_arguments 422。清单行数 3 → 3，累计异常行 1",
+    "status": "PASS"
+  },
+  "AT-FLOW-listing.create_project-punctuation": {
+    "actual": "对象字段 id,asin,scrape_available。清单行数 3 → 4，累计异常行 2",
+    "status": "FAIL"
+  },
+  "AT-AMCP-ivyea_health": {
+    "actual": "isError=False，字段 ok,name,version,data_dir,model",
+    "status": "PARTIAL",
+    "required": [],
+    "params": []
+  },
+  "AT-AMCP-ivyea_manifest": {
+    "actual": "isError=False，字段 ok,name,version,api_version,default_base_url",
+    "status": "PARTIAL",
+    "required": [],
+    "params": []
+  },
+  "AT-FLOW-knowledge-search": {
+    "actual": "命中 3 条",
+    "status": "PASS"
+  },
+  "AT-AMCP-ivyea_knowledge_search": {
+    "actual": "isError=False，字段 ok,results",
+    "status": "PARTIAL",
+    "required": [
+      "query"
+    ],
+    "params": [
+      "query",
+      "limit"
+    ]
+  },
+  "AT-AMCP-ivyea_knowledge_audit": {
+    "actual": "isError=False，字段 ok,summary,cards,conflicts",
+    "status": "PARTIAL",
+    "required": [],
+    "params": []
+  },
+  "AT-AMCP-ivyea_retrieval_search": {
+    "actual": "isError=False，字段 ok,query,mode,hits,capabilities",
+    "status": "PARTIAL",
+    "required": [
+      "query"
+    ],
+    "params": [
+      "query",
+      "limit",
+      "sources"
+    ]
+  },
+  "AT-AMCP-ivyea_skill_search": {
+    "actual": "isError=False，字段 ok,query,skills",
+    "status": "PARTIAL",
+    "required": [
+      "query"
+    ],
+    "params": [
+      "query",
+      "limit"
+    ]
+  },
+  "AT-AMCP-ivyea_system_doctor": {
+    "actual": "isError=False，字段 ok,info,checks,next_steps",
+    "status": "PARTIAL",
+    "required": [],
+    "params": []
+  },
+  "AT-AMCP-ivyea_task_list": {
+    "actual": "isError=False，字段 ok,tasks",
+    "status": "PARTIAL",
+    "required": [],
+    "params": [
+      "limit",
+      "status"
+    ]
+  },
+  "AT-AMCP-ivyea_task_detail": {
+    "actual": "isError=True，字段 ok,error",
+    "status": "PARTIAL",
+    "required": [
+      "id"
+    ],
+    "params": [
+      "id"
+    ]
+  },
+  "AT-AMCP-ivyea_task_resume": {
+    "actual": "isError=True，字段 ok,error",
+    "status": "PARTIAL",
+    "required": [
+      "id"
+    ],
+    "params": [
+      "id"
+    ]
+  },
+  "AT-AMCP-ivyea_trace_list": {
+    "actual": "isError=False，字段 ok,traces",
+    "status": "PARTIAL",
+    "required": [],
+    "params": [
+      "limit",
+      "session_id"
+    ]
+  },
+  "AT-AMCP-ivyea_trace_stats": {
+    "actual": "isError=False，字段 ok,stats",
+    "status": "PARTIAL",
+    "required": [],
+    "params": [
+      "limit"
+    ]
+  },
+  "AT-AMCP-ivyea_workspace_search": {
+    "actual": "isError=False，字段 ok,root,results",
+    "status": "PARTIAL",
+    "required": [
+      "query"
+    ],
+    "params": [
+      "root",
+      "query",
+      "limit"
+    ]
+  },
+  "AT-AMCP-ivyea_workspace_inspect": {
+    "actual": "isError=False，字段 ok,map,inspect",
+    "status": "PARTIAL",
+    "required": [],
+    "params": [
+      "root"
+    ]
+  },
+  "AT-AMCP-ivyea_code_plan": {
+    "actual": "isError=False，字段 ok,plan",
+    "status": "PARTIAL",
+    "required": [
+      "goal"
+    ],
+    "params": [
+      "root",
+      "goal"
+    ]
+  },
+  "AT-AMCP-ivyea_code_context": {
+    "actual": "isError=False，字段 ok,context",
+    "status": "PARTIAL",
+    "required": [
+      "goal"
+    ],
+    "params": [
+      "root",
+      "goal",
+      "limit"
+    ]
+  },
+  "AT-AMCP-ivyea_code_bundle": {
+    "actual": "isError=False，字段 ok,bundle",
+    "status": "PARTIAL",
+    "required": [
+      "goal"
+    ],
+    "params": [
+      "root",
+      "goal",
+      "test_output",
+      "limit"
+    ]
+  },
+  "AT-AMCP-ivyea_code_repair": {
+    "actual": "isError=False，字段 ok,repair",
+    "status": "PARTIAL",
+    "required": [
+      "output"
+    ],
+    "params": [
+      "root",
+      "output"
+    ]
+  },
+  "AT-AGENT-run_patrol": {
+    "actual": "派发器 ok=True，反馈 140 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [],
+    "params": [
+      "source",
+      "from_mcp",
+      "from_lingxing",
+      "sid",
+      "asin",
+      "site",
+      "target_acos",
+      "days"
+    ]
+  },
+  "AT-AGENT-run_account_diagnosis": {
+    "actual": "派发器 ok=True，反馈 1128 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "source"
+    ],
+    "params": [
+      "source",
+      "target_acos",
+      "listing_text",
+      "min_clicks_no_order",
+      "top_n"
+    ]
+  },
+  "AT-FLOW-ad-diagnosis": {
+    "actual": "零单词匹配 True，包含 33 True",
+    "status": "PASS"
+  },
+  "AT-AGENT-propose_actions": {
+    "actual": "派发器 ok=True，反馈 143 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [],
+    "params": []
+  },
+  "AT-AGENT-execute_actions": {
+    "actual": "派发器 ok=True，反馈 57 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [],
+    "params": []
+  },
+  "AT-AGENT-rollback": {
+    "actual": "派发器 ok=True，反馈 17 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "audit_id"
+    ],
+    "params": [
+      "audit_id"
+    ]
+  },
+  "AT-AGENT-remember": {
+    "actual": "派发器 ok=True，反馈 17 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "text"
+    ],
+    "params": [
+      "text",
+      "asin"
+    ]
+  },
+  "AT-AGENT-knowledge_search": {
+    "actual": "派发器 ok=True，反馈 1623 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "query"
+    ],
+    "params": [
+      "query",
+      "limit"
+    ]
+  },
+  "AT-AGENT-skill_search": {
+    "actual": "派发器 ok=True，反馈 1219 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "query"
+    ],
+    "params": [
+      "query",
+      "limit"
+    ]
+  },
+  "AT-AGENT-run_listing_audit": {
+    "actual": "派发器 ok=True，反馈 265 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [],
+    "params": [
+      "title",
+      "bullets",
+      "aplus",
+      "search_terms",
+      "reviews",
+      "price",
+      "rating",
+      "review_count"
+    ]
+  },
+  "AT-AGENT-run_review_audit": {
+    "actual": "派发器 ok=True，反馈 226 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [],
+    "params": [
+      "reviews",
+      "qa",
+      "rating",
+      "review_count",
+      "price",
+      "coupon",
+      "competitor_price"
+    ]
+  },
+  "AT-AGENT-run_offer_audit": {
+    "actual": "派发器 ok=True，反馈 152 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [],
+    "params": [
+      "price",
+      "competitor_price",
+      "margin_rate",
+      "target_acos",
+      "inventory_days",
+      "coupon",
+      "spend",
+      "sales"
+    ]
+  },
+  "AT-AGENT-run_competitor_audit": {
+    "actual": "派发器 ok=True，反馈 174 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [],
+    "params": [
+      "own_terms",
+      "search_terms",
+      "competitor_terms",
+      "category_terms",
+      "protected_terms"
+    ]
+  },
+  "AT-AGENT-run_image_audit": {
+    "actual": "派发器 ok=True，反馈 255 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "paths"
+    ],
+    "params": [
+      "paths",
+      "product_context",
+      "include_prompt"
+    ]
+  },
+  "AT-AGENT-run_image_ocr": {
+    "actual": "派发器 ok=True，反馈 68 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "paths"
+    ],
+    "params": [
+      "paths",
+      "lang"
+    ]
+  },
+  "AT-AGENT-recall": {
+    "actual": "派发器 ok=True，反馈 340 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "query"
+    ],
+    "params": [
+      "query"
+    ]
+  },
+  "AT-AGENT-memory_write": {
+    "actual": "派发器 ok=True，反馈 86 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "operation"
+    ],
+    "params": [
+      "operation",
+      "name",
+      "content",
+      "category",
+      "description",
+      "keywords",
+      "links",
+      "scope",
+      "valid_from",
+      "valid_until"
+    ]
+  },
+  "AT-AGENT-memory_search": {
+    "actual": "派发器 ok=True，反馈 91 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "query"
+    ],
+    "params": [
+      "query",
+      "limit"
+    ]
+  },
+  "AT-AGENT-memory_read": {
+    "actual": "派发器 ok=True，反馈 34 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "name"
+    ],
+    "params": [
+      "name",
+      "category"
+    ]
+  },
+  "AT-AGENT-core_memory_view": {
+    "actual": "派发器 ok=True，反馈 16 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "block"
+    ],
+    "params": [
+      "block"
+    ]
+  },
+  "AT-AGENT-core_memory_edit": {
+    "actual": "派发器 ok=True，反馈 36 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "block",
+      "operation"
+    ],
+    "params": [
+      "block",
+      "operation",
+      "content",
+      "old"
+    ]
+  },
+  "AT-AGENT-show_image": {
+    "actual": "派发器 ok=True，反馈 131 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "path"
+    ],
+    "params": [
+      "path",
+      "caption"
+    ]
+  },
+  "AT-AGENT-ivyea_ops_list_tools": {
+    "actual": "派发器 ok=True，反馈 1309 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [],
+    "params": [
+      "module",
+      "query"
+    ]
+  },
+  "AT-AGENT-ivyea_ops_call_tool": {
+    "actual": "派发器 ok=True，反馈 366 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "name"
+    ],
+    "params": [
+      "name",
+      "arguments"
+    ]
+  },
+  "AT-AGENT-ivyea_ops_read_result": {
+    "actual": "派发器 ok=True，反馈 108 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [],
+    "params": [
+      "result_id",
+      "path",
+      "offset",
+      "limit",
+      "query",
+      "task_id"
+    ]
+  },
+  "AT-FLOW-page": {
+    "actual": "命中 4999 True",
+    "status": "PASS"
+  },
+  "AT-AGENT-dispatch_subagent": {
+    "actual": "派发器 ok=True，反馈 18 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [],
+    "params": [
+      "task",
+      "role",
+      "max_steps",
+      "background",
+      "continue_id",
+      "check_id",
+      "model"
+    ]
+  },
+  "AT-AGENT-ask_user_question": {
+    "actual": "派发器 ok=True，反馈 86 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "questions"
+    ],
+    "params": [
+      "questions"
+    ]
+  },
+  "AT-AGENT-read_file": {
+    "actual": "派发器 ok=True，反馈 31 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "path"
+    ],
+    "params": [
+      "path",
+      "offset",
+      "limit"
+    ]
+  },
+  "AT-AGENT-list_dir": {
+    "actual": "派发器 ok=True，反馈 89 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [],
+    "params": [
+      "path"
+    ]
+  },
+  "AT-AGENT-write_file": {
+    "actual": "派发器 ok=True，反馈 28 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "path",
+      "content"
+    ],
+    "params": [
+      "path",
+      "content"
+    ]
+  },
+  "AT-AGENT-edit_file": {
+    "actual": "派发器 ok=True，反馈 112 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "path",
+      "old",
+      "new"
+    ],
+    "params": [
+      "path",
+      "old",
+      "new"
+    ]
+  },
+  "AT-AGENT-run_python": {
+    "actual": "派发器 ok=True，反馈 24 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "code"
+    ],
+    "params": [
+      "code",
+      "timeout"
+    ]
+  },
+  "AT-AGENT-run_command": {
+    "actual": "派发器 ok=True，反馈 16 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "command"
+    ],
+    "params": [
+      "command",
+      "timeout",
+      "run_in_background"
+    ]
+  },
+  "AT-AGENT-bash_output": {
+    "actual": "派发器 ok=True，反馈 27 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "bash_id"
+    ],
+    "params": [
+      "bash_id"
+    ]
+  },
+  "AT-AGENT-kill_bash": {
+    "actual": "派发器 ok=True，反馈 15 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "bash_id"
+    ],
+    "params": [
+      "bash_id"
+    ]
+  },
+  "AT-AGENT-web_fetch": {
+    "actual": "派发器 ok=True，反馈 16 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "url"
+    ],
+    "params": [
+      "url"
+    ]
+  },
+  "AT-AGENT-web_search": {
+    "actual": "派发器 ok=True，反馈 22 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "query"
+    ],
+    "params": [
+      "query"
+    ]
+  },
+  "AT-AGENT-web_images": {
+    "actual": "派发器 ok=True，反馈 24 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "query"
+    ],
+    "params": [
+      "query",
+      "limit"
+    ]
+  },
+  "AT-AGENT-grep": {
+    "actual": "派发器 ok=True，反馈 52 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "pattern"
+    ],
+    "params": [
+      "pattern",
+      "glob",
+      "max_results"
+    ]
+  },
+  "AT-AGENT-glob": {
+    "actual": "派发器 ok=True，反馈 15 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "pattern"
+    ],
+    "params": [
+      "pattern",
+      "path",
+      "max_results"
+    ]
+  },
+  "AT-AGENT-code_search": {
+    "actual": "派发器 ok=True，反馈 131 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "query"
+    ],
+    "params": [
+      "query",
+      "limit"
+    ]
+  },
+  "AT-AGENT-code_symbols": {
+    "actual": "派发器 ok=True，反馈 102 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [],
+    "params": [
+      "query",
+      "limit"
+    ]
+  },
+  "AT-AGENT-code_impact": {
+    "actual": "派发器 ok=True，反馈 109 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "target"
+    ],
+    "params": [
+      "target",
+      "limit"
+    ]
+  },
+  "AT-AGENT-code_apply_patch": {
+    "actual": "派发器 ok=True，反馈 49 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "ops"
+    ],
+    "params": [
+      "ops",
+      "test_command"
+    ]
+  },
+  "AT-AGENT-run_tests": {
+    "actual": "派发器 ok=True，反馈 25 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [],
+    "params": [
+      "command",
+      "timeout"
+    ]
+  },
+  "AT-AGENT-code_repair": {
+    "actual": "派发器 ok=True，反馈 675 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "test_output"
+    ],
+    "params": [
+      "test_output"
+    ]
+  },
+  "AT-AGENT-mcp_list_tools": {
+    "actual": "派发器 ok=True，反馈 32 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [],
+    "params": [
+      "server",
+      "query"
+    ]
+  },
+  "AT-AGENT-mcp_call_tool": {
+    "actual": "派发器 ok=True，反馈 40 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "server",
+      "tool"
+    ],
+    "params": [
+      "server",
+      "tool",
+      "arguments"
+    ]
+  },
+  "AT-AGENT-mcp_list_resources": {
+    "actual": "派发器 ok=True，反馈 32 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [],
+    "params": [
+      "server"
+    ]
+  },
+  "AT-AGENT-mcp_read_resource": {
+    "actual": "派发器 ok=True，反馈 56 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "server",
+      "uri"
+    ],
+    "params": [
+      "server",
+      "uri"
+    ]
+  },
+  "AT-AGENT-mcp_list_prompts": {
+    "actual": "派发器 ok=True，反馈 32 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [],
+    "params": [
+      "server"
+    ]
+  },
+  "AT-AGENT-mcp_get_prompt": {
+    "actual": "派发器 ok=True，反馈 56 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "server",
+      "name"
+    ],
+    "params": [
+      "server",
+      "name",
+      "arguments"
+    ]
+  },
+  "AT-AGENT-todo_write": {
+    "actual": "派发器 ok=True，反馈 13 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "todos"
+    ],
+    "params": [
+      "todos"
+    ]
+  },
+  "AT-AGENT-progress_update": {
+    "actual": "派发器 ok=True，反馈 29 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "kind",
+      "summary"
+    ],
+    "params": [
+      "kind",
+      "phase_index",
+      "status",
+      "summary",
+      "scope",
+      "success_criteria",
+      "completed",
+      "incomplete",
+      "evidence",
+      "attention",
+      "next"
+    ]
+  },
+  "AT-AGENT-self_critique": {
+    "actual": "派发器 ok=False，反馈 67 字符。执行失败",
+    "status": "PARTIAL",
+    "required": [
+      "draft"
+    ],
+    "params": [
+      "draft",
+      "task",
+      "kind"
+    ]
+  },
+  "AT-AGENT-skill_view": {
+    "actual": "派发器 ok=True，反馈 1955 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "skill_id"
+    ],
+    "params": [
+      "skill_id",
+      "file_path"
+    ]
+  },
+  "AT-AGENT-skill_write": {
+    "actual": "派发器 ok=True，反馈 41 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "action",
+      "skill_id"
+    ],
+    "params": [
+      "action",
+      "skill_id",
+      "name",
+      "description",
+      "triggers",
+      "tools",
+      "knowledge_ids",
+      "version",
+      "body",
+      "file_path",
+      "content"
+    ]
+  },
+  "AT-AGENT-task_read": {
+    "actual": "派发器 ok=True，反馈 230 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [],
+    "params": [
+      "task_id"
+    ]
+  },
+  "AT-AGENT-task_step": {
+    "actual": "派发器 ok=True，反馈 265 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "index",
+      "status"
+    ],
+    "params": [
+      "task_id",
+      "index",
+      "status",
+      "notes"
+    ]
+  },
+  "AT-AGENT-task_log": {
+    "actual": "派发器 ok=True，反馈 299 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "text"
+    ],
+    "params": [
+      "task_id",
+      "text",
+      "kind"
+    ]
+  },
+  "AT-AGENT-task_resume": {
+    "actual": "派发器 ok=True，反馈 171 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [],
+    "params": [
+      "task_id"
+    ]
+  },
+  "AT-AGENT-run_script": {
+    "actual": "派发器 ok=True，反馈 68 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "code"
+    ],
+    "params": [
+      "code",
+      "timeout"
+    ]
+  },
+  "AT-AGENT-apply_agent_changes": {
+    "actual": "派发器 ok=True，反馈 14 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "agent_id"
+    ],
+    "params": [
+      "agent_id"
+    ]
+  },
+  "AT-AGENT-tool_search": {
+    "actual": "派发器 ok=True，反馈 69 字符。业务结果另核",
+    "status": "PARTIAL",
+    "required": [
+      "query"
+    ],
+    "params": [
+      "query"
+    ]
+  },
+  "AT-FLOW-ad-patrol": {
+    "actual": "明细 True，候选 3，写入 False",
+    "status": "PASS"
+  },
+  "AT-FLOW-task": {
+    "actual": "第 1 步 completed，日志标记 True",
+    "status": "PASS"
+  },
+  "AT-ASKILL-amazon.asin_cosmo_rufus_audit": {
+    "actual": "skill_view 返回 6415 字，正文开头匹配",
+    "status": "PARTIAL"
+  },
+  "AT-ASKILL-amazon.budget_pacing": {
+    "actual": "skill_view 返回 1955 字，正文开头匹配",
+    "status": "PARTIAL"
+  },
+  "AT-ASKILL-amazon.launch_playbook": {
+    "actual": "skill_view 返回 1787 字，正文开头匹配",
+    "status": "PARTIAL"
+  },
+  "AT-ASKILL-amazon.listing_conversion_audit": {
+    "actual": "skill_view 返回 1748 字，正文开头匹配",
+    "status": "PARTIAL"
+  },
+  "AT-ASKILL-amazon.negative_keyword_guard": {
+    "actual": "skill_view 返回 1793 字，正文开头匹配",
+    "status": "PARTIAL"
+  },
+  "AT-ASKILL-amazon.search_term_optimizer": {
+    "actual": "skill_view 返回 2641 字，正文开头匹配",
+    "status": "PARTIAL"
+  },
+  "AT-ASKILL-amazon.weekly_account_review": {
+    "actual": "skill_view 返回 1703 字，正文开头匹配",
+    "status": "PARTIAL"
+  },
+  "AT-FLOW-parallel": {
+    "actual": "工具回灌 4 条，ASIN 命中 True",
+    "status": "PASS"
+  }
+}

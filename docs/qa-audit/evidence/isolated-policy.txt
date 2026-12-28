@@ -1,0 +1,27 @@
+aggregate success exit 0
+aggregate failure exit 1
+aggregate cancelled exit 1
+aggregate skipped exit 1
+aggregate absent exit 1
+Verified release evidence references 1
+Release evidence negative cases rejected
+Deferred to mandatory Linux suite: tests.test_data_gateway::test_read
+JUnit entries 1
+Platform and mandatory JUnit cases verified
+Isolated git diff policy verified
+clean 0 0.25 0.1
+mutant 1 0.1 0.1
+restored 0 0.25 0.1
+JUnit entries 1
+passed block False
+<failure/> block True
+<skipped/> block True
+<error/> block True
+contract GET block False
+contract DELETE block True
+Four in-memory mutations detected
+AT-AGENT-task_log removed
+AT-FLOW-watch lost verified outcome
+AT-OPS-listing.create_project changed required
+AT-OPS-mail.send changed risk
+Registry consistency only. See probe.py exit status for actual outcomes.

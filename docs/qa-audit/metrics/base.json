@@ -1,0 +1,92 @@
+[
+  {
+    "id": "DATA-006-sid",
+    "entry": "test_invalid_source_never_complete[sid]",
+    "dependency": "后端业务代码及临时 SQLite，第三方输入为虚构夹具",
+    "expected": "错店、币种不明、无效广告费、非法订单量均须拒收或显式标为不完整",
+    "status": "FAIL",
+    "actual": "[null, \"USD\", 1, 120.25, 4.0, 13.75, 0.273632]",
+    "evidence": "metrics/base.txt#test_invalid_source_never_complete[sid]"
+  },
+  {
+    "id": "DATA-006-currency",
+    "entry": "test_invalid_source_never_complete[currency]",
+    "dependency": "后端业务代码及临时 SQLite，第三方输入为虚构夹具",
+    "expected": "错店、币种不明、无效广告费、非法订单量均须拒收或显式标为不完整",
+    "status": "FAIL",
+    "actual": "[null, \"USD\", 1, 120.25, 4.0, 13.75, 0.273632]",
+    "evidence": "metrics/base.txt#test_invalid_source_never_complete[currency]"
+  },
+  {
+    "id": "DATA-006-spend",
+    "entry": "test_invalid_source_never_complete[spend]",
+    "dependency": "后端业务代码及临时 SQLite，第三方输入为虚构夹具",
+    "expected": "错店、币种不明、无效广告费、非法订单量均须拒收或显式标为不完整",
+    "status": "FAIL",
+    "actual": "[null, \"USD\", 1, 120.25, 4.0, 0.0, 0.0]",
+    "evidence": "metrics/base.txt#test_invalid_source_never_complete[spend]"
+  },
+  {
+    "id": "DATA-006-orders",
+    "entry": "test_invalid_source_never_complete[orders]",
+    "dependency": "后端业务代码及临时 SQLite，第三方输入为虚构夹具",
+    "expected": "错店、币种不明、无效广告费、非法订单量均须拒收或显式标为不完整",
+    "status": "FAIL",
+    "actual": "[null, \"USD\", 1, 120.25, -2.5, 13.75, 0.273632]",
+    "evidence": "metrics/base.txt#test_invalid_source_never_complete[orders]"
+  },
+  {
+    "id": "DATA-009",
+    "entry": "test_buybox_sort",
+    "dependency": "后端业务代码及临时 SQLite，第三方输入为虚构夹具",
+    "expected": "点击 Buybox 降序按赢得率 95%、80% 排列",
+    "status": "FAIL",
+    "actual": "[0.8, 0.95]",
+    "evidence": "metrics/base.txt#test_buybox_sort"
+  },
+  {
+    "id": "DATA-010",
+    "entry": "test_csv_ascending",
+    "dependency": "后端业务代码及临时 SQLite，第三方输入为虚构夹具",
+    "expected": "销售额升序导出的 ASIN 列表与页面表格顺序一致",
+    "status": "FAIL",
+    "actual": "[[\"B0DEMO0002\", \"B0DEMO0001\"], [\"B0DEMO0001\", \"B0DEMO0002\"]]",
+    "evidence": "metrics/base.txt#test_csv_ascending"
+  },
+  {
+    "id": "DATA-011",
+    "entry": "test_parent_search",
+    "dependency": "后端业务代码及临时 SQLite，第三方输入为虚构夹具",
+    "expected": "父 ASIN 按子体筛选后，销售额和 FBA 可售均限于所选子体",
+    "status": "FAIL",
+    "actual": "[120.25, 24.0]",
+    "evidence": "metrics/base.txt#test_parent_search"
+  },
+  {
+    "id": "DATA-012",
+    "entry": "test_diagnosis_rounding",
+    "dependency": "后端业务代码及临时 SQLite，第三方输入为虚构夹具",
+    "expected": "3000 个同结构商品毛利率各提高 1.2 个点，归因加和误差至多 0.01 点",
+    "status": "FAIL",
+    "actual": "\"毛利率 10.0% → 11.2%（+1.20 个点）；其中单品毛利率效应 +0.00 个点、结构效应 +0.00 个点，主要来自单品毛利率变化\"",
+    "evidence": "metrics/base.txt#test_diagnosis_rounding"
+  },
+  {
+    "id": "DATA-015",
+    "entry": "test_web_partial_margin",
+    "dependency": "后端业务代码及临时 SQLite，第三方输入为虚构夹具",
+    "expected": "一条有毛利、一条缺毛利时禁止以两条销售额作分母给出无提示的完整毛利率",
+    "status": "FAIL",
+    "actual": "[400.0, 20.0, 0.05, null]",
+    "evidence": "metrics/base.txt#test_web_partial_margin"
+  },
+  {
+    "id": "DATA-019",
+    "entry": "test_undetermined_currency",
+    "dependency": "后端业务代码及临时 SQLite，第三方输入为虚构夹具",
+    "expected": "没有站点和币种，含不同货币符号的导入须拒收或提示，禁止标记为完整",
+    "status": "FAIL",
+    "actual": "[[\"\", 150.0, 40.0, null]]",
+    "evidence": "metrics/base.txt#test_undetermined_currency"
+  }
+]

@@ -1,0 +1,497 @@
+﻿method,path,codes,cases
+DELETE,/api/ad-audit/{job_id}/source/{source_id},"{""200"": 1, ""400"": 1}",app/tests/test_ad_audit.py::test_remove_and_update_source
+DELETE,/api/agents/projects/{project_id},"{""200"": 1}",app/tests/test_agents_p1.py::test_rename_and_star_and_archive_project
+DELETE,/api/agents/projects/{project_id}/files,"{""200"": 1, ""422"": 1}",INPUT-3e95dbb3b468 app/tests/test_agents_p3.py::test_create_rename_delete
+DELETE,/api/agents/providers/sessions/{session_id},"{""200"": 1}",app/tests/test_agents_p1.py::test_rename_delete_restore_session
+DELETE,/api/agents/settings/credentials/{credential_id},"{""200"": 1}",app/tests/test_agents_p8.py::test_credentials_crud
+DELETE,/api/desk/nodes/{node_id},"{""200"": 2}",INPUT-4c2d96cac69b tests/test_desk.py::test_tokens_are_per_node_and_revocable
+DELETE,/api/playbook/history/{entry_id},"{""200"": 1}",FLOW-HISTORY
+DELETE,/api/schedules/{task_id},"{""200"": 1}",FLOW-SCHEDULE
+DELETE,/api/skill/file/{name:path},"{""200"": 1, ""400"": 1}",app/tests/test_skill_router_write.py::test_delete_SKILL_md_forbidden app/tests/test_skill_router_write.py::test_delete_linked_file
+DELETE,/api/skill/item/{name:path},"{""200"": 5, ""404"": 1}",app/tests/test_skill_router_b3.py::test_audit_endpoint_tails_events app/tests/test_skill_router_b3.py::test_trash_list_restore_purge app/tests/test_skill_router_b3.py::test_trash_permanent_delete app/tests/test_skill_router_b3.py::test_trash_restore_with_custom_target app/tests/test_skill_router_write.py::test_delete_missing_skill_404s app/tests/test_skill_router_write.py::test_delete_skill_moves_to_trash
+DELETE,/api/skill/snapshots/{snapshot_id},"{""200"": 1}",app/tests/test_skill_router_b3.py::test_snapshot_delete
+DELETE,/api/skill/trash/{trash_id},"{""200"": 1}",app/tests/test_skill_router_b3.py::test_trash_permanent_delete
+GET,/api/__boom__,"{""exception"": 1}",tests/test_obs_error_contract.py::test_unhandled_exception_returns_contract_and_logs_stack
+GET,/api/ad-audit/list,"{""200"": 1}",INPUT-af83127243e1
+GET,/api/ad-audit/{job_id}/download,"{""400"": 1, ""404"": 1}",tests/test_ad_audit_export.py::test_route_returns_the_same_error_body
+GET,/api/admin/backups,"{""401"": 1, ""200"": 2}",FLOW-READS INPUT-22c93a3af9a5 tests/test_backup_restore.py::test_backup_endpoints_require_admin
+GET,/api/admin/jobs,"{""401"": 1, ""200"": 3}",FLOW-READS INPUT-a26d3e575c0a tests/test_jobs_api.py::test_jobs_endpoint_requires_admin tests/test_jobs_api.py::test_jobs_endpoint_surfaces_orphans
+GET,/api/agents/auth/status,"{""200"": 1}",FLOW-READS
+GET,/api/agents/browse-filesystem,"{""200"": 1}",app/tests/test_agents_p3.py::test_browse_filesystem
+GET,/api/agents/git/branches,"{""200"": 1}",app/tests/test_agents_p4.py::test_branches_and_create_checkout
+GET,/api/agents/git/commit-diff,"{""200"": 1}",app/tests/test_agents_p4.py::test_diff_and_commit_and_log
+GET,/api/agents/git/commits,"{""200"": 1}",app/tests/test_agents_p4.py::test_diff_and_commit_and_log
+GET,/api/agents/git/diff,"{""200"": 1, ""400"": 1}",app/tests/test_agents_p4.py::test_diff_and_commit_and_log app/tests/test_agents_p4.py::test_missing_params
+GET,/api/agents/git/remote-status,"{""200"": 1}",app/tests/test_agents_p4.py::test_remote_status_no_remote
+GET,/api/agents/git/status,"{""200"": 4, ""400"": 1}",app/tests/test_agents_p4.py::test_branches_and_create_checkout app/tests/test_agents_p4.py::test_missing_params app/tests/test_agents_p4.py::test_status_clean_then_modified app/tests/test_agents_p4.py::test_untracked_in_status
+GET,/api/agents/health,"{""200"": 1}",app/tests/test_agents_p0.py::test_health
+GET,/api/agents/mcp-utils/taskmaster-server,"{""200"": 1}",app/tests/test_agents_p8.py::test_mcp_utils_and_system
+GET,/api/agents/plugins,"{""200"": 3}",FLOW-READS INPUT-9480c207bc1f tests/test_obs_error_contract.py::test_agents_paths_keep_string_error_contract
+GET,/api/agents/projects,"{""401"": 1, ""200"": 7}",FLOW-READS INPUT-96a37b2a1bab app/tests/test_agents_p0.py::test_projects_empty app/tests/test_agents_p0.py::test_requires_auth app/tests/test_agents_p1.py::test_list_projects app/tests/test_agents_p1.py::test_rename_and_star_and_archive_project
+GET,/api/agents/projects/archived,"{""200"": 2}",INPUT-cd2d881f5410 app/tests/test_agents_p1.py::test_rename_and_star_and_archive_project
+GET,/api/agents/projects/{project_id}/file,"{""200"": 2, ""404"": 1, ""422"": 1}",INPUT-f5379caea241 app/tests/test_agents_p3.py::test_read_and_save app/tests/test_agents_p3.py::test_relative_paths_resolve_under_the_project_root
+GET,/api/agents/projects/{project_id}/files,"{""200"": 1}",app/tests/test_agents_p3.py::test_file_tree
+GET,/api/agents/projects/{project_id}/files/content,"{""200"": 1, ""422"": 1}",INPUT-6c342dec0bf7 app/tests/test_agents_p3.py::test_binary_content
+GET,/api/agents/projects/{project_id}/sessions,"{""200"": 1}",app/tests/test_agents_p1.py::test_project_sessions_page
+GET,/api/agents/projects/{project_id}/sessions/{session_id}/token-usage,"{""200"": 2}",app/tests/test_agents_p1.py::test_token_usage
+GET,/api/agents/projects/{project_id}/taskmaster,"{""200"": 2}",app/tests/test_agents_p7.py::test_project_taskmaster_detection
+GET,/api/agents/providers/search/sessions,"{""422"": 1, ""200"": 1, ""400"": 1}",INPUT-e4d42bdf965a app/tests/test_agents_search.py::test_sse_endpoint app/tests/test_agents_search.py::test_sse_short_query_rejected
+GET,/api/agents/providers/sessions/archived,"{""200"": 3}",app/tests/test_agents_p0.py::test_archived_sessions_empty app/tests/test_agents_p1.py::test_archived_sessions app/tests/test_agents_p6.py::test_sessions_route_not_shadowed_by_provider
+GET,/api/agents/providers/sessions/{session_id}/messages,"{""200"": 1, ""400"": 1}",app/tests/test_agents_p1.py::test_invalid_session_id app/tests/test_agents_p1.py::test_session_messages
+GET,/api/agents/providers/{provider}/auth/status,"{""200"": 5}",app/tests/test_agents_p6.py::test_claude_auth_status_shape app/tests/test_agents_p6.py::test_other_provider_auth_status
+GET,/api/agents/providers/{provider}/mcp/servers,"{""200"": 1}",app/tests/test_agents_p6.py::test_skills_and_mcp_list
+GET,/api/agents/providers/{provider}/models,"{""200"": 2}",app/tests/test_agents_p6.py::test_models_claude_vs_other
+GET,/api/agents/providers/{provider}/skills,"{""200"": 1}",app/tests/test_agents_p6.py::test_skills_and_mcp_list
+GET,/api/agents/settings/credentials,"{""200"": 3}",app/tests/test_agents_p8.py::test_credentials_crud
+GET,/api/agents/settings/notification-preferences,"{""200"": 2}",INPUT-1961a3512cc1 app/tests/test_agents_p8.py::test_notification_prefs
+GET,/api/agents/settings/push/vapid-public-key,"{""200"": 1}",app/tests/test_agents_p8.py::test_push_stubs
+GET,/api/agents/taskmaster/installation-status,"{""200"": 1}",app/tests/test_agents_p7.py::test_installation_status_not_installed
+GET,/api/agents/taskmaster/prd-templates,"{""200"": 1}",app/tests/test_agents_p7.py::test_templates_and_apply
+GET,/api/agents/taskmaster/prd/{project_id},"{""200"": 1}",app/tests/test_agents_p7.py::test_prd_write_list_read
+GET,/api/agents/taskmaster/prd/{project_id}/{file_name},"{""200"": 2}",app/tests/test_agents_p7.py::test_prd_write_list_read app/tests/test_agents_p7.py::test_templates_and_apply
+GET,/api/agents/taskmaster/tasks/{project_id},"{""200"": 2}",app/tests/test_agents_p7.py::test_get_tasks app/tests/test_agents_p7.py::test_tasks_empty_when_no_file
+GET,/api/agents/user/onboarding-status,"{""200"": 2}",INPUT-3cd2e4d5a133 app/tests/test_agents_p0.py::test_onboarding_defaults_completed
+GET,/api/amazon/audit/list,"{""200"": 1}",INPUT-7126488e4a3a
+GET,/api/amazon/audit/sources,"{""200"": 1}",INPUT-376992df1c9f
+GET,/api/asin/{asin},"{""200"": 3}",tests/test_data_gateway.py::test_warehouse_store_projections_and_shared_refresh
+GET,/api/assistant/image/status,"{""422"": 1}",INPUT-4c2d96cac69b
+GET,/api/audit,"{""401"": 1, ""200"": 3}",INPUT-83aa6faa4b9e tests/test_audit_log.py::test_endpoint_requires_admin tests/test_audit_log.py::test_endpoint_returns_rows_and_csv
+GET,/api/auth/admin/permissions-catalog,"{""200"": 2}",FLOW-READS INPUT-c10ab2e2df67
+GET,/api/auth/admin/users,"{""200"": 4}",FLOW-AUTH FLOW-READS INPUT-ae290340afc8 app/tests/test_auth_admin_session.py::test_admin_session_can_access_admin_routes
+GET,/api/auth/me,"{""200"": 3, ""401"": 1}",FLOW-AUTH FLOW-READS INPUT-a388a4e7ca4f app/tests/test_auth_admin_session.py::test_admin_session_me_keeps_admin_role
+GET,/api/automation/digest,"{""200"": 1}",FLOW-READS
+GET,/api/automation/overview,"{""200"": 1}",tests/test_automation.py::test_api_requires_admin_for_changes
+GET,/api/bi/export,"{""200"": 1, ""409"": 1}",tests/test_data_gateway.py::test_bi_web_routes_and_account_isolation
+GET,/api/bi/overview,"{""200"": 572, ""409"": 1, ""403"": 1}",FLOW-AUTH FLOW-BI FLOW-LOAD tests/test_data_gateway.py::test_bi_verified_inactive_dates_are_covered_without_inventing_rows tests/test_data_gateway.py::test_bi_web_routes_and_account_isolation
+GET,/api/bi/status,"{""200"": 6, ""409"": 2, ""403"": 2}",FLOW-READS INPUT-6fe8755b930c app/tests/test_capabilities.py::test_forged_admin_role_is_ignored app/tests/test_capabilities.py::test_invoke_goes_through_real_auth tests/test_data_gateway.py::test_bi_web_routes_and_account_isolation
+GET,/api/bi/table,"{""200"": 5, ""422"": 1, ""409"": 1}",FLOW-READS tests/test_data_gateway.py::test_bi_web_routes_and_account_isolation
+GET,/api/bots/discussions,"{""200"": 2}",FLOW-READS INPUT-4e43351802ea
+GET,/api/bots/missions,"{""200"": 2}",FLOW-READS INPUT-c9ce8ef46130
+GET,/api/bots/missions/{mid},"{""200"": 3}",FLOW-LAUNCH tests/test_digital_launch.py::test_routes_owner_version_and_non_skippable_steps
+GET,/api/bots/missions/{mid}/cards/{cid}/preview,"{""422"": 1}",INPUT-1b6f62592293
+GET,/api/bots/missions/{mid}/cards/{cid}/raw,"{""422"": 1}",INPUT-86c785d01319
+GET,/api/bots/patrol,"{""200"": 2}",FLOW-READS INPUT-95e85c13b8b8
+GET,/api/bots/personas/templates,"{""200"": 2}",FLOW-READS INPUT-abac07947308
+GET,/api/bots/roster,"{""200"": 1}",INPUT-0211bbaaa1be
+GET,/api/bots/sources,"{""200"": 2}",FLOW-READS INPUT-a88cb4fe50fc
+GET,/api/bots/triggers,"{""200"": 2}",FLOW-READS INPUT-312e326c6804
+GET,/api/brain/chat/sessions,"{""200"": 2}",FLOW-READS INPUT-89e89a40c724
+GET,/api/brain/chat/sessions/{session_id},"{""200"": 1}",app/tests/test_brain.py::test_chat_sessions_persist_messages
+GET,/api/brain/chat/status,"{""200"": 1}",app/tests/test_brain.py::test_chat_model_status_does_not_leak_keys
+GET,/api/brain/file,"{""422"": 1, ""200"": 1}",INPUT-e983b1ed8ff2 app/tests/test_brain.py::test_list_and_read_file
+GET,/api/brain/files,"{""200"": 1}",app/tests/test_brain.py::test_list_and_read_file
+GET,/api/cockpit/ads,"{""200"": 1}",app/tests/test_cockpit_routes.py::test_ads_contract
+GET,/api/cockpit/ads/hourly,"{""422"": 1, ""400"": 1, ""200"": 1}",INPUT-7e9457746b3d app/tests/test_cockpit_routes.py::test_hourly_requires_campaign_ids
+GET,/api/cockpit/promotions,"{""200"": 1}",app/tests/test_cockpit_routes.py::test_promotions_contract
+GET,/api/cockpit/status,"{""200"": 2}",INPUT-015a44d5986f app/tests/test_cockpit_routes.py::test_status_exposes_fast_lane_and_sync
+GET,/api/connections,"{""200"": 2}",tests/test_connections.py::test_endpoint_background_refresh_runs_once
+GET,/api/data-sources,"{""200"": 3}",tests/test_data_gateway.py::test_full_warehouse_cache_is_safe_default_and_automatic_web_is_opt_in tests/test_data_gateway.py::test_lingxing_shop_website_is_private_and_exact tests/test_data_gateway.py::test_member_default_off_risk_confirmation_and_no_arbitrary_task
+GET,/api/data-sources/ad-advice,"{""200"": 3, ""422"": 1}",INPUT-85cc8633e456 tests/test_data_gateway.py::test_local_ad_review_and_tasks
+GET,/api/data-sources/ad-tasks,"{""200"": 1, ""409"": 1, ""422"": 1}",INPUT-075bbc95571c tests/test_data_gateway.py::test_local_ad_review_and_tasks
+GET,/api/data-sources/gateway,"{""403"": 1, ""200"": 3}",FLOW-READS tests/test_data_gateway.py::test_api_cache_per_source_scope_metric_and_daily_observations tests/test_data_gateway.py::test_full_warehouse_cache_is_safe_default_and_automatic_web_is_opt_in tests/test_data_gateway.py::test_non_admin_has_tutorial_but_cannot_read_warehouse_or_invoke_a_node
+GET,/api/data-sources/lingxing-boards/{kind},"{""200"": 34, ""409"": 5, ""422"": 3}",INPUT-3a96a265b481 tests/test_data_gateway.py::test_campaign_scopes_warehouse_and_refresh tests/test_data_gateway.py::test_promotion_calendar_is_automatic_separate_and_rev_scoped tests/test_data_gateway.py::test_promotion_end_follows_browser_yesterday tests/test_data_gateway.py::test_shop_detail_promotions_inventory tests/test_data_gateway.py::test_warehouse_store_projections_and_shared_refresh
+GET,/api/data-sources/lingxing-products,"{""403"": 1, ""200"": 7}",tests/test_data_gateway.py::test_lingxing_shop_website_is_private_and_exact tests/test_data_gateway.py::test_non_admin_has_tutorial_but_cannot_read_warehouse_or_invoke_a_node tests/test_data_gateway.py::test_store_consumes_warehouse_and_revocation
+GET,/api/data-sources/lingxing-reports/{kind},"{""403"": 1, ""200"": 1, ""422"": 2, ""409"": 1}",INPUT-ed0b9205406c tests/test_data_gateway.py::test_non_admin_has_tutorial_but_cannot_read_warehouse_or_invoke_a_node tests/test_data_gateway.py::test_shop_reports_numbers_report_import_and_grant
+GET,/api/data-sources/members,"{""403"": 1, ""200"": 5}",tests/test_data_gateway.py::test_download_only_fixed_files_listed_and_digest_checked tests/test_data_gateway.py::test_member_default_off_risk_confirmation_and_no_arbitrary_task tests/test_data_gateway.py::test_non_admin_has_tutorial_but_cannot_read_warehouse_or_invoke_a_node tests/test_data_gateway.py::test_one_real_custom_http_call_cache_and_revoke tests/test_data_gateway.py::test_workbench_browser_consent_actor_reuse_and_revocation
+GET,/api/data-sources/oauth/status,"{""422"": 1}",INPUT-ccf5af2f4af3
+GET,/api/data-sources/operations/orders,"{""422"": 2, ""403"": 1}",FLOW-READS INPUT-dc267c15e5b4
+GET,/api/data-sources/operations/profile,"{""422"": 1}",INPUT-fcc234fb41f7
+GET,/api/data-sources/refresh,"{""200"": 8, ""422"": 1}",INPUT-67ba1f27c99e tests/test_data_gateway.py::test_manual_refresh_and_daily_plan_share_current_grant tests/test_data_gateway.py::test_market_on_demand_and_daily_use_same_sample
+GET,/api/data-sources/store-preference,"{""200"": 4}",FLOW-READS INPUT-e78a09541bab tests/test_data_gateway.py::test_store_preference_shared_with_tools
+GET,/api/data-sources/warehouse,"{""403"": 1, ""200"": 1}",INPUT-07aaa315574d tests/test_data_gateway.py::test_non_admin_has_tutorial_but_cannot_read_warehouse_or_invoke_a_node
+GET,/api/data-sources/warehouse-files/{kind},"{""403"": 1, ""404"": 2, ""200"": 2, ""409"": 1, ""422"": 1}",tests/test_data_gateway.py::test_download_only_fixed_files_listed_and_digest_checked tests/test_data_gateway.py::test_non_admin_has_tutorial_but_cannot_read_warehouse_or_invoke_a_node
+GET,/api/data/{capability},"{""403"": 2, ""409"": 2, ""200"": 10, ""404"": 12, ""422"": 1}",tests/test_data_gateway.py::test_api_cache_per_source_scope_metric_and_daily_observations tests/test_data_gateway.py::test_daily_store_multiple_skus_no_single_fallback tests/test_data_gateway.py::test_full_warehouse_cache_is_safe_default_and_automatic_web_is_opt_in tests/test_data_gateway.py::test_lingxing_shop_website_is_private_and_exact tests/test_data_gateway.py::test_member_default_off_risk_confirmation_and_no_arbitrary_task tests/test_data_gateway.py::test_non_admin_has_tutorial_but_cannot_read_warehouse_or_invoke_a_node tests/test_data_gateway.py::test_one_real_custom_http_call_cache_and_revoke tests/test_data_gateway.py::test_read_apis_cannot_dispatch_and_only_registered_sites_may_run tests/test_data_gateway.py::test_store_consumes_warehouse_and_revocation
+GET,/api/deep-analysis/history,"{""200"": 1}",INPUT-2e82ddad515d
+GET,/api/desk,"{""200"": 2, ""401"": 1}",tests/test_data_gateway.py::test_member_default_off_risk_confirmation_and_no_arbitrary_task tests/test_desk.py::test_admin_side_needs_login tests/test_desk.py::test_full_round_trip_with_a_confirmed_r3_step
+GET,/api/desk-node/tasks/{task_id}/images/{index},"{""409"": 2, ""404"": 1, ""200"": 1}",tests/test_publishing.py::test_no_sp_credentials_desktop_only_downloads_assigned_files
+GET,/api/desk/tasks/{task_id},"{""200"": 1}",tests/test_desk.py::test_full_round_trip_with_a_confirmed_r3_step
+GET,/api/digital,"{""200"": 5, ""403"": 1}",FLOW-AUTH FLOW-LAUNCH FLOW-READS INPUT-aecab6c05874 tests/test_digital_launch.py::test_routes_owner_version_and_non_skippable_steps
+GET,/api/git/branches,"{""422"": 1}",INPUT-a5753af8f491
+GET,/api/git/diff,"{""422"": 1}",INPUT-981798c856c4
+GET,/api/git/log,"{""422"": 1}",INPUT-b94d7bdcfd12
+GET,/api/git/status,"{""422"": 1}",INPUT-16a57af2fab2
+GET,/api/global-agent,"{""401"": 1, ""200"": 2}",tests/test_global_agent_api.py::test_model_override_round_trip tests/test_global_agent_api.py::test_overview_lists_every_agent_and_marks_the_default tests/test_global_agent_api.py::test_requires_admin
+GET,/api/health,"{""200"": 7}",FLOW-READS INPUT-1ddf9cfe5e3f tests/test_obs_error_contract.py::test_access_line_carries_request_id tests/test_obs_error_contract.py::test_health_carries_request_id tests/test_obs_error_contract.py::test_inbound_request_id_is_honoured tests/test_obs_error_contract.py::test_request_ids_differ_across_requests
+GET,/api/health/diagnostic-bundle,"{""401"": 1, ""200"": 1}",tests/test_diagnostic_bundle.py::test_endpoint_requires_admin tests/test_diagnostic_bundle.py::test_endpoint_returns_a_zip_attachment
+GET,/api/home/category-result,"{""422"": 1}",INPUT-013f77acab47
+GET,/api/home/keyword-extends,"{""422"": 1}",INPUT-aff2cef8cd70
+GET,/api/home/keywords,"{""200"": 1}",INPUT-5392a732e12e
+GET,/api/home/market-series,"{""422"": 1}",INPUT-2ba6da2f972b
+GET,/api/home/market-watch,"{""200"": 1}",INPUT-2199e6e6befd
+GET,/api/home/watch,"{""200"": 1}",app/tests/test_capabilities.py::test_write_passes_csrf_and_lands
+GET,/api/inbox,"{""200"": 1}",FLOW-READS
+GET,/api/insight/jobs,"{""200"": 2}",FLOW-READS tests/test_insight.py::test_router_end_to_end_and_downloads
+GET,/api/insight/jobs/{job_id},"{""200"": 1, ""404"": 1}",tests/test_insight.py::test_router_end_to_end_and_downloads
+GET,/api/insight/jobs/{job_id}/download,"{""200"": 4, ""400"": 1}",tests/test_insight.py::test_router_end_to_end_and_downloads
+GET,/api/insight/kinds,"{""200"": 4}",FLOW-READS tests/test_insight.py::test_router_deep_tools_need_the_tools_module tests/test_insight.py::test_router_requires_sorftime
+GET,/api/ivyea-agent/knowledge/file,"{""422"": 1}",INPUT-1fafe4696565
+GET,/api/ivyea-agent/memory/get,"{""422"": 1}",INPUT-fe3087d60d3c
+GET,/api/ivyea-agent/memory/history,"{""422"": 1}",INPUT-971158fe8563
+GET,/api/lingxing/accounts,"{""200"": 1}",INPUT-759009313917
+GET,/api/lingxing/ads/rules/{sid},"{""200"": 1}",tests/test_ad_closed_loop.py::test_cannot_backfill_from_one_day_or_wrong_account
+GET,/api/lingxing/ads/rules/{sid}/weekly,"{""200"": 1, ""422"": 1}",tests/test_ad_closed_loop.py::test_cannot_backfill_from_one_day_or_wrong_account
+GET,/api/lingxing/ads/start,"{""200"": 1}",tests/test_ad_closed_loop.py::test_launch_http_requires_scope_and_human_each_campaign
+GET,/api/lingxing/audit,"{""200"": 1}",INPUT-3ecf242cbe27
+GET,/api/lingxing/auto/config,"{""200"": 1}",INPUT-8922bf946103
+GET,/api/lingxing/auto/runs,"{""200"": 1}",INPUT-82be72381967
+GET,/api/lingxing/datasets,"{""200"": 1}",INPUT-df9424fac176
+GET,/api/lingxing/operate/op-types,"{""200"": 1}",INPUT-a6acc3721535
+GET,/api/lingxing/operate/tickets,"{""200"": 1}",INPUT-fd2de6582bc1
+GET,/api/lingxing/optimizer/runs,"{""200"": 1}",INPUT-cc9a8707dbe3
+GET,/api/listing-media/{token},"{""200"": 1, ""404"": 2}",tests/test_publishing.py::test_no_sp_credentials_desktop_only_downloads_assigned_files tests/test_publishing.py::test_official_roundtrip_and_temporary_media
+GET,/api/listing/copy-jobs,"{""200"": 1}",INPUT-7898ba5aaabe
+GET,/api/listing/projects,"{""200"": 2, ""403"": 1}",INPUT-0b4e6402c1d3 app/tests/test_capabilities.py::test_invoke_goes_through_real_auth app/tests/test_capabilities.py::test_permission_revoked_mid_turn_takes_effect
+GET,/api/listing/projects/{project_id}/publish,"{""200"": 1, ""403"": 1}",tests/test_publishing.py::test_official_roundtrip_and_temporary_media tests/test_publishing.py::test_registered_user_cannot_see_orders
+GET,/api/listing/projects/{project_id}/publish/fields,"{""422"": 1}",INPUT-32089597361f
+GET,/api/mail/messages,"{""200"": 1}",INPUT-19d456e1719a
+GET,/api/mail/stats,"{""200"": 1}",INPUT-2a03f4e898f3
+GET,/api/market/history,"{""200"": 2}",FLOW-READS INPUT-87cb4c9b976d
+GET,/api/mcp-admin/tokens,"{""200"": 1}",INPUT-da5cfd2346e6
+GET,/api/notify/budget,"{""200"": 1}",INPUT-58aadc8f8484
+GET,/api/notify/budget/summary,"{""200"": 1}",INPUT-ad44580c79e4
+GET,/api/playbook/history,"{""200"": 7}",FLOW-AUTH FLOW-COLLISION FLOW-HISTORY FLOW-READS FLOW-RESTART INPUT-5140278a130b
+GET,/api/schedules,"{""200"": 2}",FLOW-READS INPUT-71a3195e123a
+GET,/api/schedules/{task_id}/runs,"{""200"": 1}",FLOW-RESTART
+GET,/api/selection/jobs,"{""200"": 1}",INPUT-fd23ee636fc0
+GET,/api/setup/install-stream,"{""422"": 1}",INPUT-755930a08ae6
+GET,/api/skill-market/skills,"{""403"": 1, ""200"": 1, ""503"": 1}",tests/test_skill_market_api.py::test_browse_lists_every_class_including_b tests/test_skill_market_api.py::test_market_is_off_by_default_and_says_why tests/test_skill_market_api.py::test_market_unreachable_degrades_gracefully
+GET,/api/skill-market/status,"{""200"": 1, ""401"": 1}",tests/test_skill_market_api.py::test_endpoints_require_admin tests/test_skill_market_api.py::test_status_works_even_when_disabled
+GET,/api/skill-tools/pinned,"{""200"": 1}",INPUT-e12bec65de49
+GET,/api/skill-tools/runs,"{""422"": 1}",INPUT-b89773beef1f
+GET,/api/skill-tools/runs/{run_id},"{""422"": 1}",INPUT-9990bf363c83
+GET,/api/skill/audit,"{""200"": 1}",app/tests/test_skill_router_b3.py::test_audit_endpoint_tails_events
+GET,/api/skill/file/{name:path},"{""422"": 1, ""200"": 2, ""400"": 1, ""404"": 2}",INPUT-3af0bc4d6301 app/tests/test_skill_router.py::test_file_endpoint_404_on_missing app/tests/test_skill_router.py::test_file_endpoint_reads_linked_file app/tests/test_skill_router.py::test_file_endpoint_rejects_traversal app/tests/test_skill_router_write.py::test_delete_linked_file app/tests/test_skill_router_write.py::test_write_and_read_linked_file
+GET,/api/skill/item/{name:path},"{""200"": 4, ""404"": 1}",app/tests/test_skill_router.py::test_item_endpoint_nested_name app/tests/test_skill_router.py::test_item_not_found app/tests/test_skill_router_b3.py::test_snapshot_diff_and_restore app/tests/test_skill_router_write.py::test_create_skill_then_fetch app/tests/test_skill_router_write.py::test_update_skill_replaces_frontmatter_and_body
+GET,/api/skill/list,"{""401"": 1, ""200"": 5}",app/tests/test_skill_router.py::test_hidden_paths_are_not_listed app/tests/test_skill_router.py::test_list_endpoint app/tests/test_skill_router.py::test_list_filters tests/test_obs_error_contract.py::test_http_error_keeps_detail_and_adds_error_object
+GET,/api/skill/snapshots,"{""422"": 1, ""200"": 2}",INPUT-52bfdf80f005 app/tests/test_skill_router_b3.py::test_snapshot_create_and_list app/tests/test_skill_router_b3.py::test_snapshot_delete
+GET,/api/skill/snapshots/{snapshot_id}/diff,"{""422"": 1, ""200"": 1}",INPUT-1a43de2ce55c app/tests/test_skill_router_b3.py::test_snapshot_diff_and_restore
+GET,/api/skill/stats,"{""200"": 1}",app/tests/test_skill_router.py::test_stats_endpoint
+GET,/api/skill/trash,"{""200"": 4}",INPUT-c6178c6317db app/tests/test_skill_router_b3.py::test_trash_list_restore_purge app/tests/test_skill_router_b3.py::test_trash_permanent_delete
+GET,/api/terminal/live/sessions,"{""200"": 1}",INPUT-cefabbf42fab
+GET,/api/x/boom,"{""exception"": 1}",app/tests/test_capabilities.py::test_responses_are_shaped_for_the_model
+GET,/api/x/file,"{""200"": 1}",app/tests/test_capabilities.py::test_responses_are_shaped_for_the_model
+GET,/api/x/sse,"{""200"": 1}",app/tests/test_capabilities.py::test_responses_are_shaped_for_the_model
+GET,/git/file-with-diff,"{""400"": 1}",tests/test_agents_git_contract.py::test_err_inside_try_is_not_swallowed_into_500
+GET,/git/status,"{""400"": 1}",tests/test_agents_git_contract.py::test_missing_params_are_400_with_node_shape
+GET,/guarded,"{""401"": 2, ""200"": 3, ""403"": 1}",tests/test_module_permission_dependency.py::test_admin_passes_any_module tests/test_module_permission_dependency.py::test_garbage_cookie_is_rejected tests/test_module_permission_dependency.py::test_no_cookie_is_rejected tests/test_module_permission_dependency.py::test_registered_user_needs_the_module_granted tests/test_module_permission_dependency.py::test_require_user_override_is_honoured
+GET,/probe,"{""200"": 2}",tests/test_agents_actor_boundary.py::test_bind_actor_reports_role
+PATCH,/api/ad-audit/{job_id}/source/{source_id},"{""200"": 2, ""422"": 1}",INPUT-ced6392dfa7c app/tests/test_ad_audit.py::test_remove_and_update_source
+PATCH,/api/bots/missions/{mid}/cards/{cid},"{""422"": 1}",INPUT-cdddd65d4084
+PATCH,/api/bots/personas/{pid},"{""422"": 1}",INPUT-4d9af963a5b9
+PATCH,/api/bots/sources/{sid},"{""422"": 1}",INPUT-ff1f5d97a31f
+PATCH,/api/bots/triggers/{tid},"{""422"": 1}",INPUT-10e055f9b48e
+PATCH,/api/brain/chat/sessions/{session_id},"{""422"": 1}",INPUT-ebff0d808d70
+PATCH,/api/image-translate/folders/{folder_id},"{""422"": 1}",INPUT-484474e0596b
+PATCH,/api/ivyea-agent/console/sessions/{session_id},"{""422"": 1}",INPUT-7844710b654e
+PATCH,/api/lingxing/auto/config,"{""422"": 1}",INPUT-0ef2cd2a2fa3
+PATCH,/api/mail/messages/{mid},"{""422"": 1}",INPUT-0d3467b7134a
+PATCH,/api/schedules/{task_id},"{""422"": 1, ""200"": 2}",FLOW-BLANK FLOW-SCHEDULE INPUT-de7285281a45
+PATCH,/api/settings,"{""422"": 1}",INPUT-9ccae2bdfda9
+PATCH,/api/terminal/live/sessions/{session_id},"{""422"": 1}",INPUT-90b603fe5f06
+POST,/api/ad-audit/start,"{""400"": 2, ""404"": 1, ""422"": 1}",INPUT-ee35ddc7e37b app/tests/test_ad_audit.py::test_start_multi_source_requires_asin app/tests/test_ad_audit.py::test_start_rejects_bad_goal app/tests/test_ad_audit.py::test_start_rejects_missing_job
+POST,/api/ad-audit/upload,"{""400"": 4, ""200"": 11, ""422"": 1}",INPUT-25cf16468476 app/tests/test_ad_audit.py::test_remove_and_update_source app/tests/test_ad_audit.py::test_start_multi_source_requires_asin app/tests/test_ad_audit.py::test_start_rejects_bad_goal app/tests/test_ad_audit.py::test_upload_append_creates_second_source app/tests/test_ad_audit.py::test_upload_append_dedupes_identical_content app/tests/test_ad_audit.py::test_upload_append_enforces_source_cap app/tests/test_ad_audit.py::test_upload_rejects_oversize app/tests/test_ad_audit.py::test_upload_rejects_unsupported_ext app/tests/test_ad_audit.py::test_upload_xlsx_creates_job
+POST,/api/ad-audit/{job_id}/cancel,"{""409"": 1}",tests/test_audit_cancel.py::test_cancel_routes_say_when_nothing_is_running
+POST,/api/admin/backup,"{""401"": 1, ""422"": 1}",INPUT-04da8a3bc560 tests/test_backup_restore.py::test_backup_endpoints_require_admin
+POST,/api/admin/backup-key,"{""422"": 1}",INPUT-dec7486f04a2
+POST,/api/admin/restore,"{""401"": 1, ""400"": 1, ""200"": 1, ""422"": 1}",INPUT-5b5d994c61d8 tests/test_backup_restore.py::test_backup_endpoints_require_admin tests/test_backup_restore.py::test_restore_endpoint_refuses_to_execute_without_confirm
+POST,/api/agents/commands/execute,"{""422"": 1, ""200"": 2, ""403"": 1}",INPUT-bfc3989a907c app/tests/test_agents_p8.py::test_commands_execute_builtin app/tests/test_agents_p8.py::test_commands_execute_custom app/tests/test_agents_p8.py::test_commands_execute_path_escape_blocked
+POST,/api/agents/commands/list,"{""422"": 1, ""200"": 1}",INPUT-b142fd8fb32a app/tests/test_agents_p8.py::test_commands_list
+POST,/api/agents/create-folder,"{""200"": 1, ""400"": 1, ""422"": 1}",INPUT-ef04ce4afbb4 app/tests/test_agents_p3.py::test_create_folder app/tests/test_agents_p3.py::test_create_folder_refuses_system_dirs
+POST,/api/agents/git/checkout,"{""200"": 1, ""500"": 1, ""422"": 1}",INPUT-41706a737795 app/tests/test_agents_p4.py::test_branches_and_create_checkout app/tests/test_agents_p4.py::test_invalid_branch_name_rejected
+POST,/api/agents/git/commit,"{""200"": 1, ""422"": 1}",INPUT-5821cdc89571 app/tests/test_agents_p4.py::test_diff_and_commit_and_log
+POST,/api/agents/git/create-branch,"{""200"": 1, ""422"": 1}",INPUT-bf13714477df app/tests/test_agents_p4.py::test_branches_and_create_checkout
+POST,/api/agents/git/delete-branch,"{""422"": 1}",INPUT-97435873aac9
+POST,/api/agents/git/delete-untracked,"{""422"": 1}",INPUT-cbf7f1c93fe2
+POST,/api/agents/git/discard,"{""200"": 1, ""422"": 1}",INPUT-2ec557ece97e app/tests/test_agents_p4.py::test_discard_restores_file
+POST,/api/agents/git/fetch,"{""422"": 1}",INPUT-472f52154846
+POST,/api/agents/git/generate-commit-message,"{""422"": 1}",INPUT-e237148db710
+POST,/api/agents/git/initial-commit,"{""422"": 1}",INPUT-d0fef8c8c035
+POST,/api/agents/git/publish,"{""422"": 1}",INPUT-afa3d89d7cd6
+POST,/api/agents/git/pull,"{""422"": 1}",INPUT-2b5bf7962cf6
+POST,/api/agents/git/push,"{""422"": 1}",INPUT-379797b9ac54
+POST,/api/agents/git/revert-local-commit,"{""422"": 1}",INPUT-cb249e0aa87d
+POST,/api/agents/projects/create-project,"{""422"": 1}",INPUT-46fd61fc832a
+POST,/api/agents/projects/migrate-legacy-stars,"{""422"": 1}",INPUT-258856c7fd40
+POST,/api/agents/projects/{project_id}/files/create,"{""200"": 1, ""422"": 1}",INPUT-ad69bb20cdd3 app/tests/test_agents_p3.py::test_create_rename_delete
+POST,/api/agents/projects/{project_id}/files/upload,"{""200"": 1, ""422"": 1}",INPUT-4fde485329f9 app/tests/test_agents_p3.py::test_upload_files
+POST,/api/agents/projects/{project_id}/restore,"{""200"": 1}",app/tests/test_agents_p1.py::test_rename_and_star_and_archive_project
+POST,/api/agents/projects/{project_id}/toggle-star,"{""200"": 1}",app/tests/test_agents_p1.py::test_rename_and_star_and_archive_project
+POST,/api/agents/projects/{project_id}/upload-images,"{""200"": 1, ""422"": 1}",INPUT-92eca4e89691 app/tests/test_agents_p3.py::test_upload_images
+POST,/api/agents/providers/sessions/{session_id}/restore,"{""200"": 1}",app/tests/test_agents_p1.py::test_rename_delete_restore_session
+POST,/api/agents/providers/{provider}/sessions/{session_id}/active-model,"{""200"": 1, ""422"": 1}",INPUT-cecd0d3a7bd3 app/tests/test_agents_p6.py::test_active_model_ack
+POST,/api/agents/settings/credentials,"{""422"": 1, ""200"": 1}",INPUT-30cf2d793ba2 app/tests/test_agents_p8.py::test_credentials_crud
+POST,/api/agents/settings/push/subscribe,"{""200"": 1}",app/tests/test_agents_p8.py::test_push_stubs
+POST,/api/agents/system/update,"{""200"": 1}",app/tests/test_agents_p8.py::test_mcp_utils_and_system
+POST,/api/agents/taskmaster/add-task/{project_id},"{""422"": 1}",INPUT-167fd5cadf5a
+POST,/api/agents/taskmaster/apply-template/{project_id},"{""422"": 1, ""200"": 1}",INPUT-b02c2694b0d0 app/tests/test_agents_p7.py::test_templates_and_apply
+POST,/api/agents/taskmaster/init/{project_id},"{""400"": 1}",app/tests/test_agents_p7.py::test_cli_endpoint_not_installed
+POST,/api/agents/taskmaster/parse-prd/{project_id},"{""422"": 1}",INPUT-7d2c2af7ac05
+POST,/api/agents/taskmaster/prd/{project_id},"{""422"": 1, ""200"": 1}",INPUT-d958b95cf4b2 app/tests/test_agents_p7.py::test_prd_write_list_read
+POST,/api/agents/user/complete-onboarding,"{""200"": 1}",app/tests/test_agents_p0.py::test_complete_onboarding
+POST,/api/agents/user/git-config,"{""422"": 1}",INPUT-6d12d77adeff
+POST,/api/amazon/asin/inspect,"{""422"": 1}",INPUT-4767b5d3b890
+POST,/api/amazon/audit/start,"{""422"": 1}",INPUT-e828a3bd0bdf
+POST,/api/amazon/audit/{job_id}/cancel,"{""409"": 1}",tests/test_audit_cancel.py::test_cancel_routes_say_when_nothing_is_running
+POST,/api/assistant/image,"{""422"": 1}",INPUT-57d74b74e399
+POST,/api/assistant/image/ref,"{""422"": 1}",INPUT-0d42cc52e31e
+POST,/api/auth/admin/users/{uid}/permissions,"{""422"": 1}",INPUT-abfe73bf36be
+POST,/api/auth/admin/users/{uid}/reset-password,"{""422"": 1}",INPUT-16da0c60da22
+POST,/api/auth/admin/users/{uid}/status,"{""422"": 1, ""200"": 1}",FLOW-AUTH INPUT-7a3e2ef2395f
+POST,/api/auth/change-password,"{""422"": 1}",INPUT-faf007234693
+POST,/api/auth/login,"{""200"": 7, ""422"": 1}",FLOW-AUTH INPUT-7137dbb07420 app/tests/test_auth_admin_session.py::test_admin_session_can_access_admin_routes app/tests/test_auth_admin_session.py::test_admin_session_me_keeps_admin_role
+POST,/api/auth/logout,"{""200"": 1}",FLOW-AUTH
+POST,/api/auth/register,"{""422"": 1, ""200"": 1}",FLOW-AUTH INPUT-a07e3e4c1922
+POST,/api/autofix/diagnose,"{""422"": 1}",INPUT-c4fc5fba7422
+POST,/api/automation/reminders,"{""422"": 1}",INPUT-9a7b225431c9
+POST,/api/automation/runs/{run_id}/act,"{""422"": 1}",INPUT-c389e73818d9
+POST,/api/automation/steps/{step_id}/config,"{""422"": 1}",INPUT-0b6cf13be4b9
+POST,/api/automation/steps/{step_id}/enable,"{""401"": 1, ""422"": 1}",INPUT-bd8a4a866019 tests/test_automation.py::test_api_requires_admin_for_changes
+POST,/api/automation/steps/{step_id}/mode,"{""422"": 1}",INPUT-5482ecd6f94d
+POST,/api/automation/steps/{step_id}/mute,"{""422"": 1}",INPUT-bc5c3bff60db
+POST,/api/bi/sync,"{""422"": 1}",INPUT-21f073c20bfa
+POST,/api/bot-hooks/{token},"{""404"": 3, ""200"": 4}",tests/test_bots_triggers_git.py::test_webhook_token_only_hash_and_route
+POST,/api/bots/discussions,"{""422"": 1}",INPUT-85d0da84bf6b
+POST,/api/bots/discussions/{did}/mission,"{""422"": 1}",INPUT-d096620aad37
+POST,/api/bots/missions,"{""422"": 1}",INPUT-8fcd5b94724d
+POST,/api/bots/missions/{mid}/cards,"{""422"": 1}",INPUT-8861f774e8b9
+POST,/api/bots/missions/{mid}/cards/{cid}/comments,"{""422"": 1}",INPUT-16081a6834b7
+POST,/api/bots/missions/{mid}/cards/{cid}/permission,"{""422"": 1}",INPUT-7006c2f61358
+POST,/api/bots/missions/{mid}/cards/{cid}/prompt,"{""422"": 1}",INPUT-7cf31a907c33
+POST,/api/bots/missions/{mid}/cards/{cid}/reply,"{""422"": 1}",INPUT-41f7512b3ddb
+POST,/api/bots/missions/{mid}/cards/{cid}/steer,"{""422"": 1}",INPUT-db32f39e15d8
+POST,/api/bots/missions/{mid}/followup,"{""404"": 1, ""422"": 1}",INPUT-86d7efdc66eb tests/test_bots.py::test_routes_order_and_gate
+POST,/api/bots/missions/{mid}/knowledge,"{""422"": 1}",INPUT-11a79f06f2f7
+POST,/api/bots/missions/{mid}/{action},"{""404"": 1}",tests/test_bots.py::test_routes_order_and_gate
+POST,/api/bots/personas,"{""422"": 1}",INPUT-cc7e7c40c799
+POST,/api/bots/personas/distill,"{""422"": 1}",INPUT-8f1f02406bf7
+POST,/api/bots/personas/from-draft,"{""422"": 1}",INPUT-b1bb09fc7476
+POST,/api/bots/roster/{bot_id}/memory,"{""422"": 1}",INPUT-666d2a4ca96b
+POST,/api/bots/sources,"{""422"": 1}",INPUT-3b6dc3271087
+POST,/api/bots/sources/preview,"{""422"": 1}",INPUT-6ed2ea4b3765
+POST,/api/bots/triggers,"{""422"": 1}",INPUT-72d99f472024
+POST,/api/brain/chat/sessions,"{""422"": 1, ""200"": 1}",INPUT-c34d0e3b7bcd app/tests/test_brain.py::test_chat_sessions_persist_messages
+POST,/api/brain/chat/sessions/{session_id}/messages,"{""422"": 1, ""200"": 1}",INPUT-bce8477225d0 app/tests/test_brain.py::test_chat_sessions_persist_messages
+POST,/api/brain/chat/sessions/{session_id}/messages/stream,"{""422"": 1}",INPUT-f9bc9153299e
+POST,/api/brain/ingest/text,"{""422"": 1, ""200"": 3}",INPUT-124700895c0d app/tests/test_brain.py::test_ingest_text_falls_back_and_sanitizes_bad_directory app/tests/test_brain.py::test_ingest_text_rules_fallback_when_hermes_unavailable app/tests/test_brain.py::test_ingest_text_uses_hermes_analysis_and_creates_new_directory
+POST,/api/brain/ingest/url,"{""422"": 1}",INPUT-d2022e93e61f
+POST,/api/brain/page,"{""422"": 1}",INPUT-672d10ee502e
+POST,/api/brain/search,"{""422"": 2, ""200"": 1, ""503"": 1}",INPUT-6dff28197504 app/tests/test_brain.py::test_search_goes_through_the_agent app/tests/test_brain.py::test_search_rejects_bad_mode app/tests/test_brain.py::test_search_reports_503_when_agent_is_down
+POST,/api/brain/upload,"{""422"": 1, ""200"": 1}",INPUT-405d68a365b7 app/tests/test_brain.py::test_upload_text_creates_markdown_under_brain
+POST,/api/client-error,"{""422"": 1}",INPUT-fcc8e82d0939
+POST,/api/cockpit/ads/adjust,"{""422"": 1, ""200"": 1}",INPUT-986a5ba92364 app/tests/test_cockpit_routes.py::test_adjust_creates_a_ticket_and_does_not_execute
+POST,/api/connections/source-health/fix,"{""422"": 1}",INPUT-d72e96a87523
+POST,/api/connections/source-health/recheck,"{""422"": 1}",INPUT-330261d73ee2
+POST,/api/connections/{cid}/check,"{""401"": 1, ""404"": 1}",tests/test_connections.py::test_check_endpoint_requires_admin tests/test_connections.py::test_check_endpoint_unknown_id
+POST,/api/data-sources,"{""422"": 1}",INPUT-c92bec2c8d3a
+POST,/api/data-sources/ad-advice,"{""502"": 1, ""409"": 1, ""200"": 1, ""422"": 1}",INPUT-b5eca5233847 tests/test_data_gateway.py::test_local_ad_review_and_tasks
+POST,/api/data-sources/ad-tasks,"{""409"": 3, ""422"": 2, ""200"": 2}",INPUT-02761d878f3c tests/test_data_gateway.py::test_local_ad_review_and_tasks
+POST,/api/data-sources/ad-tasks/{tid},"{""403"": 1, ""422"": 2, ""409"": 2, ""200"": 1}",INPUT-c516d2eeebb0 tests/test_data_gateway.py::test_local_ad_review_and_tasks
+POST,/api/data-sources/autoconfig,"{""422"": 1}",INPUT-09e7c6e91cf3
+POST,/api/data-sources/gateway,"{""422"": 2, ""200"": 1}",INPUT-d2e76b341833 tests/test_data_gateway.py::test_api_cache_per_source_scope_metric_and_daily_observations
+POST,/api/data-sources/helium10,"{""403"": 1}",tests/test_data_gateway.py::test_non_admin_has_tutorial_but_cannot_read_warehouse_or_invoke_a_node
+POST,/api/data-sources/lingxing-products,"{""403"": 2, ""422"": 3, ""409"": 3, ""200"": 1, ""429"": 1}",INPUT-8370687cb283 tests/test_data_gateway.py::test_non_admin_has_tutorial_but_cannot_read_warehouse_or_invoke_a_node tests/test_data_gateway.py::test_store_consumes_warehouse_and_revocation
+POST,/api/data-sources/lingxing-reports/{kind}/import,"{""403"": 1, ""200"": 2, ""422"": 4, ""409"": 1}",INPUT-8f4bb6d35c83 tests/test_data_gateway.py::test_non_admin_has_tutorial_but_cannot_read_warehouse_or_invoke_a_node tests/test_data_gateway.py::test_shop_reports_numbers_report_import_and_grant
+POST,/api/data-sources/members/{source},"{""403"": 2, ""422"": 3, ""409"": 1, ""200"": 4}",INPUT-e37519159bae tests/test_data_gateway.py::test_full_warehouse_cache_is_safe_default_and_automatic_web_is_opt_in tests/test_data_gateway.py::test_member_default_off_risk_confirmation_and_no_arbitrary_task tests/test_data_gateway.py::test_workbench_browser_consent_actor_reuse_and_revocation
+POST,/api/data-sources/members/{source}/cap,"{""410"": 2}",tests/test_data_gateway.py::test_manual_refresh_and_daily_plan_share_current_grant
+POST,/api/data-sources/members/{source}/login,"{""200"": 10, ""409"": 4, ""403"": 4, ""422"": 5, ""410"": 1}",tests/test_data_gateway.py::test_erp_approve_keeps_the_same_window_until_confirmed tests/test_data_gateway.py::test_non_admin_has_tutorial_but_cannot_read_warehouse_or_invoke_a_node tests/test_data_gateway.py::test_workbench_browser_consent_actor_reuse_and_revocation
+POST,/api/data-sources/oauth/logout,"{""422"": 1}",INPUT-377b5b6730a8
+POST,/api/data-sources/oauth/start,"{""422"": 1}",INPUT-593c10ab73dc
+POST,/api/data-sources/operations/orders,"{""422"": 1}",INPUT-d50d4d00f88f
+POST,/api/data-sources/operations/orders/{oid}/receipt,"{""422"": 1}",INPUT-8b1323c823af
+POST,/api/data-sources/operations/terms,"{""422"": 1}",INPUT-25b34e8a556c
+POST,/api/data-sources/probe,"{""422"": 1}",INPUT-4c8c9d003e23
+POST,/api/data-sources/refresh,"{""403"": 1, ""422"": 11, ""409"": 5, ""200"": 35}",INPUT-160d52296ef4 tests/test_data_gateway.py::test_bi_queue_limits_each_browser_read_not_the_requested_period tests/test_data_gateway.py::test_campaign_scopes_warehouse_and_refresh tests/test_data_gateway.py::test_local_ad_review_and_tasks tests/test_data_gateway.py::test_manual_refresh_and_daily_plan_share_current_grant tests/test_data_gateway.py::test_market_on_demand_and_daily_use_same_sample tests/test_data_gateway.py::test_market_rank_scope_ignores_fuzzy_cache_and_separates_anchors tests/test_data_gateway.py::test_non_admin_has_tutorial_but_cannot_read_warehouse_or_invoke_a_node tests/test_data_gateway.py::test_promotion_calendar_is_automatic_separate_and_rev_scoped tests/test_data_gateway.py::test_store_report_jobs_share_dispatch_and_allow_stop tests/test_data_gateway.py::test_warehouse_store_projections_and_shared_refresh
+POST,/api/data-sources/remap,"{""422"": 1}",INPUT-753b7b12a65c
+POST,/api/data-sources/shop-bridge,"{""403"": 1, ""200"": 3, ""422"": 6}",INPUT-f56c979d73f8 tests/test_data_gateway.py::test_non_admin_has_tutorial_but_cannot_read_warehouse_or_invoke_a_node tests/test_data_gateway.py::test_one_real_custom_http_call_cache_and_revoke tests/test_data_gateway.py::test_shop_rejects_unsafe_urls[file:///tmp/record] tests/test_data_gateway.py::test_shop_rejects_unsafe_urls[http://api.example.org/x] tests/test_data_gateway.py::test_shop_rejects_unsafe_urls[https://api.example.org/#frag] tests/test_data_gateway.py::test_shop_rejects_unsafe_urls[https://api.example.org/?k=any] tests/test_data_gateway.py::test_shop_rejects_unsafe_urls[https://me:fixture-f5301d3d@example.org/records]
+POST,/api/data-sources/store-preference,"{""200"": 2, ""422"": 2}",INPUT-960d74ec9c8e tests/test_data_gateway.py::test_store_preference_shared_with_tools
+POST,/api/data-sources/test,"{""422"": 1}",INPUT-29173549d3c0
+POST,/api/data-sources/warehouse,"{""422"": 1}",INPUT-7ad97f6dd679
+POST,/api/data/{capability},"{""403"": 2, ""409"": 4, ""422"": 10, ""200"": 2}",INPUT-136a167ecaab tests/test_data_gateway.py::test_full_warehouse_cache_is_safe_default_and_automatic_web_is_opt_in tests/test_data_gateway.py::test_lingxing_shop_website_is_private_and_exact tests/test_data_gateway.py::test_non_admin_has_tutorial_but_cannot_read_warehouse_or_invoke_a_node tests/test_data_gateway.py::test_one_real_custom_http_call_cache_and_revoke tests/test_data_gateway.py::test_read_apis_cannot_dispatch_and_only_registered_sites_may_run tests/test_data_gateway.py::test_store_consumes_warehouse_and_revocation
+POST,/api/deep-analysis/competitor,"{""422"": 1}",INPUT-10de94742352
+POST,/api/deep-analysis/keyword,"{""422"": 1}",INPUT-ac187956b94d
+POST,/api/deep-analysis/listing-rewrite,"{""422"": 1}",INPUT-3a5c45fe3399
+POST,/api/deep-analysis/reviews,"{""422"": 1}",INPUT-99255d0e2bce
+POST,/api/deep-analysis/traffic,"{""422"": 1}",INPUT-23d5532a9ded
+POST,/api/desk-node/hello,"{""200"": 11, ""401"": 2, ""422"": 1}",INPUT-4c2d96cac69b INPUT-c3efcc934d16 tests/test_desk.py::test_declared_empty_permissions_are_not_wildcards tests/test_desk.py::test_full_round_trip_with_a_confirmed_r3_step tests/test_desk.py::test_login_cannot_replay_a_partially_executed_task tests/test_desk.py::test_queue_selects_by_node_ability_and_lock tests/test_desk.py::test_reconnect_requeues_unstarted_work_and_lock_suspends tests/test_desk_agent.py::test_agent_round_trip
+POST,/api/desk-node/poll,"{""200"": 23, ""401"": 4}",tests/test_desk.py::test_approval_cannot_outlive_task[cancel] tests/test_desk.py::test_approval_cannot_outlive_task[reject] tests/test_desk.py::test_approval_cannot_outlive_task[revoke] tests/test_desk.py::test_approval_cannot_outlive_task[timeout] tests/test_desk.py::test_cancel_reaches_the_node_and_later_reports_are_refused tests/test_desk.py::test_confirm_timeout_means_no tests/test_desk.py::test_declared_empty_permissions_are_not_wildcards tests/test_desk.py::test_full_round_trip_with_a_confirmed_r3_step tests/test_desk.py::test_grant_one_shot_and_no_orphan_on_bad_transition tests/test_desk.py::test_login_cannot_replay_a_partially_executed_task tests/test_desk.py::test_origin_guard_still_applies_to_everything_but_the_node_side tests/test_desk.py::test_queue_selects_by_node_ability_and_lock tests/test_desk.py::test_reconnect_requeues_unstarted_work_and_lock_suspends tests/test_desk.py::test_tokens_are_per_node_and_revocable tests/test_desk_agent.py::test_agent_round_trip
+POST,/api/desk-node/tasks/{task_id}/confirms/{cid}/wait,"{""200"": 10, ""401"": 1}",tests/test_desk.py::test_approval_cannot_outlive_task[cancel] tests/test_desk.py::test_approval_cannot_outlive_task[reject] tests/test_desk.py::test_approval_cannot_outlive_task[revoke] tests/test_desk.py::test_approval_cannot_outlive_task[timeout] tests/test_desk.py::test_confirm_timeout_means_no tests/test_desk.py::test_full_round_trip_with_a_confirmed_r3_step tests/test_desk.py::test_grant_one_shot_and_no_orphan_on_bad_transition tests/test_desk_agent.py::test_agent_round_trip
+POST,/api/desk-node/tasks/{task_id}/finish,"{""200"": 5, ""401"": 1, ""422"": 1}",INPUT-e1cae85c91d5 tests/test_desk.py::test_cancel_reaches_the_node_and_later_reports_are_refused tests/test_desk.py::test_full_round_trip_with_a_confirmed_r3_step tests/test_desk_agent.py::test_agent_round_trip
+POST,/api/desk-node/tasks/{task_id}/report,"{""200"": 33, ""404"": 1, ""409"": 1, ""401"": 1, ""422"": 1}",INPUT-bd7d7393868a tests/test_desk.py::test_approval_cannot_outlive_task[cancel] tests/test_desk.py::test_approval_cannot_outlive_task[reject] tests/test_desk.py::test_approval_cannot_outlive_task[revoke] tests/test_desk.py::test_approval_cannot_outlive_task[timeout] tests/test_desk.py::test_cancel_reaches_the_node_and_later_reports_are_refused tests/test_desk.py::test_confirm_timeout_means_no tests/test_desk.py::test_full_round_trip_with_a_confirmed_r3_step tests/test_desk.py::test_grant_one_shot_and_no_orphan_on_bad_transition tests/test_desk.py::test_login_cannot_replay_a_partially_executed_task tests/test_desk.py::test_reconnect_requeues_unstarted_work_and_lock_suspends tests/test_desk.py::test_tokens_are_per_node_and_revocable tests/test_desk_agent.py::test_agent_round_trip
+POST,/api/desk/confirms/{cid},"{""200"": 1, ""409"": 5, ""422"": 2}",INPUT-a2f81ecac8df tests/test_desk.py::test_approval_cannot_outlive_task[cancel] tests/test_desk.py::test_approval_cannot_outlive_task[reject] tests/test_desk.py::test_approval_cannot_outlive_task[revoke] tests/test_desk.py::test_approval_cannot_outlive_task[timeout] tests/test_desk.py::test_confirm_timeout_means_no tests/test_desk.py::test_full_round_trip_with_a_confirmed_r3_step tests/test_desk.py::test_grant_one_shot_and_no_orphan_on_bad_transition
+POST,/api/desk/nodes,"{""200"": 15, ""422"": 1}",INPUT-b834fdf8a17d tests/test_desk.py::test_approval_cannot_outlive_task[cancel] tests/test_desk.py::test_approval_cannot_outlive_task[reject] tests/test_desk.py::test_approval_cannot_outlive_task[revoke] tests/test_desk.py::test_approval_cannot_outlive_task[timeout] tests/test_desk.py::test_cancel_reaches_the_node_and_later_reports_are_refused tests/test_desk.py::test_confirm_timeout_means_no tests/test_desk.py::test_declared_empty_permissions_are_not_wildcards tests/test_desk.py::test_full_round_trip_with_a_confirmed_r3_step tests/test_desk.py::test_grant_one_shot_and_no_orphan_on_bad_transition tests/test_desk.py::test_login_cannot_replay_a_partially_executed_task tests/test_desk.py::test_queue_selects_by_node_ability_and_lock tests/test_desk.py::test_reconnect_requeues_unstarted_work_and_lock_suspends tests/test_desk.py::test_tokens_are_per_node_and_revocable
+POST,/api/desk/tasks,"{""403"": 3, ""200"": 5, ""422"": 1}",INPUT-56ee447f5292 tests/test_data_gateway.py::test_lingxing_shop_website_is_private_and_exact tests/test_data_gateway.py::test_member_default_off_risk_confirmation_and_no_arbitrary_task tests/test_desk.py::test_cancel_reaches_the_node_and_later_reports_are_refused tests/test_desk.py::test_confirm_timeout_means_no tests/test_desk.py::test_declared_empty_permissions_are_not_wildcards tests/test_desk.py::test_full_round_trip_with_a_confirmed_r3_step tests/test_desk.py::test_reconnect_requeues_unstarted_work_and_lock_suspends tests/test_desk.py::test_tokens_are_per_node_and_revocable
+POST,/api/desk/tasks/{task_id}/cancel,"{""200"": 1}",tests/test_desk.py::test_cancel_reaches_the_node_and_later_reports_are_refused
+POST,/api/digital/check,"{""200"": 2}",tests/test_digital_launch.py::test_builtin_staff_ready_with_full_roster_and_independent_checks tests/test_digital_launch.py::test_routes_owner_version_and_non_skippable_steps
+POST,/api/digital/launch,"{""200"": 5, ""409"": 3, ""422"": 1}",FLOW-LAUNCH INPUT-14e5710ec8cd tests/test_digital_launch.py::test_builtin_staff_ready_with_full_roster_and_independent_checks tests/test_digital_launch.py::test_routes_owner_version_and_non_skippable_steps
+POST,/api/digital/launch/{mid},"{""409"": 4, ""200"": 2, ""422"": 1}",FLOW-LAUNCH INPUT-4b3d96fb122f tests/test_digital_launch.py::test_routes_owner_version_and_non_skippable_steps
+POST,/api/digital/schedule,"{""200"": 2, ""422"": 1}",INPUT-a9530e728c02 tests/test_digital_launch.py::test_builtin_staff_ready_with_full_roster_and_independent_checks
+POST,/api/digital/team,"{""200"": 1}",tests/test_digital_launch.py::test_routes_owner_version_and_non_skippable_steps
+POST,/api/git/checkout,"{""422"": 1}",INPUT-06b46ce3d933
+POST,/api/git/commit,"{""422"": 1}",INPUT-e37f47bd9c36
+POST,/api/git/create-branch,"{""422"": 1}",INPUT-fac79600e7c1
+POST,/api/git/discard,"{""422"": 1}",INPUT-2e3c9d5594d5
+POST,/api/git/stage,"{""422"": 1}",INPUT-a6c13cd38af5
+POST,/api/git/unstage,"{""422"": 1}",INPUT-b6d2f34cd03d
+POST,/api/global-agent/select,"{""200"": 1, ""400"": 1, ""404"": 1, ""422"": 1}",INPUT-4683f02d62f9 tests/test_global_agent_api.py::test_select_rejects_missing_or_unknown tests/test_global_agent_api.py::test_select_switches_and_connects_the_shared_layer
+POST,/api/global-agent/{agent_id}/model,"{""200"": 2, ""422"": 1}",INPUT-709059750aa8 tests/test_global_agent_api.py::test_model_override_round_trip
+POST,/api/global-agent/{agent_id}/probe,"{""422"": 1}",INPUT-f780c2178d45
+POST,/api/home/category,"{""422"": 1}",INPUT-7105d8d4b85d
+POST,/api/home/keyword,"{""422"": 1}",INPUT-d52dabd8ce2a
+POST,/api/home/keyword-extends,"{""422"": 1}",INPUT-cedba680791c
+POST,/api/home/keyword-extends-sales,"{""422"": 1}",INPUT-c2c1ffd7671f
+POST,/api/home/keyword-pulse,"{""422"": 1}",INPUT-df0e88ed2875
+POST,/api/home/market-backfill,"{""422"": 1}",INPUT-884e257a34be
+POST,/api/home/market-daily-backfill,"{""422"": 1}",INPUT-3b9307b0a446
+POST,/api/home/market-watch,"{""422"": 1}",INPUT-dbc75680bc94
+POST,/api/home/pulse,"{""422"": 1}",INPUT-9ea19a268494
+POST,/api/home/watch,"{""422"": 1, ""200"": 1}",INPUT-bf76f8c4c14d app/tests/test_capabilities.py::test_write_passes_csrf_and_lands
+POST,/api/image-translate/folders,"{""422"": 1}",INPUT-904fbba78cc0
+POST,/api/image-translate/translate,"{""422"": 1}",INPUT-618e2f1b6774
+POST,/api/image-translate/workspace/upload,"{""422"": 1}",INPUT-36e7910a2731
+POST,/api/image-translate/workspace/{image_id}/move,"{""422"": 1}",INPUT-2f4ea8d35df9
+POST,/api/inbox/read,"{""422"": 1}",INPUT-a899a3b7207d
+POST,/api/insight/estimate,"{""200"": 1, ""422"": 1}",INPUT-8b11c9d40cf8 tests/test_insight.py::test_router_end_to_end_and_downloads
+POST,/api/insight/jobs,"{""400"": 2, ""200"": 1, ""403"": 1, ""422"": 1}",INPUT-b50ebb794f8e tests/test_insight.py::test_router_deep_tools_need_the_tools_module tests/test_insight.py::test_router_end_to_end_and_downloads tests/test_insight.py::test_router_requires_sorftime
+POST,/api/ivyea-agent-bridge/call,"{""422"": 1, ""200"": 2}",INPUT-3f3e227889f8 app/tests/test_capabilities.py::test_bridge_http_flow
+POST,/api/ivyea-agent-bridge/prepare,"{""422"": 1, ""200"": 2}",INPUT-cfa11dcb9f8d app/tests/test_capabilities.py::test_bridge_http_flow
+POST,/api/ivyea-agent-bridge/release,"{""200"": 1}",app/tests/test_capabilities.py::test_bridge_http_flow
+POST,/api/ivyea-agent-bridge/result,"{""422"": 1}",INPUT-c482caa845c9
+POST,/api/ivyea-agent-bridge/task,"{""422"": 1}",INPUT-cf07a2626e2b
+POST,/api/ivyea-agent-bridge/tools,"{""422"": 1, ""200"": 1, ""401"": 2}",INPUT-26b01c2065a1 app/tests/test_capabilities.py::test_bridge_http_flow
+POST,/api/ivyea-agent/auth/{provider_id}/complete,"{""422"": 1}",INPUT-b205696892b8
+POST,/api/ivyea-agent/auth/{provider_id}/poll,"{""422"": 1}",INPUT-a2a19956445f
+POST,/api/ivyea-agent/chat,"{""422"": 1}",INPUT-825948e4849e
+POST,/api/ivyea-agent/chat/cancel,"{""422"": 1}",INPUT-00c1ea283130
+POST,/api/ivyea-agent/chat/inject,"{""422"": 1}",INPUT-5e1a828f7fb6
+POST,/api/ivyea-agent/chat/permission,"{""422"": 1}",INPUT-b6a94bf0ed6e
+POST,/api/ivyea-agent/chat/question,"{""422"": 1}",INPUT-cd7e006fe5e3
+POST,/api/ivyea-agent/chat/rewind,"{""422"": 1}",INPUT-a2adbd23eab4
+POST,/api/ivyea-agent/chat/sessions,"{""422"": 1}",INPUT-79ea4639317c
+POST,/api/ivyea-agent/chat/stream,"{""422"": 1}",INPUT-dd056a59526c
+POST,/api/ivyea-agent/code/apply-loop,"{""422"": 1}",INPUT-014f0cf544c2
+POST,/api/ivyea-agent/code/bundle,"{""422"": 1}",INPUT-ce0447500994
+POST,/api/ivyea-agent/console/presets,"{""422"": 1}",INPUT-46e0c2ffc303
+POST,/api/ivyea-agent/console/sessions/import,"{""422"": 1}",INPUT-7e9193a12e46
+POST,/api/ivyea-agent/console/workspaces,"{""422"": 1}",INPUT-40c841385903
+POST,/api/ivyea-agent/knowledge/changes/apply,"{""422"": 1}",INPUT-124ec0e64992
+POST,/api/ivyea-agent/knowledge/changes/draft,"{""422"": 1}",INPUT-be39e193c39f
+POST,/api/ivyea-agent/knowledge/changes/review,"{""422"": 1}",INPUT-0159bdc0a2d8
+POST,/api/ivyea-agent/knowledge/evidence/apply,"{""422"": 1}",INPUT-1bb8d636e954
+POST,/api/ivyea-agent/knowledge/evidence/draft,"{""422"": 1}",INPUT-d08083696ea2
+POST,/api/ivyea-agent/knowledge/import-directory,"{""422"": 1}",INPUT-9302fcfa17cb
+POST,/api/ivyea-agent/knowledge/sync,"{""422"": 1}",INPUT-d2ad6893ce4e
+POST,/api/ivyea-agent/knowledge/update/apply,"{""422"": 1}",INPUT-0fc7e0588378
+POST,/api/ivyea-agent/knowledge/update/draft,"{""422"": 1}",INPUT-b0eda8916f9f
+POST,/api/ivyea-agent/knowledge/upload,"{""422"": 1}",INPUT-d7c9f0d0eb74
+POST,/api/ivyea-agent/knowledge/uploads/apply,"{""422"": 1}",INPUT-d24df95f843a
+POST,/api/ivyea-agent/knowledge/versions/rollback,"{""422"": 1}",INPUT-d5c697cb50de
+POST,/api/ivyea-agent/mcp/servers,"{""422"": 1}",INPUT-03adced44a6a
+POST,/api/ivyea-agent/memory/confirm,"{""422"": 1}",INPUT-3a3d95fa286c
+POST,/api/ivyea-agent/memory/core,"{""422"": 1}",INPUT-87deccb61252
+POST,/api/ivyea-agent/memory/irrelevant,"{""422"": 1}",INPUT-9dcb6446b38a
+POST,/api/ivyea-agent/memory/prune,"{""422"": 1}",INPUT-a7d63fb34bb1
+POST,/api/ivyea-agent/memory/reject,"{""422"": 1}",INPUT-ca6f09aa583d
+POST,/api/ivyea-agent/memory/write,"{""422"": 1}",INPUT-290d04b8486d
+POST,/api/ivyea-agent/model/catalog,"{""422"": 1}",INPUT-64f4517d07a8
+POST,/api/ivyea-agent/model/providers/{provider_id}/probe,"{""422"": 1}",INPUT-126073efc578
+POST,/api/ivyea-agent/ops-tools/call,"{""422"": 1}",INPUT-a9125280b7c4
+POST,/api/ivyea-agent/service/autostart,"{""422"": 1}",INPUT-552378b090b3
+POST,/api/ivyea-agent/service/start,"{""422"": 1}",INPUT-1488d0ad8f93
+POST,/api/ivyea-agent/service/stop,"{""422"": 1}",INPUT-ec823e79720f
+POST,/api/ivyea-agent/session-files,"{""422"": 1}",INPUT-af001cd77e78
+POST,/api/ivyea-agent/vision/describe,"{""422"": 1}",INPUT-ad7bbb4a8b28
+POST,/api/lingxing/accounts,"{""422"": 1}",INPUT-98169fe24eee
+POST,/api/lingxing/accounts/primary-name,"{""422"": 1}",INPUT-ce47b69d2dd4
+POST,/api/lingxing/ads/rules/{sid},"{""409"": 1, ""422"": 2, ""200"": 1}",INPUT-92b0fbf9944c tests/test_ad_closed_loop.py::test_cannot_backfill_from_one_day_or_wrong_account
+POST,/api/lingxing/ads/rules/{sid}/sync,"{""409"": 1, ""200"": 2}",tests/test_ad_closed_loop.py::test_cannot_backfill_from_one_day_or_wrong_account
+POST,/api/lingxing/ads/start/preview,"{""200"": 2, ""422"": 1}",INPUT-8e5aa6390ad0 tests/test_ad_closed_loop.py::test_launch_http_requires_scope_and_human_each_campaign
+POST,/api/lingxing/ads/start/{order_id}/reconcile,"{""422"": 1}",INPUT-132f656ddfb5
+POST,/api/lingxing/ads/start/{order_id}/submit,"{""400"": 1, ""409"": 3, ""200"": 1, ""422"": 1}",INPUT-327faa3489e6 tests/test_ad_closed_loop.py::test_launch_http_requires_scope_and_human_each_campaign
+POST,/api/lingxing/operate/batch-tickets,"{""422"": 1}",INPUT-be98b54814e9
+POST,/api/lingxing/operate/manual,"{""422"": 1}",INPUT-185ee4fbf457
+POST,/api/lingxing/operate/tickets/batch,"{""422"": 1}",INPUT-3edbc7c801f0
+POST,/api/lingxing/operate/tickets/{tid}/confirm,"{""422"": 1}",INPUT-2f5c23dcb6e8
+POST,/api/lingxing/operate/tickets/{tid}/reconcile,"{""422"": 1}",INPUT-b98e53c83e29
+POST,/api/lingxing/read/{dataset},"{""422"": 1}",INPUT-1e2e4fadc62a
+POST,/api/listing/copy-jobs,"{""422"": 1}",INPUT-69ec2c95a5b3
+POST,/api/listing/copy-jobs/{job_id}/images,"{""422"": 1}",INPUT-7a4bf986de70
+POST,/api/listing/projects,"{""422"": 1}",INPUT-8c4dda83f124
+POST,/api/listing/projects/{project_id}/copy,"{""422"": 1}",INPUT-970bf22ef9ed
+POST,/api/listing/projects/{project_id}/creative-set,"{""422"": 1}",INPUT-c95e32b38598
+POST,/api/listing/projects/{project_id}/plan-image-set,"{""422"": 1}",INPUT-5c714c55778b
+POST,/api/listing/projects/{project_id}/product-info,"{""422"": 1}",INPUT-244a76ca0aef
+POST,/api/listing/projects/{project_id}/publish/preview,"{""200"": 1, ""422"": 1}",INPUT-a84a7e9e1ee4 tests/test_publishing.py::test_official_roundtrip_and_temporary_media
+POST,/api/listing/projects/{project_id}/publish/{order_id}/check,"{""200"": 1}",tests/test_publishing.py::test_official_roundtrip_and_temporary_media
+POST,/api/listing/projects/{project_id}/publish/{order_id}/reconcile,"{""422"": 1}",INPUT-84562dce7ee2
+POST,/api/listing/projects/{project_id}/publish/{order_id}/submit,"{""400"": 1, ""200"": 1, ""409"": 1, ""422"": 1}",INPUT-80ecba9f1b70 tests/test_publishing.py::test_official_roundtrip_and_temporary_media
+POST,/api/listing/projects/{project_id}/render-image,"{""422"": 1}",INPUT-f666e5297e8f
+POST,/api/listing/projects/{project_id}/render-set,"{""422"": 1}",INPUT-3b8fe6c0141a
+POST,/api/listing/projects/{project_id}/review-image-set,"{""422"": 1}",INPUT-b98b2d515f43
+POST,/api/listing/projects/{project_id}/review-render,"{""422"": 1}",INPUT-30b7a9fbf218
+POST,/api/listing/projects/{project_id}/upload-image,"{""422"": 1}",INPUT-bcdd8c10d9e6
+POST,/api/listing/projects/{project_id}/uploaded-image/{filename}/role,"{""422"": 1}",INPUT-0714a64fe10b
+POST,/api/mail/detect,"{""422"": 1}",INPUT-459fc69c46c0
+POST,/api/mail/messages/{mid}/send,"{""422"": 1}",INPUT-7ddae539b123
+POST,/api/market/history,"{""422"": 1}",INPUT-1ac27ada8556
+POST,/api/market/pulse,"{""422"": 1}",INPUT-2c454372d35d
+POST,/api/market/research,"{""422"": 1}",INPUT-5f4e123d609c
+POST,/api/mcp,"{""422"": 1, ""401"": 5, ""200"": 129, ""404"": 1, ""429"": 7}",INPUT-e09c2c787223 app/tests/test_mcp_server.py::test_calling_a_tool_the_scope_forbids_is_rejected app/tests/test_mcp_server.py::test_garbage_token_is_rejected app/tests/test_mcp_server.py::test_health_tool_returns_content app/tests/test_mcp_server.py::test_last_used_is_tracked app/tests/test_mcp_server.py::test_no_call_home app/tests/test_mcp_server.py::test_no_token_is_rejected app/tests/test_mcp_server.py::test_rate_limit_is_per_token app/tests/test_mcp_server.py::test_rate_limit_kicks_in app/tests/test_mcp_server.py::test_read_token_lists_only_read_tools app/tests/test_mcp_server.py::test_revoked_token_stops_working_immediately app/tests/test_mcp_server.py::test_tool_failure_becomes_an_mcp_error_not_a_500 app/tests/test_mcp_server.py::test_unknown_tool_is_404_not_a_silent_success
+POST,/api/mcp-admin/tokens,"{""422"": 1}",INPUT-202c8efcdf4b
+POST,/api/mcp/,"{""422"": 1}",INPUT-6048617fb81e
+POST,/api/media/video,"{""422"": 1}",INPUT-a7863e481048
+POST,/api/monitor/accounts/settings,"{""422"": 1}",INPUT-88b4a17e6d24
+POST,/api/monitor/accounts/{provider}/terminal-hook,"{""422"": 1}",INPUT-5b82543ffca6
+POST,/api/monitor/accounts/{provider}/{account_id}/name,"{""422"": 1}",INPUT-e9d024164922
+POST,/api/monitor/processes/start,"{""422"": 1}",INPUT-474dc35938b2
+POST,/api/monitor/processes/stop,"{""422"": 1}",INPUT-447b2db194a7
+POST,/api/monitor/quota/settings,"{""422"": 1}",INPUT-87faecbdfbca
+POST,/api/notify/test,"{""422"": 1}",INPUT-fe756c406bd4
+POST,/api/playbook/generate,"{""422"": 1}",INPUT-de058a476114
+POST,/api/playbook/history,"{""422"": 1, ""200"": 5}",FLOW-COLLISION FLOW-HISTORY INPUT-42c77911822f
+POST,/api/preview/web,"{""422"": 1}",INPUT-41157912a0c2
+POST,/api/preview/xlsx,"{""200"": 1, ""400"": 1, ""422"": 1}",INPUT-efd330b40a13 tests/test_file_preview.py::test_xlsx_route
+POST,/api/schedules,"{""422"": 1, ""200"": 1, ""400"": 1}",FLOW-SCHEDULE INPUT-2627937e9d14
+POST,/api/selection/discover,"{""422"": 1}",INPUT-7cd6588ea6da
+POST,/api/selection/jobs,"{""422"": 1}",INPUT-cc15ea8ddf7f
+POST,/api/settings/amazon,"{""422"": 1}",INPUT-919e9e951c8b
+POST,/api/settings/amazon/action,"{""422"": 1}",INPUT-e713b78c2d47
+POST,/api/settings/feishu,"{""422"": 1}",INPUT-fc88f03461e4
+POST,/api/settings/model-catalog,"{""422"": 1}",INPUT-cbeacaedd5fd
+POST,/api/settings/search,"{""422"": 1}",INPUT-3c9e2c653254
+POST,/api/settings/test,"{""422"": 1}",INPUT-fa4dd767c1f9
+POST,/api/skill-market/install,"{""409"": 2, ""200"": 1, ""422"": 1}",INPUT-f912e74e22ec tests/test_skill_market_api.py::test_happy_path_install_then_uninstall tests/test_skill_market_api.py::test_install_aborts_when_the_package_changed_after_preview tests/test_skill_market_api.py::test_install_requires_a_confirm_token_from_preview
+POST,/api/skill-market/preview,"{""200"": 5, ""400"": 1, ""422"": 1}",INPUT-edaf0e1b6422 tests/test_skill_market_api.py::test_attribution_reaches_the_confirm_dialog tests/test_skill_market_api.py::test_happy_path_install_then_uninstall tests/test_skill_market_api.py::test_install_aborts_when_the_package_changed_after_preview tests/test_skill_market_api.py::test_preview_blocks_a_malicious_skill_even_if_the_market_published_it tests/test_skill_market_api.py::test_preview_returns_a_human_readable_capability_list tests/test_skill_market_api.py::test_tarball_path_traversal_is_refused
+POST,/api/skill-market/uninstall,"{""200"": 1, ""422"": 1}",INPUT-1ac7bfac1fae tests/test_skill_market_api.py::test_happy_path_install_then_uninstall
+POST,/api/skill-tools/enrich,"{""422"": 1}",INPUT-2a9dc41072a6
+POST,/api/skill-tools/pin,"{""422"": 1}",INPUT-402821d996b4
+POST,/api/skill-tools/repair,"{""422"": 1}",INPUT-53d09df89063
+POST,/api/skill-tools/run,"{""422"": 1}",INPUT-6a228b5bdd61
+POST,/api/skill/architect/generate,"{""422"": 1}",INPUT-6fb97067aa61
+POST,/api/skill/architect/oneshot,"{""422"": 1}",INPUT-f79c769ad8f6
+POST,/api/skill/architect/plan,"{""422"": 1}",INPUT-8c2522afb4f5
+POST,/api/skill/generate-from-idea,"{""422"": 1}",INPUT-10a5159fe542
+POST,/api/skill/import/github,"{""422"": 1, ""201"": 1, ""400"": 1}",INPUT-3a77090a5369 app/tests/test_skill_router_b3.py::test_import_github_happy_path app/tests/test_skill_router_b3.py::test_import_rejects_bad_repo
+POST,/api/skill/item,"{""422"": 1, ""201"": 24, ""409"": 1, ""400"": 6}",INPUT-6677643ae8e1 app/tests/test_skill_router_b3.py::test_audit_endpoint_tails_events app/tests/test_skill_router_b3.py::test_snapshot_create_and_list app/tests/test_skill_router_b3.py::test_snapshot_delete app/tests/test_skill_router_b3.py::test_snapshot_diff_and_restore app/tests/test_skill_router_b3.py::test_trash_list_restore_purge app/tests/test_skill_router_b3.py::test_trash_permanent_delete app/tests/test_skill_router_b3.py::test_trash_restore_with_custom_target app/tests/test_skill_router_write.py::test_audit_log_records_create_and_update app/tests/test_skill_router_write.py::test_create_duplicate_conflicts app/tests/test_skill_router_write.py::test_create_frontmatter_extras_cannot_override_name app/tests/test_skill_router_write.py::test_create_nested_name app/tests/test_skill_router_write.py::test_create_rejects_bad_name app/tests/test_skill_router_write.py::test_create_skill_then_fetch app/tests/test_skill_router_write.py::test_delete_SKILL_md_forbidden app/tests/test_skill_router_write.py::test_delete_linked_file app/tests/test_skill_router_write.py::test_delete_skill_moves_to_trash app/tests/test_skill_router_write.py::test_rename_across_categories app/tests/test_skill_router_write.py::test_rename_conflicts app/tests/test_skill_router_write.py::test_rename_skill app/tests/test_skill_router_write.py::test_update_skill_replaces_frontmatter_and_body app/tests/test_skill_router_write.py::test_write_and_read_linked_file app/tests/test_skill_router_write.py::test_write_file_rejects_SKILL_md_path app/tests/test_skill_router_write.py::test_write_file_rejects_traversal
+POST,/api/skill/item/{name:path}/rename,"{""422"": 1, ""200"": 2, ""409"": 1}",INPUT-e0ee2aeb910e app/tests/test_skill_router_write.py::test_rename_across_categories app/tests/test_skill_router_write.py::test_rename_conflicts app/tests/test_skill_router_write.py::test_rename_skill
+POST,/api/skill/snapshots,"{""422"": 1, ""201"": 4}",INPUT-1bac73c6d18a app/tests/test_skill_router_b3.py::test_audit_endpoint_tails_events app/tests/test_skill_router_b3.py::test_snapshot_create_and_list app/tests/test_skill_router_b3.py::test_snapshot_delete app/tests/test_skill_router_b3.py::test_snapshot_diff_and_restore
+POST,/api/skill/snapshots/{snapshot_id}/restore,"{""422"": 1, ""200"": 1}",INPUT-bee0ee1b4b91 app/tests/test_skill_router_b3.py::test_snapshot_diff_and_restore
+POST,/api/skill/trash/{trash_id}/restore,"{""200"": 2, ""409"": 1}",app/tests/test_skill_router_b3.py::test_trash_list_restore_purge app/tests/test_skill_router_b3.py::test_trash_restore_with_custom_target
+POST,/api/terminal/live/sessions,"{""422"": 1}",INPUT-a892888524b8
+POST,/api/terminal/upload-image,"{""422"": 1}",INPUT-93243693b68a
+POST,/git/checkout,"{""400"": 1, ""500"": 1}",tests/test_agents_git_contract.py::test_git_failure_keeps_error_and_details tests/test_agents_git_contract.py::test_missing_params_are_400_with_node_shape
+PUT,/api/agents/projects/{project_id}/file,"{""200"": 1, ""422"": 1}",INPUT-af36991ed6bf app/tests/test_agents_p3.py::test_read_and_save
+PUT,/api/agents/projects/{project_id}/files/rename,"{""200"": 1, ""422"": 1}",INPUT-40b4d1fb7b7e app/tests/test_agents_p3.py::test_create_rename_delete
+PUT,/api/agents/projects/{project_id}/rename,"{""200"": 1, ""422"": 1}",INPUT-3da71a4fa014 app/tests/test_agents_p1.py::test_rename_and_star_and_archive_project
+PUT,/api/agents/providers/sessions/{session_id},"{""200"": 1, ""422"": 1}",INPUT-ad1b475129c7 app/tests/test_agents_p1.py::test_rename_delete_restore_session
+PUT,/api/agents/settings/notification-preferences,"{""422"": 1, ""200"": 1}",INPUT-a86851e865eb app/tests/test_agents_p8.py::test_notification_prefs
+PUT,/api/agents/taskmaster/update-task/{project_id}/{task_id},"{""422"": 1}",INPUT-f67c3b046a6a
+PUT,/api/bots/patrol,"{""422"": 1}",INPUT-645ad91f1ecb
+PUT,/api/bots/roster/{bot_id},"{""422"": 1}",INPUT-74afce9ed3d5
+PUT,/api/brain/file,"{""422"": 1, ""400"": 1, ""200"": 1}",INPUT-ef7e1523e401 app/tests/test_brain.py::test_write_file_allows_markdown_under_brain app/tests/test_brain.py::test_write_file_rejects_path_escape
+PUT,/api/global-agent-custom,"{""422"": 1}",INPUT-11790f61c5d2
+PUT,/api/home/auto-record,"{""422"": 1}",INPUT-ab64025c2480
+PUT,/api/skill/file/{name:path},"{""422"": 1, ""200"": 2, ""400"": 2}",INPUT-91087037da95 app/tests/test_skill_router_write.py::test_delete_linked_file app/tests/test_skill_router_write.py::test_write_and_read_linked_file app/tests/test_skill_router_write.py::test_write_file_rejects_SKILL_md_path app/tests/test_skill_router_write.py::test_write_file_rejects_traversal
+PUT,/api/skill/item/{name:path},"{""422"": 1, ""200"": 3, ""404"": 1}",INPUT-3168d8d72ad1 app/tests/test_skill_router_b3.py::test_snapshot_diff_and_restore app/tests/test_skill_router_write.py::test_audit_log_records_create_and_update app/tests/test_skill_router_write.py::test_update_missing_skill_404s app/tests/test_skill_router_write.py::test_update_skill_replaces_frontmatter_and_body
+PUT,/api/skill/settings,"{""422"": 1}",INPUT-ca69437f2bde
+WS,/api/agents/shell,"{""101"": 4}",app/tests/test_agents_p5.py::test_input_round_trip app/tests/test_agents_p5.py::test_invalid_project_path app/tests/test_agents_p5.py::test_plain_shell_echo_streams_output app/tests/test_agents_p5.py::test_resize_before_init_is_noop
+WS,/api/agents/ws,"{""101"": 10, ""exception"": 1}",app/tests/test_agents_ivyea.py::test_ivyea_command_streams_to_complete app/tests/test_agents_ivyea.py::test_ivyea_messages_carry_ivyea_provider app/tests/test_agents_ivyea.py::test_ivyea_missing_binary_reports_error app/tests/test_agents_p0.py::test_chat_ws_rejects_unauthenticated app/tests/test_agents_p0.py::test_chat_ws_state_probes app/tests/test_agents_p2.py::test_chat_command_streams_to_complete app/tests/test_agents_p2.py::test_interactive_permission_round_trip app/tests/test_agents_p6b.py::test_codex_command_round_trip app/tests/test_agents_p6b.py::test_get_active_sessions_includes_hermes_bucket app/tests/test_agents_p6b.py::test_hermes_command_round_trip app/tests/test_agents_p6b.py::test_hermes_error_output_classified_as_error

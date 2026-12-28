@@ -1,0 +1,5612 @@
+[
+  {
+    "id": "AT-MCP-ivyea_health",
+    "kind": "tool",
+    "entry": "MCP/ivyea_health",
+    "status": "PARTIAL",
+    "expected": "令牌可发现、遵守参数契约、返回可解析文本",
+    "actual": "HTTP JSON-RPC isError=False，49 字符",
+    "dependency": "Ops /api/mcp，无生产密钥或 Agent HTTP 服务",
+    "evidence": "tools/results.json#AT-MCP-ivyea_health"
+  },
+  {
+    "id": "AT-MCP-ivyea_ads_findings",
+    "kind": "tool",
+    "entry": "MCP/ivyea_ads_findings",
+    "status": "PARTIAL",
+    "expected": "令牌可发现、遵守参数契约、返回可解析文本",
+    "actual": "HTTP JSON-RPC isError=True，10 字符",
+    "dependency": "Ops /api/mcp，无生产密钥或 Agent HTTP 服务",
+    "evidence": "tools/results.json#AT-MCP-ivyea_ads_findings"
+  },
+  {
+    "id": "AT-MCP-ivyea_knowledge_search",
+    "kind": "tool",
+    "entry": "MCP/ivyea_knowledge_search",
+    "status": "PARTIAL",
+    "expected": "令牌可发现、遵守参数契约、返回可解析文本",
+    "actual": "HTTP JSON-RPC isError=True，83 字符",
+    "dependency": "Ops /api/mcp，无生产密钥或 Agent HTTP 服务",
+    "evidence": "tools/results.json#AT-MCP-ivyea_knowledge_search"
+  },
+  {
+    "id": "AT-MCP-ivyea_knowledge_card",
+    "kind": "tool",
+    "entry": "MCP/ivyea_knowledge_card",
+    "status": "PARTIAL",
+    "expected": "令牌可发现、遵守参数契约、返回可解析文本",
+    "actual": "HTTP JSON-RPC isError=True，83 字符",
+    "dependency": "Ops /api/mcp，无生产密钥或 Agent HTTP 服务",
+    "evidence": "tools/results.json#AT-MCP-ivyea_knowledge_card"
+  },
+  {
+    "id": "AT-MCP-ivyea_memory_search",
+    "kind": "tool",
+    "entry": "MCP/ivyea_memory_search",
+    "status": "PARTIAL",
+    "expected": "令牌可发现、遵守参数契约、返回可解析文本",
+    "actual": "HTTP JSON-RPC isError=True，83 字符",
+    "dependency": "Ops /api/mcp，无生产密钥或 Agent HTTP 服务",
+    "evidence": "tools/results.json#AT-MCP-ivyea_memory_search"
+  },
+  {
+    "id": "AT-MCP-ivyea_memory_get",
+    "kind": "tool",
+    "entry": "MCP/ivyea_memory_get",
+    "status": "PARTIAL",
+    "expected": "令牌可发现、遵守参数契约、返回可解析文本",
+    "actual": "HTTP JSON-RPC isError=True，83 字符",
+    "dependency": "Ops /api/mcp，无生产密钥或 Agent HTTP 服务",
+    "evidence": "tools/results.json#AT-MCP-ivyea_memory_get"
+  },
+  {
+    "id": "AT-MCP-ivyea_memory_save",
+    "kind": "tool",
+    "entry": "MCP/ivyea_memory_save",
+    "status": "PARTIAL",
+    "expected": "令牌可发现、遵守参数契约、返回可解析文本",
+    "actual": "HTTP JSON-RPC isError=True，83 字符",
+    "dependency": "Ops /api/mcp，无生产密钥或 Agent HTTP 服务",
+    "evidence": "tools/results.json#AT-MCP-ivyea_memory_save"
+  },
+  {
+    "id": "AT-MCP-ivyea_skills_list",
+    "kind": "tool",
+    "entry": "MCP/ivyea_skills_list",
+    "status": "PARTIAL",
+    "expected": "令牌可发现、遵守参数契约、返回可解析文本",
+    "actual": "HTTP JSON-RPC isError=False，638 字符",
+    "dependency": "Ops /api/mcp，无生产密钥或 Agent HTTP 服务",
+    "evidence": "tools/results.json#AT-MCP-ivyea_skills_list"
+  },
+  {
+    "id": "AT-MCP-ivyea_skill_read",
+    "kind": "tool",
+    "entry": "MCP/ivyea_skill_read",
+    "status": "PARTIAL",
+    "expected": "令牌可发现、遵守参数契约、返回可解析文本",
+    "actual": "HTTP JSON-RPC isError=False，8977 字符",
+    "dependency": "Ops /api/mcp，无生产密钥或 Agent HTTP 服务",
+    "evidence": "tools/results.json#AT-MCP-ivyea_skill_read"
+  },
+  {
+    "id": "AT-MCP-ivyea_skill_file",
+    "kind": "tool",
+    "entry": "MCP/ivyea_skill_file",
+    "status": "PARTIAL",
+    "expected": "令牌可发现、遵守参数契约、返回可解析文本",
+    "actual": "HTTP JSON-RPC isError=False，1530 字符",
+    "dependency": "Ops /api/mcp，无生产密钥或 Agent HTTP 服务",
+    "evidence": "tools/results.json#AT-MCP-ivyea_skill_file"
+  },
+  {
+    "id": "AT-MCP-ivyea_keyword_research",
+    "kind": "tool",
+    "entry": "MCP/ivyea_keyword_research",
+    "status": "PARTIAL",
+    "expected": "令牌可发现、遵守参数契约、返回可解析文本",
+    "actual": "HTTP JSON-RPC isError=False，455 字符",
+    "dependency": "Ops /api/mcp，无生产密钥或 Agent HTTP 服务",
+    "evidence": "tools/results.json#AT-MCP-ivyea_keyword_research"
+  },
+  {
+    "id": "AT-MCP-ivyea_datasource_list",
+    "kind": "tool",
+    "entry": "MCP/ivyea_datasource_list",
+    "status": "PARTIAL",
+    "expected": "令牌可发现、遵守参数契约、返回可解析文本",
+    "actual": "HTTP JSON-RPC isError=False，15 字符",
+    "dependency": "Ops /api/mcp，无生产密钥或 Agent HTTP 服务",
+    "evidence": "tools/results.json#AT-MCP-ivyea_datasource_list"
+  },
+  {
+    "id": "AT-MCP-ivyea_datasource_tools",
+    "kind": "tool",
+    "entry": "MCP/ivyea_datasource_tools",
+    "status": "PARTIAL",
+    "expected": "令牌可发现、遵守参数契约、返回可解析文本",
+    "actual": "HTTP JSON-RPC isError=True，33 字符",
+    "dependency": "Ops /api/mcp，无生产密钥或 Agent HTTP 服务",
+    "evidence": "tools/results.json#AT-MCP-ivyea_datasource_tools"
+  },
+  {
+    "id": "AT-MCP-ivyea_datasource_call",
+    "kind": "tool",
+    "entry": "MCP/ivyea_datasource_call",
+    "status": "PARTIAL",
+    "expected": "令牌可发现、遵守参数契约、返回可解析文本",
+    "actual": "HTTP JSON-RPC isError=True，33 字符",
+    "dependency": "Ops /api/mcp，无生产密钥或 Agent HTTP 服务",
+    "evidence": "tools/results.json#AT-MCP-ivyea_datasource_call"
+  },
+  {
+    "id": "AT-SKILL-amazon.amazon-ad-campaign-optimization-xlsx",
+    "kind": "skill",
+    "entry": "SKILL/amazon/amazon-ad-campaign-optimization-xlsx",
+    "status": "PARTIAL",
+    "expected": "播种后可在面板和 MCP 找到并读取正文",
+    "actual": "面板与 MCP 一致，正文 5839 字，附带 8 个文本文件",
+    "dependency": "Ops 临时技能库",
+    "evidence": "tools/results.json#AT-SKILL-amazon.amazon-ad-campaign-optimization-xlsx"
+  },
+  {
+    "id": "AT-SKILL-amazon.amazon-asin-cosmo-rufus-audit",
+    "kind": "skill",
+    "entry": "SKILL/amazon/amazon-asin-cosmo-rufus-audit",
+    "status": "PARTIAL",
+    "expected": "播种后可在面板和 MCP 找到并读取正文",
+    "actual": "面板与 MCP 一致，正文 7795 字，附带 3 个文本文件",
+    "dependency": "Ops 临时技能库",
+    "evidence": "tools/results.json#AT-SKILL-amazon.amazon-asin-cosmo-rufus-audit"
+  },
+  {
+    "id": "AT-SKILL-amazon.amazon-listing-creative",
+    "kind": "skill",
+    "entry": "SKILL/amazon/amazon-listing-creative",
+    "status": "PARTIAL",
+    "expected": "播种后可在面板和 MCP 找到并读取正文",
+    "actual": "面板与 MCP 一致，正文 7352 字，附带 0 个文本文件",
+    "dependency": "Ops 临时技能库",
+    "evidence": "tools/results.json#AT-SKILL-amazon.amazon-listing-creative"
+  },
+  {
+    "id": "AT-SKILL-amazon.zach-search-term-report-analyzer",
+    "kind": "skill",
+    "entry": "SKILL/amazon/zach-search-term-report-analyzer",
+    "status": "PARTIAL",
+    "expected": "播种后可在面板和 MCP 找到并读取正文",
+    "actual": "面板与 MCP 一致，正文 6897 字，附带 9 个文本文件",
+    "dependency": "Ops 临时技能库",
+    "evidence": "tools/results.json#AT-SKILL-amazon.zach-search-term-report-analyzer"
+  },
+  {
+    "id": "AT-FLOW-memory",
+    "kind": "flow",
+    "entry": "FLOW/memory",
+    "status": "PASS",
+    "expected": "MCP 写记忆后搜索和全文回读一致",
+    "actual": "写入 True，匹配 True，回读 True",
+    "dependency": "Ops MCP、内存 HTTP、IvyeaAgent 文件",
+    "evidence": "tools/results.json#AT-FLOW-memory"
+  },
+  {
+    "id": "AT-FLOW-memory-not-found",
+    "kind": "flow",
+    "entry": "FLOW/memory-not-found",
+    "status": "FAIL",
+    "expected": "Agent 返回记忆不存在时 MCP 也应返回 isError=true",
+    "actual": "内部 ok=False，error=not_found，MCP isError=False",
+    "dependency": "Ops MCP、内存 HTTP、IvyeaAgent 文件",
+    "evidence": "tools/results.json#AT-FLOW-memory-not-found"
+  },
+  {
+    "id": "AT-FLOW-card",
+    "kind": "flow",
+    "entry": "FLOW/card",
+    "status": "PASS",
+    "expected": "知识检索结果经 ID 回读原始正文",
+    "actual": "检索命中 3，正文 1519 字",
+    "dependency": "Ops MCP、内存 HTTP、IvyeaAgent 知识卡",
+    "evidence": "tools/results.json#AT-FLOW-card"
+  },
+  {
+    "id": "AT-FLOW-mcp-revoke",
+    "kind": "flow",
+    "entry": "FLOW/mcp-revoke",
+    "status": "PASS",
+    "expected": "撤销后拒绝访问",
+    "actual": "校验撤销状态",
+    "dependency": "Ops MCP 临时令牌",
+    "evidence": "tools/results.json#AT-FLOW-mcp-revoke"
+  },
+  {
+    "id": "AT-SELLER-keyword_traffic",
+    "kind": "tool",
+    "entry": "SELLER/keyword_traffic",
+    "status": "PARTIAL",
+    "expected": "NDJSON 多帧连续请求，缺 Key 明确报错",
+    "actual": "收到 isError=true 及未设置提示，真实响应未验证",
+    "dependency": "卖家精灵 stdio，未配置密钥",
+    "evidence": "tools/results.json#AT-SELLER-keyword_traffic"
+  },
+  {
+    "id": "AT-SELLER-asin_keywords",
+    "kind": "tool",
+    "entry": "SELLER/asin_keywords",
+    "status": "PARTIAL",
+    "expected": "NDJSON 多帧连续请求，缺 Key 明确报错",
+    "actual": "收到 isError=true 及未设置提示，真实响应未验证",
+    "dependency": "卖家精灵 stdio，未配置密钥",
+    "evidence": "tools/results.json#AT-SELLER-asin_keywords"
+  },
+  {
+    "id": "AT-SELLER-keyword_research",
+    "kind": "tool",
+    "entry": "SELLER/keyword_research",
+    "status": "PARTIAL",
+    "expected": "NDJSON 多帧连续请求，缺 Key 明确报错",
+    "actual": "收到 isError=true 及未设置提示，真实响应未验证",
+    "dependency": "卖家精灵 stdio，未配置密钥",
+    "evidence": "tools/results.json#AT-SELLER-keyword_research"
+  },
+  {
+    "id": "AT-SELLER-competitor_keywords",
+    "kind": "tool",
+    "entry": "SELLER/competitor_keywords",
+    "status": "PARTIAL",
+    "expected": "NDJSON 多帧连续请求，缺 Key 明确报错",
+    "actual": "收到 isError=true 及未设置提示，真实响应未验证",
+    "dependency": "卖家精灵 stdio，未配置密钥",
+    "evidence": "tools/results.json#AT-SELLER-competitor_keywords"
+  },
+  {
+    "id": "AT-DESK-desk_read",
+    "kind": "tool",
+    "entry": "DESK/desk_read",
+    "status": "PARTIAL",
+    "expected": "受控窗口读写演练，OCR 未授权及未登记剧本拒绝",
+    "actual": "isError=False，演练响应",
+    "dependency": "模拟窗口，真实桌面 MCP，dry",
+    "evidence": "tools/results.json#AT-DESK-desk_read"
+  },
+  {
+    "id": "AT-DESK-desk_find",
+    "kind": "tool",
+    "entry": "DESK/desk_find",
+    "status": "PARTIAL",
+    "expected": "受控窗口读写演练，OCR 未授权及未登记剧本拒绝",
+    "actual": "isError=False，演练响应",
+    "dependency": "模拟窗口，真实桌面 MCP，dry",
+    "evidence": "tools/results.json#AT-DESK-desk_find"
+  },
+  {
+    "id": "AT-DESK-desk_act",
+    "kind": "tool",
+    "entry": "DESK/desk_act",
+    "status": "PARTIAL",
+    "expected": "受控窗口读写演练，OCR 未授权及未登记剧本拒绝",
+    "actual": "isError=False，演练响应",
+    "dependency": "模拟窗口，真实桌面 MCP，dry",
+    "evidence": "tools/results.json#AT-DESK-desk_act"
+  },
+  {
+    "id": "AT-DESK-desk_ocr",
+    "kind": "tool",
+    "entry": "DESK/desk_ocr",
+    "status": "PARTIAL",
+    "expected": "受控窗口读写演练，OCR 未授权及未登记剧本拒绝",
+    "actual": "isError=True，本机未允许单窗口识别、正在演练或本次已使用一次",
+    "dependency": "模拟窗口，真实桌面 MCP，dry",
+    "evidence": "tools/results.json#AT-DESK-desk_ocr"
+  },
+  {
+    "id": "AT-DESK-desk_check",
+    "kind": "tool",
+    "entry": "DESK/desk_check",
+    "status": "PARTIAL",
+    "expected": "受控窗口读写演练，OCR 未授权及未登记剧本拒绝",
+    "actual": "isError=False，演练响应",
+    "dependency": "模拟窗口，真实桌面 MCP，dry",
+    "evidence": "tools/results.json#AT-DESK-desk_check"
+  },
+  {
+    "id": "AT-DESK-desk_replay",
+    "kind": "tool",
+    "entry": "DESK/desk_replay",
+    "status": "PARTIAL",
+    "expected": "受控窗口读写演练，OCR 未授权及未登记剧本拒绝",
+    "actual": "isError=True，{\"ok\": false, \"error\": \"没有完全匹配的剧本\"}",
+    "dependency": "模拟窗口，真实桌面 MCP，dry",
+    "evidence": "tools/results.json#AT-DESK-desk_replay"
+  },
+  {
+    "id": "AT-OPS-asin.inspect",
+    "kind": "tool",
+    "entry": "OPS/asin.inspect",
+    "status": "PARTIAL",
+    "expected": "抓取 ASIN 页面。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/amazon/asin/inspect",
+    "evidence": "tools/results.json#AT-OPS-asin.inspect"
+  },
+  {
+    "id": "AT-OPS-asin_audit.runners",
+    "kind": "tool",
+    "entry": "OPS/asin_audit.runners",
+    "status": "PARTIAL",
+    "expected": "审计执行器。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 runners",
+    "dependency": "GET /api/amazon/audit/runners",
+    "evidence": "tools/results.json#AT-OPS-asin_audit.runners"
+  },
+  {
+    "id": "AT-OPS-asin_audit.sources",
+    "kind": "tool",
+    "entry": "OPS/asin_audit.sources",
+    "status": "PARTIAL",
+    "expected": "审计数据源。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 sources",
+    "dependency": "GET /api/amazon/audit/sources",
+    "evidence": "tools/results.json#AT-OPS-asin_audit.sources"
+  },
+  {
+    "id": "AT-OPS-asin_audit.start",
+    "kind": "tool",
+    "entry": "OPS/asin_audit.start",
+    "status": "PARTIAL",
+    "expected": "启动 ASIN 审计。目录、参数及五档审批符合登记",
+    "actual": "未公开 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/amazon/audit/start",
+    "evidence": "tools/results.json#AT-OPS-asin_audit.start"
+  },
+  {
+    "id": "AT-OPS-asin_audit.list",
+    "kind": "tool",
+    "entry": "OPS/asin_audit.list",
+    "status": "PARTIAL",
+    "expected": "ASIN 审计列表。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 items,busy",
+    "dependency": "GET /api/amazon/audit/list",
+    "evidence": "tools/results.json#AT-OPS-asin_audit.list"
+  },
+  {
+    "id": "AT-OPS-asin_audit.clear_failed",
+    "kind": "tool",
+    "entry": "OPS/asin_audit.clear_failed",
+    "status": "PARTIAL",
+    "expected": "清理失败审计。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/amazon/audit/clear-failed",
+    "evidence": "tools/results.json#AT-OPS-asin_audit.clear_failed"
+  },
+  {
+    "id": "AT-OPS-asin_audit.cancel",
+    "kind": "tool",
+    "entry": "OPS/asin_audit.cancel",
+    "status": "PARTIAL",
+    "expected": "停止 ASIN 审计。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/amazon/audit/{job_id}/cancel",
+    "evidence": "tools/results.json#AT-OPS-asin_audit.cancel"
+  },
+  {
+    "id": "AT-OPS-asin_audit.delete",
+    "kind": "tool",
+    "entry": "OPS/asin_audit.delete",
+    "status": "PARTIAL",
+    "expected": "删除 ASIN 审计。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "DELETE /api/amazon/audit/{job_id}",
+    "evidence": "tools/results.json#AT-OPS-asin_audit.delete"
+  },
+  {
+    "id": "AT-OPS-asin_audit.get",
+    "kind": "tool",
+    "entry": "OPS/asin_audit.get",
+    "status": "PARTIAL",
+    "expected": "ASIN 审计结果。目录、参数及五档审批符合登记",
+    "actual": "未公开 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/amazon/audit/{job_id}",
+    "evidence": "tools/results.json#AT-OPS-asin_audit.get"
+  },
+  {
+    "id": "AT-OPS-asin_audit.download",
+    "kind": "tool",
+    "entry": "OPS/asin_audit.download",
+    "status": "PARTIAL",
+    "expected": "下载 ASIN 审计。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/amazon/audit/{job_id}/download",
+    "evidence": "tools/results.json#AT-OPS-asin_audit.download"
+  },
+  {
+    "id": "AT-OPS-ad_audit.runners",
+    "kind": "tool",
+    "entry": "OPS/ad_audit.runners",
+    "status": "PARTIAL",
+    "expected": "广告审计执行器。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 runners",
+    "dependency": "GET /api/ad-audit/runners",
+    "evidence": "tools/results.json#AT-OPS-ad_audit.runners"
+  },
+  {
+    "id": "AT-OPS-ad_audit.upload",
+    "kind": "tool",
+    "entry": "OPS/ad_audit.upload",
+    "status": "PARTIAL",
+    "expected": "上传广告报表。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/ad-audit/upload",
+    "evidence": "tools/results.json#AT-OPS-ad_audit.upload"
+  },
+  {
+    "id": "AT-OPS-ad_audit.remove_source",
+    "kind": "tool",
+    "entry": "OPS/ad_audit.remove_source",
+    "status": "PARTIAL",
+    "expected": "移除报表。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "DELETE /api/ad-audit/{job_id}/source/{source_id}",
+    "evidence": "tools/results.json#AT-OPS-ad_audit.remove_source"
+  },
+  {
+    "id": "AT-OPS-ad_audit.edit_source",
+    "kind": "tool",
+    "entry": "OPS/ad_audit.edit_source",
+    "status": "PARTIAL",
+    "expected": "编辑报表信息。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "PATCH /api/ad-audit/{job_id}/source/{source_id}",
+    "evidence": "tools/results.json#AT-OPS-ad_audit.edit_source"
+  },
+  {
+    "id": "AT-OPS-ad_audit.start",
+    "kind": "tool",
+    "entry": "OPS/ad_audit.start",
+    "status": "PARTIAL",
+    "expected": "启动广告审计。目录、参数及五档审批符合登记",
+    "actual": "未公开 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/ad-audit/start",
+    "evidence": "tools/results.json#AT-OPS-ad_audit.start"
+  },
+  {
+    "id": "AT-OPS-ad_audit.list",
+    "kind": "tool",
+    "entry": "OPS/ad_audit.list",
+    "status": "PARTIAL",
+    "expected": "广告审计列表。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 items,busy",
+    "dependency": "GET /api/ad-audit/list",
+    "evidence": "tools/results.json#AT-OPS-ad_audit.list"
+  },
+  {
+    "id": "AT-OPS-ad_audit.clear_failed",
+    "kind": "tool",
+    "entry": "OPS/ad_audit.clear_failed",
+    "status": "PARTIAL",
+    "expected": "清理失败广告审计。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/ad-audit/clear-failed",
+    "evidence": "tools/results.json#AT-OPS-ad_audit.clear_failed"
+  },
+  {
+    "id": "AT-OPS-ad_audit.cancel",
+    "kind": "tool",
+    "entry": "OPS/ad_audit.cancel",
+    "status": "PARTIAL",
+    "expected": "停止广告审计。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/ad-audit/{job_id}/cancel",
+    "evidence": "tools/results.json#AT-OPS-ad_audit.cancel"
+  },
+  {
+    "id": "AT-OPS-ad_audit.delete",
+    "kind": "tool",
+    "entry": "OPS/ad_audit.delete",
+    "status": "PARTIAL",
+    "expected": "删除广告审计。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "DELETE /api/ad-audit/{job_id}",
+    "evidence": "tools/results.json#AT-OPS-ad_audit.delete"
+  },
+  {
+    "id": "AT-OPS-ad_audit.get",
+    "kind": "tool",
+    "entry": "OPS/ad_audit.get",
+    "status": "PARTIAL",
+    "expected": "广告审计结果。目录、参数及五档审批符合登记",
+    "actual": "未公开 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/ad-audit/{job_id}",
+    "evidence": "tools/results.json#AT-OPS-ad_audit.get"
+  },
+  {
+    "id": "AT-OPS-ad_audit.evidence",
+    "kind": "tool",
+    "entry": "OPS/ad_audit.evidence",
+    "status": "PARTIAL",
+    "expected": "广告审计证据。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/ad-audit/{job_id}/evidence",
+    "evidence": "tools/results.json#AT-OPS-ad_audit.evidence"
+  },
+  {
+    "id": "AT-OPS-ad_audit.download",
+    "kind": "tool",
+    "entry": "OPS/ad_audit.download",
+    "status": "PARTIAL",
+    "expected": "下载广告审计。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/ad-audit/{job_id}/download",
+    "evidence": "tools/results.json#AT-OPS-ad_audit.download"
+  },
+  {
+    "id": "AT-OPS-monitor.snapshot",
+    "kind": "tool",
+    "entry": "OPS/monitor.snapshot",
+    "status": "PARTIAL",
+    "expected": "服务器快照。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/monitor/snapshot",
+    "evidence": "tools/results.json#AT-OPS-monitor.snapshot"
+  },
+  {
+    "id": "AT-OPS-monitor.services",
+    "kind": "tool",
+    "entry": "OPS/monitor.services",
+    "status": "PARTIAL",
+    "expected": "服务状态。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/monitor/services",
+    "evidence": "tools/results.json#AT-OPS-monitor.services"
+  },
+  {
+    "id": "AT-OPS-monitor.logs",
+    "kind": "tool",
+    "entry": "OPS/monitor.logs",
+    "status": "PARTIAL",
+    "expected": "访问日志。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/monitor/logs",
+    "evidence": "tools/results.json#AT-OPS-monitor.logs"
+  },
+  {
+    "id": "AT-OPS-monitor.processes",
+    "kind": "tool",
+    "entry": "OPS/monitor.processes",
+    "status": "PARTIAL",
+    "expected": "进程列表。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/monitor/processes",
+    "evidence": "tools/results.json#AT-OPS-monitor.processes"
+  },
+  {
+    "id": "AT-OPS-monitor.stop",
+    "kind": "tool",
+    "entry": "OPS/monitor.stop",
+    "status": "PASS",
+    "expected": "停止进程/服务。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/monitor/processes/stop",
+    "evidence": "tools/results.json#AT-OPS-monitor.stop"
+  },
+  {
+    "id": "AT-OPS-monitor.start",
+    "kind": "tool",
+    "entry": "OPS/monitor.start",
+    "status": "PASS",
+    "expected": "启动服务。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/monitor/processes/start",
+    "evidence": "tools/results.json#AT-OPS-monitor.start"
+  },
+  {
+    "id": "AT-OPS-monitor.token_usage",
+    "kind": "tool",
+    "entry": "OPS/monitor.token_usage",
+    "status": "PARTIAL",
+    "expected": "Token 用量。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/monitor/token-usage",
+    "evidence": "tools/results.json#AT-OPS-monitor.token_usage"
+  },
+  {
+    "id": "AT-OPS-monitor.quota",
+    "kind": "tool",
+    "entry": "OPS/monitor.quota",
+    "status": "PARTIAL",
+    "expected": "AI 额度。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/monitor/quota",
+    "evidence": "tools/results.json#AT-OPS-monitor.quota"
+  },
+  {
+    "id": "AT-OPS-monitor.quota_refresh",
+    "kind": "tool",
+    "entry": "OPS/monitor.quota_refresh",
+    "status": "PARTIAL",
+    "expected": "刷新 AI 额度。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/monitor/quota/refresh",
+    "evidence": "tools/results.json#AT-OPS-monitor.quota_refresh"
+  },
+  {
+    "id": "AT-OPS-monitor.quota_settings",
+    "kind": "tool",
+    "entry": "OPS/monitor.quota_settings",
+    "status": "PARTIAL",
+    "expected": "改额度监控设置。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/monitor/quota/settings",
+    "evidence": "tools/results.json#AT-OPS-monitor.quota_settings"
+  },
+  {
+    "id": "AT-OPS-monitor.accounts",
+    "kind": "tool",
+    "entry": "OPS/monitor.accounts",
+    "status": "PARTIAL",
+    "expected": "AI 命令行账号。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/monitor/accounts",
+    "evidence": "tools/results.json#AT-OPS-monitor.accounts"
+  },
+  {
+    "id": "AT-OPS-monitor.accounts_refresh",
+    "kind": "tool",
+    "entry": "OPS/monitor.accounts_refresh",
+    "status": "PARTIAL",
+    "expected": "刷新各账号额度。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/monitor/accounts/refresh",
+    "evidence": "tools/results.json#AT-OPS-monitor.accounts_refresh"
+  },
+  {
+    "id": "AT-OPS-monitor.accounts_settings",
+    "kind": "tool",
+    "entry": "OPS/monitor.accounts_settings",
+    "status": "PARTIAL",
+    "expected": "改自动切换设置。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/monitor/accounts/settings",
+    "evidence": "tools/results.json#AT-OPS-monitor.accounts_settings"
+  },
+  {
+    "id": "AT-OPS-monitor.accounts_login_cancel",
+    "kind": "tool",
+    "entry": "OPS/monitor.accounts_login_cancel",
+    "status": "PARTIAL",
+    "expected": "取消登录。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "DELETE /api/monitor/accounts/login/{login_id}",
+    "evidence": "tools/results.json#AT-OPS-monitor.accounts_login_cancel"
+  },
+  {
+    "id": "AT-OPS-monitor.accounts_login",
+    "kind": "tool",
+    "entry": "OPS/monitor.accounts_login",
+    "status": "PASS",
+    "expected": "登录新账号。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/monitor/accounts/{provider}/login",
+    "evidence": "tools/results.json#AT-OPS-monitor.accounts_login"
+  },
+  {
+    "id": "AT-OPS-monitor.accounts_terminal_hook",
+    "kind": "tool",
+    "entry": "OPS/monitor.accounts_terminal_hook",
+    "status": "PARTIAL",
+    "expected": "终端会话撞上限自动续。目录、参数及五档审批符合登记",
+    "actual": "可发现 R3。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/monitor/accounts/{provider}/terminal-hook",
+    "evidence": "tools/results.json#AT-OPS-monitor.accounts_terminal_hook"
+  },
+  {
+    "id": "AT-OPS-monitor.accounts_switch",
+    "kind": "tool",
+    "entry": "OPS/monitor.accounts_switch",
+    "status": "PARTIAL",
+    "expected": "切换账号。目录、参数及五档审批符合登记",
+    "actual": "可发现 R3。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/monitor/accounts/{provider}/{account_id}/switch",
+    "evidence": "tools/results.json#AT-OPS-monitor.accounts_switch"
+  },
+  {
+    "id": "AT-OPS-monitor.accounts_rename",
+    "kind": "tool",
+    "entry": "OPS/monitor.accounts_rename",
+    "status": "PARTIAL",
+    "expected": "给账号改备注名。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/monitor/accounts/{provider}/{account_id}/name",
+    "evidence": "tools/results.json#AT-OPS-monitor.accounts_rename"
+  },
+  {
+    "id": "AT-OPS-monitor.accounts_remove",
+    "kind": "tool",
+    "entry": "OPS/monitor.accounts_remove",
+    "status": "PARTIAL",
+    "expected": "移除账号。目录、参数及五档审批符合登记",
+    "actual": "可发现 R3。五档判定一致。调用返回 approval_required ",
+    "dependency": "DELETE /api/monitor/accounts/{provider}/{account_id}",
+    "evidence": "tools/results.json#AT-OPS-monitor.accounts_remove"
+  },
+  {
+    "id": "AT-OPS-skill.stats",
+    "kind": "tool",
+    "entry": "OPS/skill.stats",
+    "status": "PARTIAL",
+    "expected": "技能库概况。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 total_skills,total_size_bytes,categories,recently_edited",
+    "dependency": "GET /api/skill/stats",
+    "evidence": "tools/results.json#AT-OPS-skill.stats"
+  },
+  {
+    "id": "AT-OPS-skill.list",
+    "kind": "tool",
+    "entry": "OPS/skill.list",
+    "status": "PARTIAL",
+    "expected": "技能列表。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 skills,total",
+    "dependency": "GET /api/skill/list",
+    "evidence": "tools/results.json#AT-OPS-skill.list"
+  },
+  {
+    "id": "AT-OPS-skill.get",
+    "kind": "tool",
+    "entry": "OPS/skill.get",
+    "status": "PARTIAL",
+    "expected": "技能详情。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/skill/item/{name:path}",
+    "evidence": "tools/results.json#AT-OPS-skill.get"
+  },
+  {
+    "id": "AT-OPS-skill.read_file",
+    "kind": "tool",
+    "entry": "OPS/skill.read_file",
+    "status": "PARTIAL",
+    "expected": "读技能文件。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/skill/file/{name:path}",
+    "evidence": "tools/results.json#AT-OPS-skill.read_file"
+  },
+  {
+    "id": "AT-OPS-skill.create",
+    "kind": "tool",
+    "entry": "OPS/skill.create",
+    "status": "PARTIAL",
+    "expected": "新建技能。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/skill/item",
+    "evidence": "tools/results.json#AT-OPS-skill.create"
+  },
+  {
+    "id": "AT-OPS-skill.update",
+    "kind": "tool",
+    "entry": "OPS/skill.update",
+    "status": "PARTIAL",
+    "expected": "修改技能。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "PUT /api/skill/item/{name:path}",
+    "evidence": "tools/results.json#AT-OPS-skill.update"
+  },
+  {
+    "id": "AT-OPS-skill.rename",
+    "kind": "tool",
+    "entry": "OPS/skill.rename",
+    "status": "PARTIAL",
+    "expected": "重命名技能。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/skill/item/{name:path}/rename",
+    "evidence": "tools/results.json#AT-OPS-skill.rename"
+  },
+  {
+    "id": "AT-OPS-skill.delete",
+    "kind": "tool",
+    "entry": "OPS/skill.delete",
+    "status": "PARTIAL",
+    "expected": "删除技能。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "DELETE /api/skill/item/{name:path}",
+    "evidence": "tools/results.json#AT-OPS-skill.delete"
+  },
+  {
+    "id": "AT-OPS-skill.write_file",
+    "kind": "tool",
+    "entry": "OPS/skill.write_file",
+    "status": "PARTIAL",
+    "expected": "写技能文件。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "PUT /api/skill/file/{name:path}",
+    "evidence": "tools/results.json#AT-OPS-skill.write_file"
+  },
+  {
+    "id": "AT-OPS-skill.delete_file",
+    "kind": "tool",
+    "entry": "OPS/skill.delete_file",
+    "status": "PARTIAL",
+    "expected": "删技能文件。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "DELETE /api/skill/file/{name:path}",
+    "evidence": "tools/results.json#AT-OPS-skill.delete_file"
+  },
+  {
+    "id": "AT-OPS-skill.snapshot",
+    "kind": "tool",
+    "entry": "OPS/skill.snapshot",
+    "status": "PARTIAL",
+    "expected": "技能快照。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/skill/snapshots",
+    "evidence": "tools/results.json#AT-OPS-skill.snapshot"
+  },
+  {
+    "id": "AT-OPS-skill.snapshots",
+    "kind": "tool",
+    "entry": "OPS/skill.snapshots",
+    "status": "PARTIAL",
+    "expected": "技能快照列表。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/skill/snapshots",
+    "evidence": "tools/results.json#AT-OPS-skill.snapshots"
+  },
+  {
+    "id": "AT-OPS-skill.snapshot_diff",
+    "kind": "tool",
+    "entry": "OPS/skill.snapshot_diff",
+    "status": "PARTIAL",
+    "expected": "快照对比。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/skill/snapshots/{snapshot_id}/diff",
+    "evidence": "tools/results.json#AT-OPS-skill.snapshot_diff"
+  },
+  {
+    "id": "AT-OPS-skill.snapshot_restore",
+    "kind": "tool",
+    "entry": "OPS/skill.snapshot_restore",
+    "status": "PARTIAL",
+    "expected": "恢复快照。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/skill/snapshots/{snapshot_id}/restore",
+    "evidence": "tools/results.json#AT-OPS-skill.snapshot_restore"
+  },
+  {
+    "id": "AT-OPS-skill.snapshot_delete",
+    "kind": "tool",
+    "entry": "OPS/skill.snapshot_delete",
+    "status": "PARTIAL",
+    "expected": "删除快照。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "DELETE /api/skill/snapshots/{snapshot_id}",
+    "evidence": "tools/results.json#AT-OPS-skill.snapshot_delete"
+  },
+  {
+    "id": "AT-OPS-skill.import_github",
+    "kind": "tool",
+    "entry": "OPS/skill.import_github",
+    "status": "PARTIAL",
+    "expected": "从 GitHub 导入技能。目录、参数及五档审批符合登记",
+    "actual": "可发现 R3。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/skill/import/github",
+    "evidence": "tools/results.json#AT-OPS-skill.import_github"
+  },
+  {
+    "id": "AT-OPS-skill.trash",
+    "kind": "tool",
+    "entry": "OPS/skill.trash",
+    "status": "PARTIAL",
+    "expected": "技能回收站。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 列表 0 项",
+    "dependency": "GET /api/skill/trash",
+    "evidence": "tools/results.json#AT-OPS-skill.trash"
+  },
+  {
+    "id": "AT-OPS-skill.trash_restore",
+    "kind": "tool",
+    "entry": "OPS/skill.trash_restore",
+    "status": "PARTIAL",
+    "expected": "恢复技能。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/skill/trash/{trash_id}/restore",
+    "evidence": "tools/results.json#AT-OPS-skill.trash_restore"
+  },
+  {
+    "id": "AT-OPS-skill.trash_purge",
+    "kind": "tool",
+    "entry": "OPS/skill.trash_purge",
+    "status": "PASS",
+    "expected": "彻底删除技能。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "DELETE /api/skill/trash/{trash_id}",
+    "evidence": "tools/results.json#AT-OPS-skill.trash_purge"
+  },
+  {
+    "id": "AT-OPS-skill.audit",
+    "kind": "tool",
+    "entry": "OPS/skill.audit",
+    "status": "PARTIAL",
+    "expected": "技能操作记录。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 列表 0 项",
+    "dependency": "GET /api/skill/audit",
+    "evidence": "tools/results.json#AT-OPS-skill.audit"
+  },
+  {
+    "id": "AT-OPS-skill.settings",
+    "kind": "tool",
+    "entry": "OPS/skill.settings",
+    "status": "PARTIAL",
+    "expected": "技能库设置。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 snapshot_retention,trash_ttl_days,autosave_debounce_ms,theme",
+    "dependency": "GET /api/skill/settings",
+    "evidence": "tools/results.json#AT-OPS-skill.settings"
+  },
+  {
+    "id": "AT-OPS-skill.settings_update",
+    "kind": "tool",
+    "entry": "OPS/skill.settings_update",
+    "status": "PARTIAL",
+    "expected": "修改技能库设置。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "PUT /api/skill/settings",
+    "evidence": "tools/results.json#AT-OPS-skill.settings_update"
+  },
+  {
+    "id": "AT-OPS-skill.generate",
+    "kind": "tool",
+    "entry": "OPS/skill.generate",
+    "status": "PARTIAL",
+    "expected": "一句话生成技能。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/skill/generate-from-idea",
+    "evidence": "tools/results.json#AT-OPS-skill.generate"
+  },
+  {
+    "id": "AT-OPS-skill.architect_plan",
+    "kind": "tool",
+    "entry": "OPS/skill.architect_plan",
+    "status": "PARTIAL",
+    "expected": "技能规划。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/skill/architect/plan",
+    "evidence": "tools/results.json#AT-OPS-skill.architect_plan"
+  },
+  {
+    "id": "AT-OPS-skill.architect_generate",
+    "kind": "tool",
+    "entry": "OPS/skill.architect_generate",
+    "status": "PARTIAL",
+    "expected": "按规划生成技能。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/skill/architect/generate",
+    "evidence": "tools/results.json#AT-OPS-skill.architect_generate"
+  },
+  {
+    "id": "AT-OPS-skill.architect_oneshot",
+    "kind": "tool",
+    "entry": "OPS/skill.architect_oneshot",
+    "status": "PARTIAL",
+    "expected": "快速生成技能。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/skill/architect/oneshot",
+    "evidence": "tools/results.json#AT-OPS-skill.architect_oneshot"
+  },
+  {
+    "id": "AT-OPS-skill.architect_prompts",
+    "kind": "tool",
+    "entry": "OPS/skill.architect_prompts",
+    "status": "PARTIAL",
+    "expected": "技能生成提示词。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 01_understand,02_plan,03_review,04_optimize,05_generate,repair",
+    "dependency": "GET /api/skill/architect/prompts",
+    "evidence": "tools/results.json#AT-OPS-skill.architect_prompts"
+  },
+  {
+    "id": "AT-OPS-skill.agent_sync_status",
+    "kind": "tool",
+    "entry": "OPS/skill.agent_sync_status",
+    "status": "PARTIAL",
+    "expected": "技能挂载状态。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 domains,roots,registered,count",
+    "dependency": "GET /api/skill/agent-sync",
+    "evidence": "tools/results.json#AT-OPS-skill.agent_sync_status"
+  },
+  {
+    "id": "AT-OPS-skill.agent_sync",
+    "kind": "tool",
+    "entry": "OPS/skill.agent_sync",
+    "status": "PARTIAL",
+    "expected": "重新挂载技能库。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/skill/agent-sync",
+    "evidence": "tools/results.json#AT-OPS-skill.agent_sync"
+  },
+  {
+    "id": "AT-OPS-skill_market.status",
+    "kind": "tool",
+    "entry": "OPS/skill_market.status",
+    "status": "PARTIAL",
+    "expected": "能力市场状态。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 enabled,url,installed,allow_class_b",
+    "dependency": "GET /api/skill-market/status",
+    "evidence": "tools/results.json#AT-OPS-skill_market.status"
+  },
+  {
+    "id": "AT-OPS-skill_market.detail",
+    "kind": "tool",
+    "entry": "OPS/skill_market.detail",
+    "status": "PARTIAL",
+    "expected": "市场技能详情。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/skill-market/skills/{slug:path}/detail",
+    "evidence": "tools/results.json#AT-OPS-skill_market.detail"
+  },
+  {
+    "id": "AT-OPS-skill_market.search",
+    "kind": "tool",
+    "entry": "OPS/skill_market.search",
+    "status": "PARTIAL",
+    "expected": "搜索能力市场。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 permission_denied 403",
+    "dependency": "GET /api/skill-market/skills",
+    "evidence": "tools/results.json#AT-OPS-skill_market.search"
+  },
+  {
+    "id": "AT-OPS-skill_market.download",
+    "kind": "tool",
+    "entry": "OPS/skill_market.download",
+    "status": "PARTIAL",
+    "expected": "下载技能包。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/skill-market/skills/{slug:path}/{version}/download",
+    "evidence": "tools/results.json#AT-OPS-skill_market.download"
+  },
+  {
+    "id": "AT-OPS-skill_market.preview",
+    "kind": "tool",
+    "entry": "OPS/skill_market.preview",
+    "status": "PARTIAL",
+    "expected": "安装前检查。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/skill-market/preview",
+    "evidence": "tools/results.json#AT-OPS-skill_market.preview"
+  },
+  {
+    "id": "AT-OPS-skill_market.install",
+    "kind": "tool",
+    "entry": "OPS/skill_market.install",
+    "status": "PARTIAL",
+    "expected": "安装市场技能。目录、参数及五档审批符合登记",
+    "actual": "可发现 R3。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/skill-market/install",
+    "evidence": "tools/results.json#AT-OPS-skill_market.install"
+  },
+  {
+    "id": "AT-OPS-skill_market.uninstall",
+    "kind": "tool",
+    "entry": "OPS/skill_market.uninstall",
+    "status": "PARTIAL",
+    "expected": "卸载市场技能。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/skill-market/uninstall",
+    "evidence": "tools/results.json#AT-OPS-skill_market.uninstall"
+  },
+  {
+    "id": "AT-OPS-notify.config",
+    "kind": "tool",
+    "entry": "OPS/notify.config",
+    "status": "PARTIAL",
+    "expected": "通知配置。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 events,default_events,enabled_events,webhook_set,channel",
+    "dependency": "GET /api/notify/config",
+    "evidence": "tools/results.json#AT-OPS-notify.config"
+  },
+  {
+    "id": "AT-OPS-notify.test",
+    "kind": "tool",
+    "entry": "OPS/notify.test",
+    "status": "PARTIAL",
+    "expected": "发测试通知。目录、参数及五档审批符合登记",
+    "actual": "可发现 R3。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/notify/test",
+    "evidence": "tools/results.json#AT-OPS-notify.test"
+  },
+  {
+    "id": "AT-OPS-notify.budget",
+    "kind": "tool",
+    "entry": "OPS/notify.budget",
+    "status": "PARTIAL",
+    "expected": "AI 预算。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 month,limit_usd,spend_usd,total_tokens,ratio,level",
+    "dependency": "GET /api/notify/budget",
+    "evidence": "tools/results.json#AT-OPS-notify.budget"
+  },
+  {
+    "id": "AT-OPS-notify.budget_summary",
+    "kind": "tool",
+    "entry": "OPS/notify.budget_summary",
+    "status": "PARTIAL",
+    "expected": "AI 预算简报。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 month,limit_usd,spend_usd,total_tokens,ratio,level",
+    "dependency": "GET /api/notify/budget/summary",
+    "evidence": "tools/results.json#AT-OPS-notify.budget_summary"
+  },
+  {
+    "id": "AT-OPS-brain.overview",
+    "kind": "tool",
+    "entry": "OPS/brain.overview",
+    "status": "PARTIAL",
+    "expected": "知识库概况。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 ready,embed_configured,stats,brain_root,gbrain_bin,doctor_status",
+    "dependency": "GET /api/brain/overview",
+    "evidence": "tools/results.json#AT-OPS-brain.overview"
+  },
+  {
+    "id": "AT-OPS-brain.stats",
+    "kind": "tool",
+    "entry": "OPS/brain.stats",
+    "status": "PARTIAL",
+    "expected": "知识库统计。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 documents,chunks,source",
+    "dependency": "GET /api/brain/stats",
+    "evidence": "tools/results.json#AT-OPS-brain.stats"
+  },
+  {
+    "id": "AT-OPS-brain.doctor",
+    "kind": "tool",
+    "entry": "OPS/brain.doctor",
+    "status": "PARTIAL",
+    "expected": "知识库体检。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 status,checks,hint",
+    "dependency": "GET /api/brain/doctor",
+    "evidence": "tools/results.json#AT-OPS-brain.doctor"
+  },
+  {
+    "id": "AT-OPS-brain.search",
+    "kind": "tool",
+    "entry": "OPS/brain.search",
+    "status": "PARTIAL",
+    "expected": "搜索知识库。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/brain/search",
+    "evidence": "tools/results.json#AT-OPS-brain.search"
+  },
+  {
+    "id": "AT-OPS-brain.page",
+    "kind": "tool",
+    "entry": "OPS/brain.page",
+    "status": "PARTIAL",
+    "expected": "读知识页。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/brain/page/{slug:path}",
+    "evidence": "tools/results.json#AT-OPS-brain.page"
+  },
+  {
+    "id": "AT-OPS-brain.files",
+    "kind": "tool",
+    "entry": "OPS/brain.files",
+    "status": "PARTIAL",
+    "expected": "知识库文件。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 http_error 400",
+    "dependency": "GET /api/brain/files",
+    "evidence": "tools/results.json#AT-OPS-brain.files"
+  },
+  {
+    "id": "AT-OPS-brain.read_file",
+    "kind": "tool",
+    "entry": "OPS/brain.read_file",
+    "status": "PARTIAL",
+    "expected": "读知识库文件。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/brain/file",
+    "evidence": "tools/results.json#AT-OPS-brain.read_file"
+  },
+  {
+    "id": "AT-OPS-brain.write_file",
+    "kind": "tool",
+    "entry": "OPS/brain.write_file",
+    "status": "PARTIAL",
+    "expected": "写知识库文件。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "PUT /api/brain/file",
+    "evidence": "tools/results.json#AT-OPS-brain.write_file"
+  },
+  {
+    "id": "AT-OPS-brain.delete_file",
+    "kind": "tool",
+    "entry": "OPS/brain.delete_file",
+    "status": "PARTIAL",
+    "expected": "删知识库文件。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "DELETE /api/brain/file",
+    "evidence": "tools/results.json#AT-OPS-brain.delete_file"
+  },
+  {
+    "id": "AT-OPS-brain.reindex",
+    "kind": "tool",
+    "entry": "OPS/brain.reindex",
+    "status": "PARTIAL",
+    "expected": "重建索引。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/brain/import",
+    "evidence": "tools/results.json#AT-OPS-brain.reindex"
+  },
+  {
+    "id": "AT-OPS-brain.git_status",
+    "kind": "tool",
+    "entry": "OPS/brain.git_status",
+    "status": "PARTIAL",
+    "expected": "知识库版本状态。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 dirty,status",
+    "dependency": "GET /api/brain/git/status",
+    "evidence": "tools/results.json#AT-OPS-brain.git_status"
+  },
+  {
+    "id": "AT-OPS-brain.upload",
+    "kind": "tool",
+    "entry": "OPS/brain.upload",
+    "status": "PARTIAL",
+    "expected": "上传资料。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/brain/upload",
+    "evidence": "tools/results.json#AT-OPS-brain.upload"
+  },
+  {
+    "id": "AT-OPS-brain.uploads",
+    "kind": "tool",
+    "entry": "OPS/brain.uploads",
+    "status": "PARTIAL",
+    "expected": "上传记录。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 uploads",
+    "dependency": "GET /api/brain/uploads",
+    "evidence": "tools/results.json#AT-OPS-brain.uploads"
+  },
+  {
+    "id": "AT-OPS-brain.ingest_text",
+    "kind": "tool",
+    "entry": "OPS/brain.ingest_text",
+    "status": "PARTIAL",
+    "expected": "文本入库。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/brain/ingest/text",
+    "evidence": "tools/results.json#AT-OPS-brain.ingest_text"
+  },
+  {
+    "id": "AT-OPS-brain.ingest_url",
+    "kind": "tool",
+    "entry": "OPS/brain.ingest_url",
+    "status": "PARTIAL",
+    "expected": "网页入库。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/brain/ingest/url",
+    "evidence": "tools/results.json#AT-OPS-brain.ingest_url"
+  },
+  {
+    "id": "AT-OPS-listing.job",
+    "kind": "tool",
+    "entry": "OPS/listing.job",
+    "status": "PARTIAL",
+    "expected": "Listing 任务。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/listing/jobs/{job_id}",
+    "evidence": "tools/results.json#AT-OPS-listing.job"
+  },
+  {
+    "id": "AT-OPS-listing.project_jobs",
+    "kind": "tool",
+    "entry": "OPS/listing.project_jobs",
+    "status": "PARTIAL",
+    "expected": "项目任务。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/listing/projects/{project_id}/jobs",
+    "evidence": "tools/results.json#AT-OPS-listing.project_jobs"
+  },
+  {
+    "id": "AT-OPS-listing.projects",
+    "kind": "tool",
+    "entry": "OPS/listing.projects",
+    "status": "PARTIAL",
+    "expected": "Listing 项目列表。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 列表 0 项",
+    "dependency": "GET /api/listing/projects",
+    "evidence": "tools/results.json#AT-OPS-listing.projects"
+  },
+  {
+    "id": "AT-OPS-listing.create_project",
+    "kind": "tool",
+    "entry": "OPS/listing.create_project",
+    "status": "PARTIAL",
+    "expected": "新建 Listing 项目。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/listing/projects",
+    "evidence": "tools/results.json#AT-OPS-listing.create_project"
+  },
+  {
+    "id": "AT-OPS-listing.project",
+    "kind": "tool",
+    "entry": "OPS/listing.project",
+    "status": "PARTIAL",
+    "expected": "Listing 项目详情。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/listing/projects/{project_id}",
+    "evidence": "tools/results.json#AT-OPS-listing.project"
+  },
+  {
+    "id": "AT-OPS-listing.delete_project",
+    "kind": "tool",
+    "entry": "OPS/listing.delete_project",
+    "status": "PARTIAL",
+    "expected": "删除 Listing 项目。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "DELETE /api/listing/projects/{project_id}",
+    "evidence": "tools/results.json#AT-OPS-listing.delete_project"
+  },
+  {
+    "id": "AT-OPS-listing.set_product_info",
+    "kind": "tool",
+    "entry": "OPS/listing.set_product_info",
+    "status": "PARTIAL",
+    "expected": "填写产品信息。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/listing/projects/{project_id}/product-info",
+    "evidence": "tools/results.json#AT-OPS-listing.set_product_info"
+  },
+  {
+    "id": "AT-OPS-listing.upload_image",
+    "kind": "tool",
+    "entry": "OPS/listing.upload_image",
+    "status": "PARTIAL",
+    "expected": "上传产品图。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/listing/projects/{project_id}/upload-image",
+    "evidence": "tools/results.json#AT-OPS-listing.upload_image"
+  },
+  {
+    "id": "AT-OPS-listing.reference_images",
+    "kind": "tool",
+    "entry": "OPS/listing.reference_images",
+    "status": "PARTIAL",
+    "expected": "参考图列表。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/listing/projects/{project_id}/reference-images",
+    "evidence": "tools/results.json#AT-OPS-listing.reference_images"
+  },
+  {
+    "id": "AT-OPS-listing.set_image_role",
+    "kind": "tool",
+    "entry": "OPS/listing.set_image_role",
+    "status": "PARTIAL",
+    "expected": "设产品图角色。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/listing/projects/{project_id}/uploaded-image/{filename}/role",
+    "evidence": "tools/results.json#AT-OPS-listing.set_image_role"
+  },
+  {
+    "id": "AT-OPS-listing.delete_image",
+    "kind": "tool",
+    "entry": "OPS/listing.delete_image",
+    "status": "PARTIAL",
+    "expected": "删参考图。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "DELETE /api/listing/projects/{project_id}/uploaded-image/{filename}",
+    "evidence": "tools/results.json#AT-OPS-listing.delete_image"
+  },
+  {
+    "id": "AT-OPS-listing.scrape",
+    "kind": "tool",
+    "entry": "OPS/listing.scrape",
+    "status": "PARTIAL",
+    "expected": "采集 Listing。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/listing/projects/{project_id}/scrape",
+    "evidence": "tools/results.json#AT-OPS-listing.scrape"
+  },
+  {
+    "id": "AT-OPS-listing.analyze",
+    "kind": "tool",
+    "entry": "OPS/listing.analyze",
+    "status": "PARTIAL",
+    "expected": "AI 分析产品。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/listing/projects/{project_id}/ai-analyze",
+    "evidence": "tools/results.json#AT-OPS-listing.analyze"
+  },
+  {
+    "id": "AT-OPS-listing.generate_copy",
+    "kind": "tool",
+    "entry": "OPS/listing.generate_copy",
+    "status": "PARTIAL",
+    "expected": "生成 Listing 文案。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/listing/projects/{project_id}/copy",
+    "evidence": "tools/results.json#AT-OPS-listing.generate_copy"
+  },
+  {
+    "id": "AT-OPS-listing.copy_jobs",
+    "kind": "tool",
+    "entry": "OPS/listing.copy_jobs",
+    "status": "PARTIAL",
+    "expected": "文案任务列表。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 列表 0 项",
+    "dependency": "GET /api/listing/copy-jobs",
+    "evidence": "tools/results.json#AT-OPS-listing.copy_jobs"
+  },
+  {
+    "id": "AT-OPS-listing.create_copy_job",
+    "kind": "tool",
+    "entry": "OPS/listing.create_copy_job",
+    "status": "PARTIAL",
+    "expected": "新建文案任务。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/listing/copy-jobs",
+    "evidence": "tools/results.json#AT-OPS-listing.create_copy_job"
+  },
+  {
+    "id": "AT-OPS-listing.copy_job_images",
+    "kind": "tool",
+    "entry": "OPS/listing.copy_job_images",
+    "status": "PARTIAL",
+    "expected": "文案任务传图。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/listing/copy-jobs/{job_id}/images",
+    "evidence": "tools/results.json#AT-OPS-listing.copy_job_images"
+  },
+  {
+    "id": "AT-OPS-listing.start_copy_job",
+    "kind": "tool",
+    "entry": "OPS/listing.start_copy_job",
+    "status": "PARTIAL",
+    "expected": "启动文案任务。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/listing/copy-jobs/{job_id}/start",
+    "evidence": "tools/results.json#AT-OPS-listing.start_copy_job"
+  },
+  {
+    "id": "AT-OPS-listing.copy_job",
+    "kind": "tool",
+    "entry": "OPS/listing.copy_job",
+    "status": "PARTIAL",
+    "expected": "文案任务结果。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/listing/copy-jobs/{job_id}",
+    "evidence": "tools/results.json#AT-OPS-listing.copy_job"
+  },
+  {
+    "id": "AT-OPS-listing.delete_copy_job",
+    "kind": "tool",
+    "entry": "OPS/listing.delete_copy_job",
+    "status": "PARTIAL",
+    "expected": "删文案任务。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "DELETE /api/listing/copy-jobs/{job_id}",
+    "evidence": "tools/results.json#AT-OPS-listing.delete_copy_job"
+  },
+  {
+    "id": "AT-OPS-listing.plan_images",
+    "kind": "tool",
+    "entry": "OPS/listing.plan_images",
+    "status": "PARTIAL",
+    "expected": "策划套图。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/listing/projects/{project_id}/plan-image-set",
+    "evidence": "tools/results.json#AT-OPS-listing.plan_images"
+  },
+  {
+    "id": "AT-OPS-listing.save_creative_set",
+    "kind": "tool",
+    "entry": "OPS/listing.save_creative_set",
+    "status": "PARTIAL",
+    "expected": "保存套图编辑。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/listing/projects/{project_id}/creative-set",
+    "evidence": "tools/results.json#AT-OPS-listing.save_creative_set"
+  },
+  {
+    "id": "AT-OPS-listing.review_image",
+    "kind": "tool",
+    "entry": "OPS/listing.review_image",
+    "status": "PARTIAL",
+    "expected": "复核单图。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/listing/projects/{project_id}/review-render",
+    "evidence": "tools/results.json#AT-OPS-listing.review_image"
+  },
+  {
+    "id": "AT-OPS-listing.review_image_set",
+    "kind": "tool",
+    "entry": "OPS/listing.review_image_set",
+    "status": "PARTIAL",
+    "expected": "复核套图。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/listing/projects/{project_id}/review-image-set",
+    "evidence": "tools/results.json#AT-OPS-listing.review_image_set"
+  },
+  {
+    "id": "AT-OPS-listing.render_image",
+    "kind": "tool",
+    "entry": "OPS/listing.render_image",
+    "status": "PARTIAL",
+    "expected": "渲染单图。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/listing/projects/{project_id}/render-image",
+    "evidence": "tools/results.json#AT-OPS-listing.render_image"
+  },
+  {
+    "id": "AT-OPS-listing.render_set",
+    "kind": "tool",
+    "entry": "OPS/listing.render_set",
+    "status": "PARTIAL",
+    "expected": "渲染整套图。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/listing/projects/{project_id}/render-set",
+    "evidence": "tools/results.json#AT-OPS-listing.render_set"
+  },
+  {
+    "id": "AT-OPS-listing.psd",
+    "kind": "tool",
+    "entry": "OPS/listing.psd",
+    "status": "PARTIAL",
+    "expected": "导出 PSD。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/listing/projects/{project_id}/psd",
+    "evidence": "tools/results.json#AT-OPS-listing.psd"
+  },
+  {
+    "id": "AT-OPS-listing.publish_options",
+    "kind": "tool",
+    "entry": "OPS/listing.publish_options",
+    "status": "PARTIAL",
+    "expected": "刊登配置。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/listing/projects/{project_id}/publish",
+    "evidence": "tools/results.json#AT-OPS-listing.publish_options"
+  },
+  {
+    "id": "AT-OPS-listing.publish_fields",
+    "kind": "tool",
+    "entry": "OPS/listing.publish_fields",
+    "status": "PARTIAL",
+    "expected": "商品类型。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/listing/projects/{project_id}/publish/fields",
+    "evidence": "tools/results.json#AT-OPS-listing.publish_fields"
+  },
+  {
+    "id": "AT-OPS-listing.publish_preview",
+    "kind": "tool",
+    "entry": "OPS/listing.publish_preview",
+    "status": "PARTIAL",
+    "expected": "生成刊登预览。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/listing/projects/{project_id}/publish/preview",
+    "evidence": "tools/results.json#AT-OPS-listing.publish_preview"
+  },
+  {
+    "id": "AT-OPS-listing.publish_confirm",
+    "kind": "tool",
+    "entry": "OPS/listing.publish_confirm",
+    "status": "PASS",
+    "expected": "确认刊登。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/listing/projects/{project_id}/publish/{order_id}/submit",
+    "evidence": "tools/results.json#AT-OPS-listing.publish_confirm"
+  },
+  {
+    "id": "AT-OPS-listing.publish_check",
+    "kind": "tool",
+    "entry": "OPS/listing.publish_check",
+    "status": "PARTIAL",
+    "expected": "刊登回查。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/listing/projects/{project_id}/publish/{order_id}/check",
+    "evidence": "tools/results.json#AT-OPS-listing.publish_check"
+  },
+  {
+    "id": "AT-OPS-listing.publish_restore_preview",
+    "kind": "tool",
+    "entry": "OPS/listing.publish_restore_preview",
+    "status": "PARTIAL",
+    "expected": "刊登恢复预览。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/listing/projects/{project_id}/publish/{order_id}/restore-preview",
+    "evidence": "tools/results.json#AT-OPS-listing.publish_restore_preview"
+  },
+  {
+    "id": "AT-OPS-listing.publish_reconcile",
+    "kind": "tool",
+    "entry": "OPS/listing.publish_reconcile",
+    "status": "PASS",
+    "expected": "刊登对账。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/listing/projects/{project_id}/publish/{order_id}/reconcile",
+    "evidence": "tools/results.json#AT-OPS-listing.publish_reconcile"
+  },
+  {
+    "id": "AT-OPS-image_translate.langs",
+    "kind": "tool",
+    "entry": "OPS/image_translate.langs",
+    "status": "PARTIAL",
+    "expected": "可翻译语言。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 langs",
+    "dependency": "GET /api/image-translate/langs",
+    "evidence": "tools/results.json#AT-OPS-image_translate.langs"
+  },
+  {
+    "id": "AT-OPS-image_translate.workspace",
+    "kind": "tool",
+    "entry": "OPS/image_translate.workspace",
+    "status": "PARTIAL",
+    "expected": "翻译图库。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 images",
+    "dependency": "GET /api/image-translate/workspace",
+    "evidence": "tools/results.json#AT-OPS-image_translate.workspace"
+  },
+  {
+    "id": "AT-OPS-image_translate.upload",
+    "kind": "tool",
+    "entry": "OPS/image_translate.upload",
+    "status": "PARTIAL",
+    "expected": "上传待翻译图。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/image-translate/workspace/upload",
+    "evidence": "tools/results.json#AT-OPS-image_translate.upload"
+  },
+  {
+    "id": "AT-OPS-image_translate.delete",
+    "kind": "tool",
+    "entry": "OPS/image_translate.delete",
+    "status": "PARTIAL",
+    "expected": "删翻译图。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "DELETE /api/image-translate/workspace/{image_id}",
+    "evidence": "tools/results.json#AT-OPS-image_translate.delete"
+  },
+  {
+    "id": "AT-OPS-image_translate.folders",
+    "kind": "tool",
+    "entry": "OPS/image_translate.folders",
+    "status": "PARTIAL",
+    "expected": "翻译文件夹。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 folders,unfiled_count",
+    "dependency": "GET /api/image-translate/folders",
+    "evidence": "tools/results.json#AT-OPS-image_translate.folders"
+  },
+  {
+    "id": "AT-OPS-image_translate.create_folder",
+    "kind": "tool",
+    "entry": "OPS/image_translate.create_folder",
+    "status": "PARTIAL",
+    "expected": "新建文件夹。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/image-translate/folders",
+    "evidence": "tools/results.json#AT-OPS-image_translate.create_folder"
+  },
+  {
+    "id": "AT-OPS-image_translate.rename_folder",
+    "kind": "tool",
+    "entry": "OPS/image_translate.rename_folder",
+    "status": "PARTIAL",
+    "expected": "重命名文件夹。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "PATCH /api/image-translate/folders/{folder_id}",
+    "evidence": "tools/results.json#AT-OPS-image_translate.rename_folder"
+  },
+  {
+    "id": "AT-OPS-image_translate.delete_folder",
+    "kind": "tool",
+    "entry": "OPS/image_translate.delete_folder",
+    "status": "PARTIAL",
+    "expected": "删文件夹。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "DELETE /api/image-translate/folders/{folder_id}",
+    "evidence": "tools/results.json#AT-OPS-image_translate.delete_folder"
+  },
+  {
+    "id": "AT-OPS-image_translate.move",
+    "kind": "tool",
+    "entry": "OPS/image_translate.move",
+    "status": "PARTIAL",
+    "expected": "移动图片。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/image-translate/workspace/{image_id}/move",
+    "evidence": "tools/results.json#AT-OPS-image_translate.move"
+  },
+  {
+    "id": "AT-OPS-image_translate.translate",
+    "kind": "tool",
+    "entry": "OPS/image_translate.translate",
+    "status": "PARTIAL",
+    "expected": "翻译图片。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/image-translate/translate",
+    "evidence": "tools/results.json#AT-OPS-image_translate.translate"
+  },
+  {
+    "id": "AT-OPS-analysis.history",
+    "kind": "tool",
+    "entry": "OPS/analysis.history",
+    "status": "PARTIAL",
+    "expected": "分析历史。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 列表 0 项",
+    "dependency": "GET /api/deep-analysis/history",
+    "evidence": "tools/results.json#AT-OPS-analysis.history"
+  },
+  {
+    "id": "AT-OPS-analysis.delete",
+    "kind": "tool",
+    "entry": "OPS/analysis.delete",
+    "status": "PARTIAL",
+    "expected": "删分析记录。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "DELETE /api/deep-analysis/history/{entry_id}",
+    "evidence": "tools/results.json#AT-OPS-analysis.delete"
+  },
+  {
+    "id": "AT-OPS-analysis.keyword",
+    "kind": "tool",
+    "entry": "OPS/analysis.keyword",
+    "status": "PARTIAL",
+    "expected": "关键词竞争。目录、参数及五档审批符合登记",
+    "actual": "未公开 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/deep-analysis/keyword",
+    "evidence": "tools/results.json#AT-OPS-analysis.keyword"
+  },
+  {
+    "id": "AT-OPS-analysis.competitor",
+    "kind": "tool",
+    "entry": "OPS/analysis.competitor",
+    "status": "PARTIAL",
+    "expected": "竞品反查。目录、参数及五档审批符合登记",
+    "actual": "未公开 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/deep-analysis/competitor",
+    "evidence": "tools/results.json#AT-OPS-analysis.competitor"
+  },
+  {
+    "id": "AT-OPS-analysis.traffic",
+    "kind": "tool",
+    "entry": "OPS/analysis.traffic",
+    "status": "PARTIAL",
+    "expected": "流量诊断。目录、参数及五档审批符合登记",
+    "actual": "未公开 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/deep-analysis/traffic",
+    "evidence": "tools/results.json#AT-OPS-analysis.traffic"
+  },
+  {
+    "id": "AT-OPS-analysis.reviews",
+    "kind": "tool",
+    "entry": "OPS/analysis.reviews",
+    "status": "PARTIAL",
+    "expected": "评论分析。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/deep-analysis/reviews",
+    "evidence": "tools/results.json#AT-OPS-analysis.reviews"
+  },
+  {
+    "id": "AT-OPS-analysis.listing_rewrite",
+    "kind": "tool",
+    "entry": "OPS/analysis.listing_rewrite",
+    "status": "PARTIAL",
+    "expected": "批量改写 Listing。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/deep-analysis/listing-rewrite",
+    "evidence": "tools/results.json#AT-OPS-analysis.listing_rewrite"
+  },
+  {
+    "id": "AT-OPS-selection.config",
+    "kind": "tool",
+    "entry": "OPS/selection.config",
+    "status": "PARTIAL",
+    "expected": "选品配置。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 primary,primary_label,capabilities,unit,units_label,notes",
+    "dependency": "GET /api/selection/config",
+    "evidence": "tools/results.json#AT-OPS-selection.config"
+  },
+  {
+    "id": "AT-OPS-selection.discover",
+    "kind": "tool",
+    "entry": "OPS/selection.discover",
+    "status": "PARTIAL",
+    "expected": "选品海选。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/selection/discover",
+    "evidence": "tools/results.json#AT-OPS-selection.discover"
+  },
+  {
+    "id": "AT-OPS-selection.start",
+    "kind": "tool",
+    "entry": "OPS/selection.start",
+    "status": "PARTIAL",
+    "expected": "发起选品评估。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/selection/jobs",
+    "evidence": "tools/results.json#AT-OPS-selection.start"
+  },
+  {
+    "id": "AT-OPS-selection.list",
+    "kind": "tool",
+    "entry": "OPS/selection.list",
+    "status": "PARTIAL",
+    "expected": "选品记录。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 列表 0 项",
+    "dependency": "GET /api/selection/jobs",
+    "evidence": "tools/results.json#AT-OPS-selection.list"
+  },
+  {
+    "id": "AT-OPS-selection.get",
+    "kind": "tool",
+    "entry": "OPS/selection.get",
+    "status": "PARTIAL",
+    "expected": "选品报告。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/selection/jobs/{job_id}",
+    "evidence": "tools/results.json#AT-OPS-selection.get"
+  },
+  {
+    "id": "AT-OPS-selection.cancel",
+    "kind": "tool",
+    "entry": "OPS/selection.cancel",
+    "status": "PARTIAL",
+    "expected": "取消选品评估。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/selection/jobs/{job_id}/cancel",
+    "evidence": "tools/results.json#AT-OPS-selection.cancel"
+  },
+  {
+    "id": "AT-OPS-selection.delete",
+    "kind": "tool",
+    "entry": "OPS/selection.delete",
+    "status": "PARTIAL",
+    "expected": "删选品记录。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "DELETE /api/selection/jobs/{job_id}",
+    "evidence": "tools/results.json#AT-OPS-selection.delete"
+  },
+  {
+    "id": "AT-OPS-selection.download",
+    "kind": "tool",
+    "entry": "OPS/selection.download",
+    "status": "PARTIAL",
+    "expected": "下载选品报告。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/selection/jobs/{job_id}/download",
+    "evidence": "tools/results.json#AT-OPS-selection.download"
+  },
+  {
+    "id": "AT-OPS-skill_tools.list",
+    "kind": "tool",
+    "entry": "OPS/skill_tools.list",
+    "status": "PARTIAL",
+    "expected": "可运行技能。目录、参数及五档审批符合登记",
+    "actual": "未公开 R0。五档判定一致。调用返回 对象字段 tools,categories",
+    "dependency": "GET /api/skill-tools/list",
+    "evidence": "tools/results.json#AT-OPS-skill_tools.list"
+  },
+  {
+    "id": "AT-OPS-skill_tools.pinned",
+    "kind": "tool",
+    "entry": "OPS/skill_tools.pinned",
+    "status": "PARTIAL",
+    "expected": "置顶技能。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 列表 0 项",
+    "dependency": "GET /api/skill-tools/pinned",
+    "evidence": "tools/results.json#AT-OPS-skill_tools.pinned"
+  },
+  {
+    "id": "AT-OPS-skill_tools.pin",
+    "kind": "tool",
+    "entry": "OPS/skill_tools.pin",
+    "status": "PARTIAL",
+    "expected": "置顶/取消置顶。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/skill-tools/pin",
+    "evidence": "tools/results.json#AT-OPS-skill_tools.pin"
+  },
+  {
+    "id": "AT-OPS-skill_tools.run",
+    "kind": "tool",
+    "entry": "OPS/skill_tools.run",
+    "status": "PARTIAL",
+    "expected": "运行技能。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/skill-tools/run",
+    "evidence": "tools/results.json#AT-OPS-skill_tools.run"
+  },
+  {
+    "id": "AT-OPS-skill_tools.runs",
+    "kind": "tool",
+    "entry": "OPS/skill_tools.runs",
+    "status": "PARTIAL",
+    "expected": "技能运行记录。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/skill-tools/runs",
+    "evidence": "tools/results.json#AT-OPS-skill_tools.runs"
+  },
+  {
+    "id": "AT-OPS-skill_tools.run_detail",
+    "kind": "tool",
+    "entry": "OPS/skill_tools.run_detail",
+    "status": "PARTIAL",
+    "expected": "技能运行详情。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/skill-tools/runs/{run_id}",
+    "evidence": "tools/results.json#AT-OPS-skill_tools.run_detail"
+  },
+  {
+    "id": "AT-OPS-skill_tools.delete_run",
+    "kind": "tool",
+    "entry": "OPS/skill_tools.delete_run",
+    "status": "PARTIAL",
+    "expected": "删运行记录。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "DELETE /api/skill-tools/runs/{run_id}",
+    "evidence": "tools/results.json#AT-OPS-skill_tools.delete_run"
+  },
+  {
+    "id": "AT-OPS-skill_tools.enrich",
+    "kind": "tool",
+    "entry": "OPS/skill_tools.enrich",
+    "status": "PARTIAL",
+    "expected": "补全技能参数。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/skill-tools/enrich",
+    "evidence": "tools/results.json#AT-OPS-skill_tools.enrich"
+  },
+  {
+    "id": "AT-OPS-skill_tools.repair",
+    "kind": "tool",
+    "entry": "OPS/skill_tools.repair",
+    "status": "PARTIAL",
+    "expected": "修复技能。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/skill-tools/repair",
+    "evidence": "tools/results.json#AT-OPS-skill_tools.repair"
+  },
+  {
+    "id": "AT-OPS-schedules.list",
+    "kind": "tool",
+    "entry": "OPS/schedules.list",
+    "status": "PARTIAL",
+    "expected": "定时任务列表。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 ok,tasks,timezone",
+    "dependency": "GET /api/schedules",
+    "evidence": "tools/results.json#AT-OPS-schedules.list"
+  },
+  {
+    "id": "AT-OPS-schedules.create",
+    "kind": "tool",
+    "entry": "OPS/schedules.create",
+    "status": "PARTIAL",
+    "expected": "新建定时任务。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/schedules",
+    "evidence": "tools/results.json#AT-OPS-schedules.create"
+  },
+  {
+    "id": "AT-OPS-schedules.update",
+    "kind": "tool",
+    "entry": "OPS/schedules.update",
+    "status": "PARTIAL",
+    "expected": "修改定时任务。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "PATCH /api/schedules/{task_id}",
+    "evidence": "tools/results.json#AT-OPS-schedules.update"
+  },
+  {
+    "id": "AT-OPS-schedules.delete",
+    "kind": "tool",
+    "entry": "OPS/schedules.delete",
+    "status": "PARTIAL",
+    "expected": "删除定时任务。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "DELETE /api/schedules/{task_id}",
+    "evidence": "tools/results.json#AT-OPS-schedules.delete"
+  },
+  {
+    "id": "AT-OPS-schedules.runs",
+    "kind": "tool",
+    "entry": "OPS/schedules.runs",
+    "status": "PARTIAL",
+    "expected": "定时任务记录。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/schedules/{task_id}/runs",
+    "evidence": "tools/results.json#AT-OPS-schedules.runs"
+  },
+  {
+    "id": "AT-OPS-schedules.run",
+    "kind": "tool",
+    "entry": "OPS/schedules.run",
+    "status": "PARTIAL",
+    "expected": "立即跑一次。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/schedules/{task_id}/run",
+    "evidence": "tools/results.json#AT-OPS-schedules.run"
+  },
+  {
+    "id": "AT-OPS-schedules.preview_cron",
+    "kind": "tool",
+    "entry": "OPS/schedules.preview_cron",
+    "status": "PARTIAL",
+    "expected": "校验时间表达式。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/schedules/preview-cron",
+    "evidence": "tools/results.json#AT-OPS-schedules.preview_cron"
+  },
+  {
+    "id": "AT-OPS-settings.get",
+    "kind": "tool",
+    "entry": "OPS/settings.get",
+    "status": "PASS",
+    "expected": "读系统配置。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "GET /api/settings",
+    "evidence": "tools/results.json#AT-OPS-settings.get"
+  },
+  {
+    "id": "AT-OPS-settings.update",
+    "kind": "tool",
+    "entry": "OPS/settings.update",
+    "status": "PASS",
+    "expected": "改系统配置。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "PATCH /api/settings",
+    "evidence": "tools/results.json#AT-OPS-settings.update"
+  },
+  {
+    "id": "AT-OPS-settings.feishu",
+    "kind": "tool",
+    "entry": "OPS/settings.feishu",
+    "status": "PARTIAL",
+    "expected": "飞书状态。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 ok,error,hint",
+    "dependency": "GET /api/settings/feishu",
+    "evidence": "tools/results.json#AT-OPS-settings.feishu"
+  },
+  {
+    "id": "AT-OPS-settings.feishu_action",
+    "kind": "tool",
+    "entry": "OPS/settings.feishu_action",
+    "status": "PASS",
+    "expected": "改飞书配置。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/settings/feishu",
+    "evidence": "tools/results.json#AT-OPS-settings.feishu_action"
+  },
+  {
+    "id": "AT-OPS-settings.search",
+    "kind": "tool",
+    "entry": "OPS/settings.search",
+    "status": "PARTIAL",
+    "expected": "网页搜索状态。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 ok,detail",
+    "dependency": "GET /api/settings/search",
+    "evidence": "tools/results.json#AT-OPS-settings.search"
+  },
+  {
+    "id": "AT-OPS-settings.search_update",
+    "kind": "tool",
+    "entry": "OPS/settings.search_update",
+    "status": "PASS",
+    "expected": "改网页搜索密钥。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/settings/search",
+    "evidence": "tools/results.json#AT-OPS-settings.search_update"
+  },
+  {
+    "id": "AT-OPS-settings.amazon",
+    "kind": "tool",
+    "entry": "OPS/settings.amazon",
+    "status": "PARTIAL",
+    "expected": "亚马逊 API 状态。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 ok,error,hint",
+    "dependency": "GET /api/settings/amazon",
+    "evidence": "tools/results.json#AT-OPS-settings.amazon"
+  },
+  {
+    "id": "AT-OPS-settings.amazon_update",
+    "kind": "tool",
+    "entry": "OPS/settings.amazon_update",
+    "status": "PASS",
+    "expected": "改亚马逊凭据。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/settings/amazon",
+    "evidence": "tools/results.json#AT-OPS-settings.amazon_update"
+  },
+  {
+    "id": "AT-OPS-settings.amazon_action",
+    "kind": "tool",
+    "entry": "OPS/settings.amazon_action",
+    "status": "PARTIAL",
+    "expected": "校验亚马逊 API。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/settings/amazon/action",
+    "evidence": "tools/results.json#AT-OPS-settings.amazon_action"
+  },
+  {
+    "id": "AT-OPS-settings.model_catalog",
+    "kind": "tool",
+    "entry": "OPS/settings.model_catalog",
+    "status": "PASS",
+    "expected": "列模型。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/settings/model-catalog",
+    "evidence": "tools/results.json#AT-OPS-settings.model_catalog"
+  },
+  {
+    "id": "AT-OPS-settings.test",
+    "kind": "tool",
+    "entry": "OPS/settings.test",
+    "status": "PASS",
+    "expected": "测试配置项。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/settings/test",
+    "evidence": "tools/results.json#AT-OPS-settings.test"
+  },
+  {
+    "id": "AT-OPS-settings.self_check",
+    "kind": "tool",
+    "entry": "OPS/settings.self_check",
+    "status": "PARTIAL",
+    "expected": "一键自检。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/settings/self-check",
+    "evidence": "tools/results.json#AT-OPS-settings.self_check"
+  },
+  {
+    "id": "AT-OPS-settings.autodetect",
+    "kind": "tool",
+    "entry": "OPS/settings.autodetect",
+    "status": "PARTIAL",
+    "expected": "探测本机集成。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/settings/autodetect",
+    "evidence": "tools/results.json#AT-OPS-settings.autodetect"
+  },
+  {
+    "id": "AT-OPS-settings.ai_log",
+    "kind": "tool",
+    "entry": "OPS/settings.ai_log",
+    "status": "PARTIAL",
+    "expected": "AI 调用记录。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 calls",
+    "dependency": "GET /api/settings/ai-log",
+    "evidence": "tools/results.json#AT-OPS-settings.ai_log"
+  },
+  {
+    "id": "AT-OPS-settings.health",
+    "kind": "tool",
+    "entry": "OPS/settings.health",
+    "status": "PARTIAL",
+    "expected": "集成健康。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 version,ai_chain,ivyea_agent,image,sorftime,sellersprite",
+    "dependency": "GET /api/settings/health",
+    "evidence": "tools/results.json#AT-OPS-settings.health"
+  },
+  {
+    "id": "AT-OPS-data_sources.strategy_ads",
+    "kind": "tool",
+    "entry": "OPS/data_sources.strategy_ads",
+    "status": "PARTIAL",
+    "expected": "读取广告分组。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/data-sources/operations/strategy/{job}",
+    "evidence": "tools/results.json#AT-OPS-data_sources.strategy_ads"
+  },
+  {
+    "id": "AT-OPS-data_sources.product_profile",
+    "kind": "tool",
+    "entry": "OPS/data_sources.product_profile",
+    "status": "PARTIAL",
+    "expected": "本机商品档案。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/data-sources/operations/profile",
+    "evidence": "tools/results.json#AT-OPS-data_sources.product_profile"
+  },
+  {
+    "id": "AT-OPS-data_sources.local_terms",
+    "kind": "tool",
+    "entry": "OPS/data_sources.local_terms",
+    "status": "PARTIAL",
+    "expected": "本机卖家精灵词表。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/data-sources/operations/terms",
+    "evidence": "tools/results.json#AT-OPS-data_sources.local_terms"
+  },
+  {
+    "id": "AT-OPS-data_sources.web_orders",
+    "kind": "tool",
+    "entry": "OPS/data_sources.web_orders",
+    "status": "PARTIAL",
+    "expected": "本机领星网页工单。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/data-sources/operations/orders",
+    "evidence": "tools/results.json#AT-OPS-data_sources.web_orders"
+  },
+  {
+    "id": "AT-OPS-data_sources.web_preview",
+    "kind": "tool",
+    "entry": "OPS/data_sources.web_preview",
+    "status": "PARTIAL",
+    "expected": "预览领星网页操作。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/data-sources/operations/orders",
+    "evidence": "tools/results.json#AT-OPS-data_sources.web_preview"
+  },
+  {
+    "id": "AT-OPS-data_sources.web_change",
+    "kind": "tool",
+    "entry": "OPS/data_sources.web_change",
+    "status": "PARTIAL",
+    "expected": "准备领星广告调整。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/data-sources/operations/task/{tid}",
+    "evidence": "tools/results.json#AT-OPS-data_sources.web_change"
+  },
+  {
+    "id": "AT-OPS-data_sources.web_receipt",
+    "kind": "tool",
+    "entry": "OPS/data_sources.web_receipt",
+    "status": "PASS",
+    "expected": "人工回执。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/data-sources/operations/orders/{oid}/receipt",
+    "evidence": "tools/results.json#AT-OPS-data_sources.web_receipt"
+  },
+  {
+    "id": "AT-OPS-data_sources.web_window",
+    "kind": "tool",
+    "entry": "OPS/data_sources.web_window",
+    "status": "PASS",
+    "expected": "领星操作窗口。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/data-sources/operations/orders/{oid}/window",
+    "evidence": "tools/results.json#AT-OPS-data_sources.web_window"
+  },
+  {
+    "id": "AT-OPS-data_sources.list",
+    "kind": "tool",
+    "entry": "OPS/data_sources.list",
+    "status": "PARTIAL",
+    "expected": "数据源列表。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 sources,member_views,capabilities,surfaces,surface_requires,prefix",
+    "dependency": "GET /api/data-sources",
+    "evidence": "tools/results.json#AT-OPS-data_sources.list"
+  },
+  {
+    "id": "AT-OPS-data_sources.warehouse",
+    "kind": "tool",
+    "entry": "OPS/data_sources.warehouse",
+    "status": "PARTIAL",
+    "expected": "数据仓。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 enabled,stats,ttl",
+    "dependency": "GET /api/data-sources/warehouse",
+    "evidence": "tools/results.json#AT-OPS-data_sources.warehouse"
+  },
+  {
+    "id": "AT-OPS-data_sources.warehouse_switch",
+    "kind": "tool",
+    "entry": "OPS/data_sources.warehouse_switch",
+    "status": "PARTIAL",
+    "expected": "数据仓开关。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/data-sources/warehouse",
+    "evidence": "tools/results.json#AT-OPS-data_sources.warehouse_switch"
+  },
+  {
+    "id": "AT-OPS-data_sources.warehouse_clear",
+    "kind": "tool",
+    "entry": "OPS/data_sources.warehouse_clear",
+    "status": "PARTIAL",
+    "expected": "清空数据仓。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "DELETE /api/data-sources/warehouse",
+    "evidence": "tools/results.json#AT-OPS-data_sources.warehouse_clear"
+  },
+  {
+    "id": "AT-OPS-data_sources.configured",
+    "kind": "tool",
+    "entry": "OPS/data_sources.configured",
+    "status": "PARTIAL",
+    "expected": "已配置的数据源。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 sources",
+    "dependency": "GET /api/data-sources/configured",
+    "evidence": "tools/results.json#AT-OPS-data_sources.configured"
+  },
+  {
+    "id": "AT-OPS-data_sources.save",
+    "kind": "tool",
+    "entry": "OPS/data_sources.save",
+    "status": "PASS",
+    "expected": "保存数据源。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/data-sources",
+    "evidence": "tools/results.json#AT-OPS-data_sources.save"
+  },
+  {
+    "id": "AT-OPS-data_sources.delete",
+    "kind": "tool",
+    "entry": "OPS/data_sources.delete",
+    "status": "PARTIAL",
+    "expected": "删除数据源。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "DELETE /api/data-sources/{slug}",
+    "evidence": "tools/results.json#AT-OPS-data_sources.delete"
+  },
+  {
+    "id": "AT-OPS-data_sources.probe",
+    "kind": "tool",
+    "entry": "OPS/data_sources.probe",
+    "status": "PASS",
+    "expected": "探测数据源。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/data-sources/probe",
+    "evidence": "tools/results.json#AT-OPS-data_sources.probe"
+  },
+  {
+    "id": "AT-OPS-data_sources.autoconfig",
+    "kind": "tool",
+    "entry": "OPS/data_sources.autoconfig",
+    "status": "PASS",
+    "expected": "自动配置数据源。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/data-sources/autoconfig",
+    "evidence": "tools/results.json#AT-OPS-data_sources.autoconfig"
+  },
+  {
+    "id": "AT-OPS-data_sources.remap",
+    "kind": "tool",
+    "entry": "OPS/data_sources.remap",
+    "status": "PASS",
+    "expected": "重配数据源映射。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/data-sources/remap",
+    "evidence": "tools/results.json#AT-OPS-data_sources.remap"
+  },
+  {
+    "id": "AT-OPS-data_sources.test",
+    "kind": "tool",
+    "entry": "OPS/data_sources.test",
+    "status": "PASS",
+    "expected": "试跑数据源。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/data-sources/test",
+    "evidence": "tools/results.json#AT-OPS-data_sources.test"
+  },
+  {
+    "id": "AT-OPS-data_sources.oauth_start",
+    "kind": "tool",
+    "entry": "OPS/data_sources.oauth_start",
+    "status": "PASS",
+    "expected": "数据源登录授权。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/data-sources/oauth/start",
+    "evidence": "tools/results.json#AT-OPS-data_sources.oauth_start"
+  },
+  {
+    "id": "AT-OPS-data_sources.oauth_status",
+    "kind": "tool",
+    "entry": "OPS/data_sources.oauth_status",
+    "status": "PARTIAL",
+    "expected": "数据源登录状态。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/data-sources/oauth/status",
+    "evidence": "tools/results.json#AT-OPS-data_sources.oauth_status"
+  },
+  {
+    "id": "AT-OPS-data_sources.oauth_logout",
+    "kind": "tool",
+    "entry": "OPS/data_sources.oauth_logout",
+    "status": "PARTIAL",
+    "expected": "退出数据源登录。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/data-sources/oauth/logout",
+    "evidence": "tools/results.json#AT-OPS-data_sources.oauth_logout"
+  },
+  {
+    "id": "AT-OPS-data_sources.member_cap",
+    "kind": "tool",
+    "entry": "OPS/data_sources.member_cap",
+    "status": "PASS",
+    "expected": "会员授权保护。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/data-sources/members/{source}/cap",
+    "evidence": "tools/results.json#AT-OPS-data_sources.member_cap"
+  },
+  {
+    "id": "AT-OPS-data_sources.web_refresh_status",
+    "kind": "tool",
+    "entry": "OPS/data_sources.web_refresh_status",
+    "status": "PARTIAL",
+    "expected": "刷新进度。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/data-sources/refresh",
+    "evidence": "tools/results.json#AT-OPS-data_sources.web_refresh_status"
+  },
+  {
+    "id": "AT-OPS-data_sources.web_refresh",
+    "kind": "tool",
+    "entry": "OPS/data_sources.web_refresh",
+    "status": "PASS",
+    "expected": "维护网页刷新。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/data-sources/refresh",
+    "evidence": "tools/results.json#AT-OPS-data_sources.web_refresh"
+  },
+  {
+    "id": "AT-OPS-data_sources.local_board",
+    "kind": "tool",
+    "entry": "OPS/data_sources.local_board",
+    "status": "PARTIAL",
+    "expected": "本机店铺看板。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/data-sources/lingxing-boards/{kind}",
+    "evidence": "tools/results.json#AT-OPS-data_sources.local_board"
+  },
+  {
+    "id": "AT-OPS-data_sources.local_report",
+    "kind": "tool",
+    "entry": "OPS/data_sources.local_report",
+    "status": "PARTIAL",
+    "expected": "本机店铺报表。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/data-sources/lingxing-reports/{kind}",
+    "evidence": "tools/results.json#AT-OPS-data_sources.local_report"
+  },
+  {
+    "id": "AT-OPS-data_sources.local_import",
+    "kind": "tool",
+    "entry": "OPS/data_sources.local_import",
+    "status": "PASS",
+    "expected": "导入报表。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/data-sources/lingxing-reports/{kind}/import",
+    "evidence": "tools/results.json#AT-OPS-data_sources.local_import"
+  },
+  {
+    "id": "AT-OPS-data_sources.local_advice",
+    "kind": "tool",
+    "entry": "OPS/data_sources.local_advice",
+    "status": "PARTIAL",
+    "expected": "本机逐词优化。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/data-sources/ad-advice",
+    "evidence": "tools/results.json#AT-OPS-data_sources.local_advice"
+  },
+  {
+    "id": "AT-OPS-data_sources.local_review",
+    "kind": "tool",
+    "entry": "OPS/data_sources.local_review",
+    "status": "PASS",
+    "expected": "复核原词。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/data-sources/ad-advice",
+    "evidence": "tools/results.json#AT-OPS-data_sources.local_review"
+  },
+  {
+    "id": "AT-OPS-data_sources.local_ad_tasks",
+    "kind": "tool",
+    "entry": "OPS/data_sources.local_ad_tasks",
+    "status": "PARTIAL",
+    "expected": "本机广告工单。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/data-sources/ad-tasks",
+    "evidence": "tools/results.json#AT-OPS-data_sources.local_ad_tasks"
+  },
+  {
+    "id": "AT-OPS-data_sources.local_ad_prepare",
+    "kind": "tool",
+    "entry": "OPS/data_sources.local_ad_prepare",
+    "status": "PARTIAL",
+    "expected": "生成本机建议工单。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/data-sources/ad-tasks",
+    "evidence": "tools/results.json#AT-OPS-data_sources.local_ad_prepare"
+  },
+  {
+    "id": "AT-OPS-data_sources.local_task_update",
+    "kind": "tool",
+    "entry": "OPS/data_sources.local_task_update",
+    "status": "PASS",
+    "expected": "处理建议。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/data-sources/ad-tasks/{tid}",
+    "evidence": "tools/results.json#AT-OPS-data_sources.local_task_update"
+  },
+  {
+    "id": "AT-OPS-data_sources.local_products",
+    "kind": "tool",
+    "entry": "OPS/data_sources.local_products",
+    "status": "PARTIAL",
+    "expected": "本机店铺商品。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 account,enabled,days,rows,sites,api_ready",
+    "dependency": "GET /api/data-sources/lingxing-products",
+    "evidence": "tools/results.json#AT-OPS-data_sources.local_products"
+  },
+  {
+    "id": "AT-OPS-data_sources.local_sync",
+    "kind": "tool",
+    "entry": "OPS/data_sources.local_sync",
+    "status": "PASS",
+    "expected": "领星商品同步。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/data-sources/lingxing-products",
+    "evidence": "tools/results.json#AT-OPS-data_sources.local_sync"
+  },
+  {
+    "id": "AT-OPS-data_sources.gateway",
+    "kind": "tool",
+    "entry": "OPS/data_sources.gateway",
+    "status": "PARTIAL",
+    "expected": "取数能力表。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 capabilities,sources,enabled,recent",
+    "dependency": "GET /api/data-sources/gateway",
+    "evidence": "tools/results.json#AT-OPS-data_sources.gateway"
+  },
+  {
+    "id": "AT-OPS-data_sources.ttl",
+    "kind": "tool",
+    "entry": "OPS/data_sources.ttl",
+    "status": "PARTIAL",
+    "expected": "调整缓存时间。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/data-sources/gateway",
+    "evidence": "tools/results.json#AT-OPS-data_sources.ttl"
+  },
+  {
+    "id": "AT-OPS-data_sources.members",
+    "kind": "tool",
+    "entry": "OPS/data_sources.members",
+    "status": "PARTIAL",
+    "expected": "会员通道状态。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 channels,nodes,bridge,downloads",
+    "dependency": "GET /api/data-sources/members",
+    "evidence": "tools/results.json#AT-OPS-data_sources.members"
+  },
+  {
+    "id": "AT-OPS-data_sources.member_login",
+    "kind": "tool",
+    "entry": "OPS/data_sources.member_login",
+    "status": "PASS",
+    "expected": "网站登录。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/data-sources/members/{source}/login",
+    "evidence": "tools/results.json#AT-OPS-data_sources.member_login"
+  },
+  {
+    "id": "AT-OPS-data_sources.member_grant",
+    "kind": "tool",
+    "entry": "OPS/data_sources.member_grant",
+    "status": "PASS",
+    "expected": "会员通道授权。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/data-sources/members/{source}",
+    "evidence": "tools/results.json#AT-OPS-data_sources.member_grant"
+  },
+  {
+    "id": "AT-OPS-data_sources.member_h10",
+    "kind": "tool",
+    "entry": "OPS/data_sources.member_h10",
+    "status": "PASS",
+    "expected": "连接 Helium 10。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/data-sources/helium10",
+    "evidence": "tools/results.json#AT-OPS-data_sources.member_h10"
+  },
+  {
+    "id": "AT-OPS-data_sources.shop_bridge",
+    "kind": "tool",
+    "entry": "OPS/data_sources.shop_bridge",
+    "status": "PASS",
+    "expected": "领星自建接口。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/data-sources/shop-bridge",
+    "evidence": "tools/results.json#AT-OPS-data_sources.shop_bridge"
+  },
+  {
+    "id": "AT-OPS-data_sources.lookup",
+    "kind": "tool",
+    "entry": "OPS/data_sources.lookup",
+    "status": "PARTIAL",
+    "expected": "按需查询数据。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/data/{capability}",
+    "evidence": "tools/results.json#AT-OPS-data_sources.lookup"
+  },
+  {
+    "id": "AT-OPS-data_sources.member_query",
+    "kind": "tool",
+    "entry": "OPS/data_sources.member_query",
+    "status": "PASS",
+    "expected": "按需查询单条数据。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/data/{capability}",
+    "evidence": "tools/results.json#AT-OPS-data_sources.member_query"
+  },
+  {
+    "id": "AT-OPS-desk.overview",
+    "kind": "tool",
+    "entry": "OPS/desk.overview",
+    "status": "PARTIAL",
+    "expected": "电脑节点。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 nodes,tasks,catalog,confirms",
+    "dependency": "GET /api/desk",
+    "evidence": "tools/results.json#AT-OPS-desk.overview"
+  },
+  {
+    "id": "AT-OPS-desk.add_node",
+    "kind": "tool",
+    "entry": "OPS/desk.add_node",
+    "status": "PASS",
+    "expected": "添加电脑。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/desk/nodes",
+    "evidence": "tools/results.json#AT-OPS-desk.add_node"
+  },
+  {
+    "id": "AT-OPS-desk.revoke_node",
+    "kind": "tool",
+    "entry": "OPS/desk.revoke_node",
+    "status": "PARTIAL",
+    "expected": "移除电脑。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "DELETE /api/desk/nodes/{node_id}",
+    "evidence": "tools/results.json#AT-OPS-desk.revoke_node"
+  },
+  {
+    "id": "AT-OPS-desk.create_task",
+    "kind": "tool",
+    "entry": "OPS/desk.create_task",
+    "status": "PARTIAL",
+    "expected": "派桌面任务。目录、参数及五档审批符合登记",
+    "actual": "可发现 R3。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/desk/tasks",
+    "evidence": "tools/results.json#AT-OPS-desk.create_task"
+  },
+  {
+    "id": "AT-OPS-desk.task",
+    "kind": "tool",
+    "entry": "OPS/desk.task",
+    "status": "PARTIAL",
+    "expected": "桌面任务回放。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/desk/tasks/{task_id}",
+    "evidence": "tools/results.json#AT-OPS-desk.task"
+  },
+  {
+    "id": "AT-OPS-desk.resume",
+    "kind": "tool",
+    "entry": "OPS/desk.resume",
+    "status": "PARTIAL",
+    "expected": "恢复桌面任务。目录、参数及五档审批符合登记",
+    "actual": "可发现 R3。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/desk/tasks/{task_id}/resume",
+    "evidence": "tools/results.json#AT-OPS-desk.resume"
+  },
+  {
+    "id": "AT-OPS-desk.cancel",
+    "kind": "tool",
+    "entry": "OPS/desk.cancel",
+    "status": "PARTIAL",
+    "expected": "取消桌面任务。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/desk/tasks/{task_id}/cancel",
+    "evidence": "tools/results.json#AT-OPS-desk.cancel"
+  },
+  {
+    "id": "AT-OPS-desk.decide",
+    "kind": "tool",
+    "entry": "OPS/desk.decide",
+    "status": "PASS",
+    "expected": "确认桌面关键步骤。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/desk/confirms/{cid}",
+    "evidence": "tools/results.json#AT-OPS-desk.decide"
+  },
+  {
+    "id": "AT-OPS-lingxing.status",
+    "kind": "tool",
+    "entry": "OPS/lingxing.status",
+    "status": "PARTIAL",
+    "expected": "领星状态。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 key_present,url,openapi_configured,openapi_host,connection,master_enabled",
+    "dependency": "GET /api/lingxing/status",
+    "evidence": "tools/results.json#AT-OPS-lingxing.status"
+  },
+  {
+    "id": "AT-OPS-lingxing.probe",
+    "kind": "tool",
+    "entry": "OPS/lingxing.probe",
+    "status": "PARTIAL",
+    "expected": "领星连通测试。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/lingxing/probe",
+    "evidence": "tools/results.json#AT-OPS-lingxing.probe"
+  },
+  {
+    "id": "AT-OPS-lingxing.accounts",
+    "kind": "tool",
+    "entry": "OPS/lingxing.accounts",
+    "status": "PARTIAL",
+    "expected": "领星账号。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 accounts,multi,providers",
+    "dependency": "GET /api/lingxing/accounts",
+    "evidence": "tools/results.json#AT-OPS-lingxing.accounts"
+  },
+  {
+    "id": "AT-OPS-lingxing.account_save",
+    "kind": "tool",
+    "entry": "OPS/lingxing.account_save",
+    "status": "PASS",
+    "expected": "添加领星账号。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/lingxing/accounts",
+    "evidence": "tools/results.json#AT-OPS-lingxing.account_save"
+  },
+  {
+    "id": "AT-OPS-lingxing.account_test",
+    "kind": "tool",
+    "entry": "OPS/lingxing.account_test",
+    "status": "PARTIAL",
+    "expected": "测试领星账号。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/lingxing/accounts/{acc_id}/test",
+    "evidence": "tools/results.json#AT-OPS-lingxing.account_test"
+  },
+  {
+    "id": "AT-OPS-lingxing.account_delete",
+    "kind": "tool",
+    "entry": "OPS/lingxing.account_delete",
+    "status": "PARTIAL",
+    "expected": "删除领星账号。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "DELETE /api/lingxing/accounts/{acc_id}",
+    "evidence": "tools/results.json#AT-OPS-lingxing.account_delete"
+  },
+  {
+    "id": "AT-OPS-lingxing.account_primary_name",
+    "kind": "tool",
+    "entry": "OPS/lingxing.account_primary_name",
+    "status": "PARTIAL",
+    "expected": "主账号显示名。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/lingxing/accounts/primary-name",
+    "evidence": "tools/results.json#AT-OPS-lingxing.account_primary_name"
+  },
+  {
+    "id": "AT-OPS-lingxing.audit",
+    "kind": "tool",
+    "entry": "OPS/lingxing.audit",
+    "status": "PARTIAL",
+    "expected": "领星调用流水。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 rows",
+    "dependency": "GET /api/lingxing/audit",
+    "evidence": "tools/results.json#AT-OPS-lingxing.audit"
+  },
+  {
+    "id": "AT-OPS-lingxing.optimizer_run",
+    "kind": "tool",
+    "entry": "OPS/lingxing.optimizer_run",
+    "status": "PARTIAL",
+    "expected": "跑规则引擎。目录、参数及五档审批符合登记",
+    "actual": "未公开 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/lingxing/optimizer/run",
+    "evidence": "tools/results.json#AT-OPS-lingxing.optimizer_run"
+  },
+  {
+    "id": "AT-OPS-lingxing.optimizer_runs",
+    "kind": "tool",
+    "entry": "OPS/lingxing.optimizer_runs",
+    "status": "PARTIAL",
+    "expected": "优化运行列表。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 runs",
+    "dependency": "GET /api/lingxing/optimizer/runs",
+    "evidence": "tools/results.json#AT-OPS-lingxing.optimizer_runs"
+  },
+  {
+    "id": "AT-OPS-lingxing.optimizer_result",
+    "kind": "tool",
+    "entry": "OPS/lingxing.optimizer_result",
+    "status": "PARTIAL",
+    "expected": "优化运行结果。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/lingxing/optimizer/runs/{run_id}",
+    "evidence": "tools/results.json#AT-OPS-lingxing.optimizer_result"
+  },
+  {
+    "id": "AT-OPS-lingxing.optimizer_findings",
+    "kind": "tool",
+    "entry": "OPS/lingxing.optimizer_findings",
+    "status": "PARTIAL",
+    "expected": "优化结论。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/lingxing/optimizer/runs/{run_id}/findings",
+    "evidence": "tools/results.json#AT-OPS-lingxing.optimizer_findings"
+  },
+  {
+    "id": "AT-OPS-lingxing.optimizer_export",
+    "kind": "tool",
+    "entry": "OPS/lingxing.optimizer_export",
+    "status": "PARTIAL",
+    "expected": "导出优化报告。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/lingxing/optimizer/runs/{run_id}/deliverable",
+    "evidence": "tools/results.json#AT-OPS-lingxing.optimizer_export"
+  },
+  {
+    "id": "AT-OPS-lingxing.dashboard",
+    "kind": "tool",
+    "entry": "OPS/lingxing.dashboard",
+    "status": "PARTIAL",
+    "expected": "领星广告大盘。目录、参数及五档审批符合登记",
+    "actual": "未公开 R0。五档判定一致。调用返回 http_error 400",
+    "dependency": "GET /api/lingxing/dashboard",
+    "evidence": "tools/results.json#AT-OPS-lingxing.dashboard"
+  },
+  {
+    "id": "AT-OPS-lingxing.datasets",
+    "kind": "tool",
+    "entry": "OPS/lingxing.datasets",
+    "status": "PARTIAL",
+    "expected": "领星数据集。目录、参数及五档审批符合登记",
+    "actual": "未公开 R0。五档判定一致。调用返回 对象字段 datasets",
+    "dependency": "GET /api/lingxing/datasets",
+    "evidence": "tools/results.json#AT-OPS-lingxing.datasets"
+  },
+  {
+    "id": "AT-OPS-lingxing.read",
+    "kind": "tool",
+    "entry": "OPS/lingxing.read",
+    "status": "PARTIAL",
+    "expected": "读领星数据。目录、参数及五档审批符合登记",
+    "actual": "未公开 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/lingxing/read/{dataset}",
+    "evidence": "tools/results.json#AT-OPS-lingxing.read"
+  },
+  {
+    "id": "AT-OPS-lingxing.auto_config",
+    "kind": "tool",
+    "entry": "OPS/lingxing.auto_config",
+    "status": "PARTIAL",
+    "expected": "领星自动化配置。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 config",
+    "dependency": "GET /api/lingxing/auto/config",
+    "evidence": "tools/results.json#AT-OPS-lingxing.auto_config"
+  },
+  {
+    "id": "AT-OPS-lingxing.auto_config_update",
+    "kind": "tool",
+    "entry": "OPS/lingxing.auto_config_update",
+    "status": "PARTIAL",
+    "expected": "改领星自动化。目录、参数及五档审批符合登记",
+    "actual": "可发现 R3。五档判定一致。调用返回 approval_required ",
+    "dependency": "PATCH /api/lingxing/auto/config",
+    "evidence": "tools/results.json#AT-OPS-lingxing.auto_config_update"
+  },
+  {
+    "id": "AT-OPS-lingxing.auto_runs",
+    "kind": "tool",
+    "entry": "OPS/lingxing.auto_runs",
+    "status": "PARTIAL",
+    "expected": "自动分析记录。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 runs",
+    "dependency": "GET /api/lingxing/auto/runs",
+    "evidence": "tools/results.json#AT-OPS-lingxing.auto_runs"
+  },
+  {
+    "id": "AT-OPS-lingxing.auto_run",
+    "kind": "tool",
+    "entry": "OPS/lingxing.auto_run",
+    "status": "PARTIAL",
+    "expected": "自动分析结果。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/lingxing/auto/runs/{run_id}",
+    "evidence": "tools/results.json#AT-OPS-lingxing.auto_run"
+  },
+  {
+    "id": "AT-OPS-lingxing.auto_trigger",
+    "kind": "tool",
+    "entry": "OPS/lingxing.auto_trigger",
+    "status": "PARTIAL",
+    "expected": "立即自动分析。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/lingxing/auto/run",
+    "evidence": "tools/results.json#AT-OPS-lingxing.auto_trigger"
+  },
+  {
+    "id": "AT-OPS-lingxing.help",
+    "kind": "tool",
+    "entry": "OPS/lingxing.help",
+    "status": "PARTIAL",
+    "expected": "领星使用说明。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 markdown",
+    "dependency": "GET /api/lingxing/help",
+    "evidence": "tools/results.json#AT-OPS-lingxing.help"
+  },
+  {
+    "id": "AT-OPS-lingxing.review_providers",
+    "kind": "tool",
+    "entry": "OPS/lingxing.review_providers",
+    "status": "PARTIAL",
+    "expected": "复核模型。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 available,review_providers,analysis_provider,personas,rules_doc,rules_doc_default",
+    "dependency": "GET /api/lingxing/review/providers",
+    "evidence": "tools/results.json#AT-OPS-lingxing.review_providers"
+  },
+  {
+    "id": "AT-OPS-lingxing.op_types",
+    "kind": "tool",
+    "entry": "OPS/lingxing.op_types",
+    "status": "PARTIAL",
+    "expected": "可用操作类型。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 op_types",
+    "dependency": "GET /api/lingxing/operate/op-types",
+    "evidence": "tools/results.json#AT-OPS-lingxing.op_types"
+  },
+  {
+    "id": "AT-OPS-lingxing.create_ticket",
+    "kind": "tool",
+    "entry": "OPS/lingxing.create_ticket",
+    "status": "PARTIAL",
+    "expected": "建广告工单。目录、参数及五档审批符合登记",
+    "actual": "未公开 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/lingxing/operate/manual",
+    "evidence": "tools/results.json#AT-OPS-lingxing.create_ticket"
+  },
+  {
+    "id": "AT-OPS-lingxing.create_tickets",
+    "kind": "tool",
+    "entry": "OPS/lingxing.create_tickets",
+    "status": "PARTIAL",
+    "expected": "批量建工单。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/lingxing/operate/batch-tickets",
+    "evidence": "tools/results.json#AT-OPS-lingxing.create_tickets"
+  },
+  {
+    "id": "AT-OPS-lingxing.batch_decide",
+    "kind": "tool",
+    "entry": "OPS/lingxing.batch_decide",
+    "status": "PARTIAL",
+    "expected": "批量处理工单。目录、参数及五档审批符合登记",
+    "actual": "可发现 R3。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/lingxing/operate/tickets/batch",
+    "evidence": "tools/results.json#AT-OPS-lingxing.batch_decide"
+  },
+  {
+    "id": "AT-OPS-lingxing.enable_write",
+    "kind": "tool",
+    "entry": "OPS/lingxing.enable_write",
+    "status": "PASS",
+    "expected": "打开领星写开关。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/lingxing/operate/enable",
+    "evidence": "tools/results.json#AT-OPS-lingxing.enable_write"
+  },
+  {
+    "id": "AT-OPS-lingxing.disable_write",
+    "kind": "tool",
+    "entry": "OPS/lingxing.disable_write",
+    "status": "PARTIAL",
+    "expected": "关闭领星写开关。目录、参数及五档审批符合登记",
+    "actual": "未公开 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/lingxing/operate/disable",
+    "evidence": "tools/results.json#AT-OPS-lingxing.disable_write"
+  },
+  {
+    "id": "AT-OPS-lingxing.tickets",
+    "kind": "tool",
+    "entry": "OPS/lingxing.tickets",
+    "status": "PARTIAL",
+    "expected": "工单列表。目录、参数及五档审批符合登记",
+    "actual": "未公开 R0。五档判定一致。调用返回 对象字段 tickets",
+    "dependency": "GET /api/lingxing/operate/tickets",
+    "evidence": "tools/results.json#AT-OPS-lingxing.tickets"
+  },
+  {
+    "id": "AT-OPS-lingxing.ticket",
+    "kind": "tool",
+    "entry": "OPS/lingxing.ticket",
+    "status": "PARTIAL",
+    "expected": "工单详情。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/lingxing/operate/tickets/{tid}",
+    "evidence": "tools/results.json#AT-OPS-lingxing.ticket"
+  },
+  {
+    "id": "AT-OPS-lingxing.tickets_from_run",
+    "kind": "tool",
+    "entry": "OPS/lingxing.tickets_from_run",
+    "status": "PARTIAL",
+    "expected": "建议转工单。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/lingxing/operate/from-run/{run_id}",
+    "evidence": "tools/results.json#AT-OPS-lingxing.tickets_from_run"
+  },
+  {
+    "id": "AT-OPS-lingxing.ticket_report",
+    "kind": "tool",
+    "entry": "OPS/lingxing.ticket_report",
+    "status": "PARTIAL",
+    "expected": "工单报告。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/lingxing/operate/tickets/{tid}/report",
+    "evidence": "tools/results.json#AT-OPS-lingxing.ticket_report"
+  },
+  {
+    "id": "AT-OPS-lingxing.confirm_ticket",
+    "kind": "tool",
+    "entry": "OPS/lingxing.confirm_ticket",
+    "status": "PARTIAL",
+    "expected": "确认执行工单。目录、参数及五档审批符合登记",
+    "actual": "可发现 R3。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/lingxing/operate/tickets/{tid}/confirm",
+    "evidence": "tools/results.json#AT-OPS-lingxing.confirm_ticket"
+  },
+  {
+    "id": "AT-OPS-lingxing.reject_ticket",
+    "kind": "tool",
+    "entry": "OPS/lingxing.reject_ticket",
+    "status": "PARTIAL",
+    "expected": "驳回工单。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/lingxing/operate/tickets/{tid}/reject",
+    "evidence": "tools/results.json#AT-OPS-lingxing.reject_ticket"
+  },
+  {
+    "id": "AT-OPS-lingxing.rollback_ticket",
+    "kind": "tool",
+    "entry": "OPS/lingxing.rollback_ticket",
+    "status": "PARTIAL",
+    "expected": "回滚工单。目录、参数及五档审批符合登记",
+    "actual": "可发现 R3。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/lingxing/operate/tickets/{tid}/rollback",
+    "evidence": "tools/results.json#AT-OPS-lingxing.rollback_ticket"
+  },
+  {
+    "id": "AT-OPS-lingxing.launch_options",
+    "kind": "tool",
+    "entry": "OPS/lingxing.launch_options",
+    "status": "PARTIAL",
+    "expected": "起步广告选项。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 markets,nodes,scope,sites,active,history",
+    "dependency": "GET /api/lingxing/ads/start",
+    "evidence": "tools/results.json#AT-OPS-lingxing.launch_options"
+  },
+  {
+    "id": "AT-OPS-lingxing.launch_preview",
+    "kind": "tool",
+    "entry": "OPS/lingxing.launch_preview",
+    "status": "PARTIAL",
+    "expected": "拆分起步广告。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/lingxing/ads/start/preview",
+    "evidence": "tools/results.json#AT-OPS-lingxing.launch_preview"
+  },
+  {
+    "id": "AT-OPS-lingxing.launch_submit",
+    "kind": "tool",
+    "entry": "OPS/lingxing.launch_submit",
+    "status": "PASS",
+    "expected": "确认创建活动。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/lingxing/ads/start/{order_id}/submit",
+    "evidence": "tools/results.json#AT-OPS-lingxing.launch_submit"
+  },
+  {
+    "id": "AT-OPS-lingxing.launch_reconcile",
+    "kind": "tool",
+    "entry": "OPS/lingxing.launch_reconcile",
+    "status": "PASS",
+    "expected": "核对广告回执。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/lingxing/ads/start/{order_id}/reconcile",
+    "evidence": "tools/results.json#AT-OPS-lingxing.launch_reconcile"
+  },
+  {
+    "id": "AT-OPS-lingxing.rules",
+    "kind": "tool",
+    "entry": "OPS/lingxing.rules",
+    "status": "PARTIAL",
+    "expected": "广告规则档位。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/lingxing/ads/rules/{sid}",
+    "evidence": "tools/results.json#AT-OPS-lingxing.rules"
+  },
+  {
+    "id": "AT-OPS-lingxing.rule_config",
+    "kind": "tool",
+    "entry": "OPS/lingxing.rule_config",
+    "status": "PASS",
+    "expected": "广告对账授权。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/lingxing/ads/rules/{sid}",
+    "evidence": "tools/results.json#AT-OPS-lingxing.rule_config"
+  },
+  {
+    "id": "AT-OPS-lingxing.rule_sync",
+    "kind": "tool",
+    "entry": "OPS/lingxing.rule_sync",
+    "status": "PARTIAL",
+    "expected": "广告对账。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/lingxing/ads/rules/{sid}/sync",
+    "evidence": "tools/results.json#AT-OPS-lingxing.rule_sync"
+  },
+  {
+    "id": "AT-OPS-lingxing.rule_weekly",
+    "kind": "tool",
+    "entry": "OPS/lingxing.rule_weekly",
+    "status": "PARTIAL",
+    "expected": "广告周报。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/lingxing/ads/rules/{sid}/weekly",
+    "evidence": "tools/results.json#AT-OPS-lingxing.rule_weekly"
+  },
+  {
+    "id": "AT-OPS-lingxing.ad_reconcile",
+    "kind": "tool",
+    "entry": "OPS/lingxing.ad_reconcile",
+    "status": "PASS",
+    "expected": "核对调整回执。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/lingxing/operate/tickets/{tid}/reconcile",
+    "evidence": "tools/results.json#AT-OPS-lingxing.ad_reconcile"
+  },
+  {
+    "id": "AT-OPS-cockpit.promotions",
+    "kind": "tool",
+    "entry": "OPS/cockpit.promotions",
+    "status": "PARTIAL",
+    "expected": "促销倒计时。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 http_error 400",
+    "dependency": "GET /api/cockpit/promotions",
+    "evidence": "tools/results.json#AT-OPS-cockpit.promotions"
+  },
+  {
+    "id": "AT-OPS-cockpit.ads",
+    "kind": "tool",
+    "entry": "OPS/cockpit.ads",
+    "status": "PARTIAL",
+    "expected": "广告看板。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 http_error 400",
+    "dependency": "GET /api/cockpit/ads",
+    "evidence": "tools/results.json#AT-OPS-cockpit.ads"
+  },
+  {
+    "id": "AT-OPS-cockpit.ads_hourly",
+    "kind": "tool",
+    "entry": "OPS/cockpit.ads_hourly",
+    "status": "PARTIAL",
+    "expected": "广告小时曲线。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/cockpit/ads/hourly",
+    "evidence": "tools/results.json#AT-OPS-cockpit.ads_hourly"
+  },
+  {
+    "id": "AT-OPS-cockpit.adjust",
+    "kind": "tool",
+    "entry": "OPS/cockpit.adjust",
+    "status": "PARTIAL",
+    "expected": "看板发起调整。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/cockpit/ads/adjust",
+    "evidence": "tools/results.json#AT-OPS-cockpit.adjust"
+  },
+  {
+    "id": "AT-OPS-cockpit.adjust_get",
+    "kind": "tool",
+    "entry": "OPS/cockpit.adjust_get",
+    "status": "PARTIAL",
+    "expected": "调整详情。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/cockpit/ads/adjust/{tid}",
+    "evidence": "tools/results.json#AT-OPS-cockpit.adjust_get"
+  },
+  {
+    "id": "AT-OPS-cockpit.adjust_confirm",
+    "kind": "tool",
+    "entry": "OPS/cockpit.adjust_confirm",
+    "status": "PARTIAL",
+    "expected": "确认调整。目录、参数及五档审批符合登记",
+    "actual": "可发现 R3。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/cockpit/ads/adjust/{tid}/confirm",
+    "evidence": "tools/results.json#AT-OPS-cockpit.adjust_confirm"
+  },
+  {
+    "id": "AT-OPS-cockpit.adjust_reject",
+    "kind": "tool",
+    "entry": "OPS/cockpit.adjust_reject",
+    "status": "PARTIAL",
+    "expected": "驳回调整。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/cockpit/ads/adjust/{tid}/reject",
+    "evidence": "tools/results.json#AT-OPS-cockpit.adjust_reject"
+  },
+  {
+    "id": "AT-OPS-cockpit.status",
+    "kind": "tool",
+    "entry": "OPS/cockpit.status",
+    "status": "PARTIAL",
+    "expected": "驾驶舱状态。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 lingxing_enabled,operate_active,fast_lane,sync,op_types",
+    "dependency": "GET /api/cockpit/status",
+    "evidence": "tools/results.json#AT-OPS-cockpit.status"
+  },
+  {
+    "id": "AT-OPS-cockpit.sync",
+    "kind": "tool",
+    "entry": "OPS/cockpit.sync",
+    "status": "PARTIAL",
+    "expected": "刷新驾驶舱。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/cockpit/sync",
+    "evidence": "tools/results.json#AT-OPS-cockpit.sync"
+  },
+  {
+    "id": "AT-OPS-store.inventory",
+    "kind": "tool",
+    "entry": "OPS/store.inventory",
+    "status": "PARTIAL",
+    "expected": "库存与补货。目录、参数及五档审批符合登记",
+    "actual": "未公开 R0。五档判定一致。调用返回 http_error 400",
+    "dependency": "GET /api/store/inventory",
+    "evidence": "tools/results.json#AT-OPS-store.inventory"
+  },
+  {
+    "id": "AT-OPS-store.profit",
+    "kind": "tool",
+    "entry": "OPS/store.profit",
+    "status": "PARTIAL",
+    "expected": "ASIN 利润。目录、参数及五档审批符合登记",
+    "actual": "未公开 R0。五档判定一致。调用返回 http_error 400",
+    "dependency": "GET /api/store/profit",
+    "evidence": "tools/results.json#AT-OPS-store.profit"
+  },
+  {
+    "id": "AT-OPS-asin.detail",
+    "kind": "tool",
+    "entry": "OPS/asin.detail",
+    "status": "PARTIAL",
+    "expected": "ASIN 全景。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/asin/{asin}",
+    "evidence": "tools/results.json#AT-OPS-asin.detail"
+  },
+  {
+    "id": "AT-OPS-inbox.list",
+    "kind": "tool",
+    "entry": "OPS/inbox.list",
+    "status": "PARTIAL",
+    "expected": "收件箱。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 items,unread,errors",
+    "dependency": "GET /api/inbox",
+    "evidence": "tools/results.json#AT-OPS-inbox.list"
+  },
+  {
+    "id": "AT-OPS-inbox.mark_read",
+    "kind": "tool",
+    "entry": "OPS/inbox.mark_read",
+    "status": "PARTIAL",
+    "expected": "标记已读。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/inbox/read",
+    "evidence": "tools/results.json#AT-OPS-inbox.mark_read"
+  },
+  {
+    "id": "AT-OPS-inbox.mark_all_read",
+    "kind": "tool",
+    "entry": "OPS/inbox.mark_all_read",
+    "status": "PARTIAL",
+    "expected": "全部已读。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/inbox/read-all",
+    "evidence": "tools/results.json#AT-OPS-inbox.mark_all_read"
+  },
+  {
+    "id": "AT-OPS-connections.list",
+    "kind": "tool",
+    "entry": "OPS/connections.list",
+    "status": "PARTIAL",
+    "expected": "连接状态。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 items,checking",
+    "dependency": "GET /api/connections",
+    "evidence": "tools/results.json#AT-OPS-connections.list"
+  },
+  {
+    "id": "AT-OPS-connections.sources",
+    "kind": "tool",
+    "entry": "OPS/connections.sources",
+    "status": "PARTIAL",
+    "expected": "数据源清单。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 items,checking",
+    "dependency": "GET /api/connections/sources",
+    "evidence": "tools/results.json#AT-OPS-connections.sources"
+  },
+  {
+    "id": "AT-OPS-connections.source_health",
+    "kind": "tool",
+    "entry": "OPS/connections.source_health",
+    "status": "PARTIAL",
+    "expected": "数据源接口健康。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 source,label,configured,problems,contract,canary",
+    "dependency": "GET /api/connections/source-health",
+    "evidence": "tools/results.json#AT-OPS-connections.source_health"
+  },
+  {
+    "id": "AT-OPS-connections.source_health_check",
+    "kind": "tool",
+    "entry": "OPS/connections.source_health_check",
+    "status": "PARTIAL",
+    "expected": "检查数据源接口。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/connections/source-health/check",
+    "evidence": "tools/results.json#AT-OPS-connections.source_health_check"
+  },
+  {
+    "id": "AT-OPS-connections.source_health_recheck",
+    "kind": "tool",
+    "entry": "OPS/connections.source_health_recheck",
+    "status": "PARTIAL",
+    "expected": "重新检查一条接口问题。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/connections/source-health/recheck",
+    "evidence": "tools/results.json#AT-OPS-connections.source_health_recheck"
+  },
+  {
+    "id": "AT-OPS-connections.source_health_fix",
+    "kind": "tool",
+    "entry": "OPS/connections.source_health_fix",
+    "status": "PARTIAL",
+    "expected": "让智能体修接口。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/connections/source-health/fix",
+    "evidence": "tools/results.json#AT-OPS-connections.source_health_fix"
+  },
+  {
+    "id": "AT-OPS-connections.check",
+    "kind": "tool",
+    "entry": "OPS/connections.check",
+    "status": "PARTIAL",
+    "expected": "检查连接。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/connections/{cid}/check",
+    "evidence": "tools/results.json#AT-OPS-connections.check"
+  },
+  {
+    "id": "AT-OPS-mail.detect",
+    "kind": "tool",
+    "entry": "OPS/mail.detect",
+    "status": "PARTIAL",
+    "expected": "识别邮箱服务器。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 supported,provider,label,via,hint",
+    "dependency": "POST /api/mail/detect",
+    "evidence": "tools/results.json#AT-OPS-mail.detect"
+  },
+  {
+    "id": "AT-OPS-mail.sync",
+    "kind": "tool",
+    "entry": "OPS/mail.sync",
+    "status": "PARTIAL",
+    "expected": "收取买家来信。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/mail/sync",
+    "evidence": "tools/results.json#AT-OPS-mail.sync"
+  },
+  {
+    "id": "AT-OPS-mail.stats",
+    "kind": "tool",
+    "entry": "OPS/mail.stats",
+    "status": "PARTIAL",
+    "expected": "来信统计。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 received,classified,open,overdue_soon,replied,notices_high",
+    "dependency": "GET /api/mail/stats",
+    "evidence": "tools/results.json#AT-OPS-mail.stats"
+  },
+  {
+    "id": "AT-OPS-mail.list",
+    "kind": "tool",
+    "entry": "OPS/mail.list",
+    "status": "PARTIAL",
+    "expected": "买家来信列表。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 items",
+    "dependency": "GET /api/mail/messages",
+    "evidence": "tools/results.json#AT-OPS-mail.list"
+  },
+  {
+    "id": "AT-OPS-mail.get",
+    "kind": "tool",
+    "entry": "OPS/mail.get",
+    "status": "PARTIAL",
+    "expected": "来信正文。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/mail/messages/{mid}",
+    "evidence": "tools/results.json#AT-OPS-mail.get"
+  },
+  {
+    "id": "AT-OPS-mail.update",
+    "kind": "tool",
+    "entry": "OPS/mail.update",
+    "status": "PARTIAL",
+    "expected": "改来信草稿/状态。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "PATCH /api/mail/messages/{mid}",
+    "evidence": "tools/results.json#AT-OPS-mail.update"
+  },
+  {
+    "id": "AT-OPS-mail.draft",
+    "kind": "tool",
+    "entry": "OPS/mail.draft",
+    "status": "PARTIAL",
+    "expected": "起草回复。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/mail/messages/{mid}/draft",
+    "evidence": "tools/results.json#AT-OPS-mail.draft"
+  },
+  {
+    "id": "AT-OPS-mail.send",
+    "kind": "tool",
+    "entry": "OPS/mail.send",
+    "status": "PARTIAL",
+    "expected": "发送回复。目录、参数及五档审批符合登记",
+    "actual": "可发现 R3。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/mail/messages/{mid}/send",
+    "evidence": "tools/results.json#AT-OPS-mail.send"
+  },
+  {
+    "id": "AT-OPS-automation.overview",
+    "kind": "tool",
+    "entry": "OPS/automation.overview",
+    "status": "PARTIAL",
+    "expected": "自动化总览。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 lanes,steps,header,generated_at",
+    "dependency": "GET /api/automation/overview",
+    "evidence": "tools/results.json#AT-OPS-automation.overview"
+  },
+  {
+    "id": "AT-OPS-automation.digest",
+    "kind": "tool",
+    "entry": "OPS/automation.digest",
+    "status": "PARTIAL",
+    "expected": "自动化首页。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 todo,live,upcoming,continuous,health,idle",
+    "dependency": "GET /api/automation/digest",
+    "evidence": "tools/results.json#AT-OPS-automation.digest"
+  },
+  {
+    "id": "AT-OPS-automation.insight",
+    "kind": "tool",
+    "entry": "OPS/automation.insight",
+    "status": "PARTIAL",
+    "expected": "环节走势。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/automation/steps/{step_id}/insight",
+    "evidence": "tools/results.json#AT-OPS-automation.insight"
+  },
+  {
+    "id": "AT-OPS-automation.step",
+    "kind": "tool",
+    "entry": "OPS/automation.step",
+    "status": "PARTIAL",
+    "expected": "自动化环节。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/automation/steps/{step_id}",
+    "evidence": "tools/results.json#AT-OPS-automation.step"
+  },
+  {
+    "id": "AT-OPS-automation.enable",
+    "kind": "tool",
+    "entry": "OPS/automation.enable",
+    "status": "PARTIAL",
+    "expected": "启停自动化环节。目录、参数及五档审批符合登记",
+    "actual": "可发现 R3。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/automation/steps/{step_id}/enable",
+    "evidence": "tools/results.json#AT-OPS-automation.enable"
+  },
+  {
+    "id": "AT-OPS-automation.mode",
+    "kind": "tool",
+    "entry": "OPS/automation.mode",
+    "status": "PARTIAL",
+    "expected": "改环节档位。目录、参数及五档审批符合登记",
+    "actual": "可发现 R3。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/automation/steps/{step_id}/mode",
+    "evidence": "tools/results.json#AT-OPS-automation.mode"
+  },
+  {
+    "id": "AT-OPS-automation.live",
+    "kind": "tool",
+    "entry": "OPS/automation.live",
+    "status": "PARTIAL",
+    "expected": "环节现状。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/automation/steps/{step_id}/live",
+    "evidence": "tools/results.json#AT-OPS-automation.live"
+  },
+  {
+    "id": "AT-OPS-automation.run_detail",
+    "kind": "tool",
+    "entry": "OPS/automation.run_detail",
+    "status": "PARTIAL",
+    "expected": "环节结论。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/automation/runs/{run_id}",
+    "evidence": "tools/results.json#AT-OPS-automation.run_detail"
+  },
+  {
+    "id": "AT-OPS-automation.config",
+    "kind": "tool",
+    "entry": "OPS/automation.config",
+    "status": "PARTIAL",
+    "expected": "调整环节。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/automation/steps/{step_id}/config",
+    "evidence": "tools/results.json#AT-OPS-automation.config"
+  },
+  {
+    "id": "AT-OPS-automation.mute",
+    "kind": "tool",
+    "entry": "OPS/automation.mute",
+    "status": "PARTIAL",
+    "expected": "不再提醒。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/automation/steps/{step_id}/mute",
+    "evidence": "tools/results.json#AT-OPS-automation.mute"
+  },
+  {
+    "id": "AT-OPS-automation.stop",
+    "kind": "tool",
+    "entry": "OPS/automation.stop",
+    "status": "PARTIAL",
+    "expected": "停止环节。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/automation/steps/{step_id}/stop",
+    "evidence": "tools/results.json#AT-OPS-automation.stop"
+  },
+  {
+    "id": "AT-OPS-automation.run",
+    "kind": "tool",
+    "entry": "OPS/automation.run",
+    "status": "PARTIAL",
+    "expected": "立即跑环节。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/automation/steps/{step_id}/run",
+    "evidence": "tools/results.json#AT-OPS-automation.run"
+  },
+  {
+    "id": "AT-OPS-digital.overview",
+    "kind": "tool",
+    "entry": "OPS/digital.overview",
+    "status": "PARTIAL",
+    "expected": "数字员工。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 scheduled,employees,reports,actor",
+    "dependency": "GET /api/digital",
+    "evidence": "tools/results.json#AT-OPS-digital.overview"
+  },
+  {
+    "id": "AT-OPS-digital.install",
+    "kind": "tool",
+    "entry": "OPS/digital.install",
+    "status": "PASS",
+    "expected": "启用数字员工。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/digital/team",
+    "evidence": "tools/results.json#AT-OPS-digital.install"
+  },
+  {
+    "id": "AT-OPS-digital.schedule",
+    "kind": "tool",
+    "entry": "OPS/digital.schedule",
+    "status": "PASS",
+    "expected": "维护数字员工排程。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/digital/schedule",
+    "evidence": "tools/results.json#AT-OPS-digital.schedule"
+  },
+  {
+    "id": "AT-OPS-digital.check",
+    "kind": "tool",
+    "entry": "OPS/digital.check",
+    "status": "PARTIAL",
+    "expected": "立即检查。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/digital/check",
+    "evidence": "tools/results.json#AT-OPS-digital.check"
+  },
+  {
+    "id": "AT-OPS-digital.launch",
+    "kind": "tool",
+    "entry": "OPS/digital.launch",
+    "status": "PASS",
+    "expected": "新品上市。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/digital/launch",
+    "evidence": "tools/results.json#AT-OPS-digital.launch"
+  },
+  {
+    "id": "AT-OPS-digital.decide",
+    "kind": "tool",
+    "entry": "OPS/digital.decide",
+    "status": "PASS",
+    "expected": "新品关键确认。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "POST /api/digital/launch/{mid}",
+    "evidence": "tools/results.json#AT-OPS-digital.decide"
+  },
+  {
+    "id": "AT-OPS-bi.status",
+    "kind": "tool",
+    "entry": "OPS/bi.status",
+    "status": "PARTIAL",
+    "expected": "经营分析状态。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 enabled,lingxing_configured,lingxing_enabled,connection,currency,backfill_days",
+    "dependency": "GET /api/bi/status",
+    "evidence": "tools/results.json#AT-OPS-bi.status"
+  },
+  {
+    "id": "AT-OPS-bi.sync",
+    "kind": "tool",
+    "entry": "OPS/bi.sync",
+    "status": "PARTIAL",
+    "expected": "同步经营数据。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/bi/sync",
+    "evidence": "tools/results.json#AT-OPS-bi.sync"
+  },
+  {
+    "id": "AT-OPS-bi.overview",
+    "kind": "tool",
+    "entry": "OPS/bi.overview",
+    "status": "PARTIAL",
+    "expected": "经营总览。目录、参数及五档审批符合登记",
+    "actual": "未公开 R0。五档判定一致。调用返回 对象字段 start,end,currency,totals,series,stores",
+    "dependency": "GET /api/bi/overview",
+    "evidence": "tools/results.json#AT-OPS-bi.overview"
+  },
+  {
+    "id": "AT-OPS-bi.table",
+    "kind": "tool",
+    "entry": "OPS/bi.table",
+    "status": "PARTIAL",
+    "expected": "经营明细。目录、参数及五档审批符合登记",
+    "actual": "未公开 R0。五档判定一致。调用返回 对象字段 dim,total,rows,currency,start,end",
+    "dependency": "GET /api/bi/table",
+    "evidence": "tools/results.json#AT-OPS-bi.table"
+  },
+  {
+    "id": "AT-OPS-bi.export",
+    "kind": "tool",
+    "entry": "OPS/bi.export",
+    "status": "PARTIAL",
+    "expected": "导出经营明细。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 download,content_type,bytes,note",
+    "dependency": "GET /api/bi/export",
+    "evidence": "tools/results.json#AT-OPS-bi.export"
+  },
+  {
+    "id": "AT-OPS-market.history",
+    "kind": "tool",
+    "entry": "OPS/market.history",
+    "status": "PARTIAL",
+    "expected": "调研历史。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 列表 0 项",
+    "dependency": "GET /api/market/history",
+    "evidence": "tools/results.json#AT-OPS-market.history"
+  },
+  {
+    "id": "AT-OPS-market.delete",
+    "kind": "tool",
+    "entry": "OPS/market.delete",
+    "status": "PARTIAL",
+    "expected": "删调研记录。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "DELETE /api/market/history/{entry_id}",
+    "evidence": "tools/results.json#AT-OPS-market.delete"
+  },
+  {
+    "id": "AT-OPS-market.clear",
+    "kind": "tool",
+    "entry": "OPS/market.clear",
+    "status": "PASS",
+    "expected": "清空调研历史。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "DELETE /api/market/history",
+    "evidence": "tools/results.json#AT-OPS-market.clear"
+  },
+  {
+    "id": "AT-OPS-market.research",
+    "kind": "tool",
+    "entry": "OPS/market.research",
+    "status": "PARTIAL",
+    "expected": "市场调研。目录、参数及五档审批符合登记",
+    "actual": "未公开 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/market/research",
+    "evidence": "tools/results.json#AT-OPS-market.research"
+  },
+  {
+    "id": "AT-OPS-market.pulse",
+    "kind": "tool",
+    "entry": "OPS/market.pulse",
+    "status": "PARTIAL",
+    "expected": "关键词脉搏。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/market/pulse",
+    "evidence": "tools/results.json#AT-OPS-market.pulse"
+  },
+  {
+    "id": "AT-OPS-playbook.history",
+    "kind": "tool",
+    "entry": "OPS/playbook.history",
+    "status": "PARTIAL",
+    "expected": "打法历史。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 列表 0 项",
+    "dependency": "GET /api/playbook/history",
+    "evidence": "tools/results.json#AT-OPS-playbook.history"
+  },
+  {
+    "id": "AT-OPS-playbook.delete",
+    "kind": "tool",
+    "entry": "OPS/playbook.delete",
+    "status": "PARTIAL",
+    "expected": "删打法记录。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "DELETE /api/playbook/history/{entry_id}",
+    "evidence": "tools/results.json#AT-OPS-playbook.delete"
+  },
+  {
+    "id": "AT-OPS-playbook.clear",
+    "kind": "tool",
+    "entry": "OPS/playbook.clear",
+    "status": "PASS",
+    "expected": "清空打法历史。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "DELETE /api/playbook/history",
+    "evidence": "tools/results.json#AT-OPS-playbook.clear"
+  },
+  {
+    "id": "AT-OPS-playbook.generate",
+    "kind": "tool",
+    "entry": "OPS/playbook.generate",
+    "status": "PARTIAL",
+    "expected": "打法推荐。目录、参数及五档审批符合登记",
+    "actual": "未公开 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/playbook/generate",
+    "evidence": "tools/results.json#AT-OPS-playbook.generate"
+  },
+  {
+    "id": "AT-OPS-home.watch",
+    "kind": "tool",
+    "entry": "OPS/home.watch",
+    "status": "PARTIAL",
+    "expected": "监控 ASIN。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 列表 0 项",
+    "dependency": "GET /api/home/watch",
+    "evidence": "tools/results.json#AT-OPS-home.watch"
+  },
+  {
+    "id": "AT-OPS-home.add_watch",
+    "kind": "tool",
+    "entry": "OPS/home.add_watch",
+    "status": "PARTIAL",
+    "expected": "关注 ASIN。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/home/watch",
+    "evidence": "tools/results.json#AT-OPS-home.add_watch"
+  },
+  {
+    "id": "AT-OPS-home.remove_watch",
+    "kind": "tool",
+    "entry": "OPS/home.remove_watch",
+    "status": "PARTIAL",
+    "expected": "取消关注 ASIN。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "DELETE /api/home/watch/{wid}",
+    "evidence": "tools/results.json#AT-OPS-home.remove_watch"
+  },
+  {
+    "id": "AT-OPS-home.pulse",
+    "kind": "tool",
+    "entry": "OPS/home.pulse",
+    "status": "PARTIAL",
+    "expected": "刷新 ASIN。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/home/pulse",
+    "evidence": "tools/results.json#AT-OPS-home.pulse"
+  },
+  {
+    "id": "AT-OPS-home.snapshots",
+    "kind": "tool",
+    "entry": "OPS/home.snapshots",
+    "status": "PARTIAL",
+    "expected": "ASIN 快照。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 列表 0 项",
+    "dependency": "GET /api/home/watch-snapshots",
+    "evidence": "tools/results.json#AT-OPS-home.snapshots"
+  },
+  {
+    "id": "AT-OPS-home.alerts",
+    "kind": "tool",
+    "entry": "OPS/home.alerts",
+    "status": "PARTIAL",
+    "expected": "异动提醒。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 列表 0 项",
+    "dependency": "GET /api/home/alerts",
+    "evidence": "tools/results.json#AT-OPS-home.alerts"
+  },
+  {
+    "id": "AT-OPS-home.category",
+    "kind": "tool",
+    "entry": "OPS/home.category",
+    "status": "PARTIAL",
+    "expected": "类目分析。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/home/category",
+    "evidence": "tools/results.json#AT-OPS-home.category"
+  },
+  {
+    "id": "AT-OPS-home.category_result",
+    "kind": "tool",
+    "entry": "OPS/home.category_result",
+    "status": "PARTIAL",
+    "expected": "类目分析结果。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/home/category-result",
+    "evidence": "tools/results.json#AT-OPS-home.category_result"
+  },
+  {
+    "id": "AT-OPS-home.market_watch",
+    "kind": "tool",
+    "entry": "OPS/home.market_watch",
+    "status": "PARTIAL",
+    "expected": "关注的大盘。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 列表 0 项",
+    "dependency": "GET /api/home/market-watch",
+    "evidence": "tools/results.json#AT-OPS-home.market_watch"
+  },
+  {
+    "id": "AT-OPS-home.add_market_watch",
+    "kind": "tool",
+    "entry": "OPS/home.add_market_watch",
+    "status": "PARTIAL",
+    "expected": "关注大盘。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/home/market-watch",
+    "evidence": "tools/results.json#AT-OPS-home.add_market_watch"
+  },
+  {
+    "id": "AT-OPS-home.remove_market_watch",
+    "kind": "tool",
+    "entry": "OPS/home.remove_market_watch",
+    "status": "PARTIAL",
+    "expected": "取消关注大盘。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "DELETE /api/home/market-watch/{mid}",
+    "evidence": "tools/results.json#AT-OPS-home.remove_market_watch"
+  },
+  {
+    "id": "AT-OPS-home.market_series",
+    "kind": "tool",
+    "entry": "OPS/home.market_series",
+    "status": "PARTIAL",
+    "expected": "大盘趋势。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/home/market-series",
+    "evidence": "tools/results.json#AT-OPS-home.market_series"
+  },
+  {
+    "id": "AT-OPS-home.auto_record",
+    "kind": "tool",
+    "entry": "OPS/home.auto_record",
+    "status": "PARTIAL",
+    "expected": "每日自动记录开关。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 enabled",
+    "dependency": "GET /api/home/auto-record",
+    "evidence": "tools/results.json#AT-OPS-home.auto_record"
+  },
+  {
+    "id": "AT-OPS-home.set_auto_record",
+    "kind": "tool",
+    "entry": "OPS/home.set_auto_record",
+    "status": "PARTIAL",
+    "expected": "开关每日自动记录。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "PUT /api/home/auto-record",
+    "evidence": "tools/results.json#AT-OPS-home.set_auto_record"
+  },
+  {
+    "id": "AT-OPS-home.market_record",
+    "kind": "tool",
+    "entry": "OPS/home.market_record",
+    "status": "PARTIAL",
+    "expected": "记录大盘。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/home/market-record",
+    "evidence": "tools/results.json#AT-OPS-home.market_record"
+  },
+  {
+    "id": "AT-OPS-home.market_daily_backfill",
+    "kind": "tool",
+    "entry": "OPS/home.market_daily_backfill",
+    "status": "PARTIAL",
+    "expected": "补大盘日数据。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/home/market-daily-backfill",
+    "evidence": "tools/results.json#AT-OPS-home.market_daily_backfill"
+  },
+  {
+    "id": "AT-OPS-home.market_backfill",
+    "kind": "tool",
+    "entry": "OPS/home.market_backfill",
+    "status": "PARTIAL",
+    "expected": "补大盘历史。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/home/market-backfill",
+    "evidence": "tools/results.json#AT-OPS-home.market_backfill"
+  },
+  {
+    "id": "AT-OPS-home.keywords",
+    "kind": "tool",
+    "entry": "OPS/home.keywords",
+    "status": "PARTIAL",
+    "expected": "监控关键词。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 列表 0 项",
+    "dependency": "GET /api/home/keywords",
+    "evidence": "tools/results.json#AT-OPS-home.keywords"
+  },
+  {
+    "id": "AT-OPS-home.add_keyword",
+    "kind": "tool",
+    "entry": "OPS/home.add_keyword",
+    "status": "PARTIAL",
+    "expected": "关注关键词。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "POST /api/home/keyword",
+    "evidence": "tools/results.json#AT-OPS-home.add_keyword"
+  },
+  {
+    "id": "AT-OPS-home.remove_keyword",
+    "kind": "tool",
+    "entry": "OPS/home.remove_keyword",
+    "status": "PARTIAL",
+    "expected": "取消关注关键词。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "DELETE /api/home/keyword/{kid}",
+    "evidence": "tools/results.json#AT-OPS-home.remove_keyword"
+  },
+  {
+    "id": "AT-OPS-home.keyword_pulse",
+    "kind": "tool",
+    "entry": "OPS/home.keyword_pulse",
+    "status": "PARTIAL",
+    "expected": "刷新关键词。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/home/keyword-pulse",
+    "evidence": "tools/results.json#AT-OPS-home.keyword_pulse"
+  },
+  {
+    "id": "AT-OPS-home.keyword_extends_refresh",
+    "kind": "tool",
+    "entry": "OPS/home.keyword_extends_refresh",
+    "status": "PARTIAL",
+    "expected": "拓展词。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/home/keyword-extends",
+    "evidence": "tools/results.json#AT-OPS-home.keyword_extends_refresh"
+  },
+  {
+    "id": "AT-OPS-home.keyword_extends",
+    "kind": "tool",
+    "entry": "OPS/home.keyword_extends",
+    "status": "PARTIAL",
+    "expected": "拓展词（缓存）。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/home/keyword-extends",
+    "evidence": "tools/results.json#AT-OPS-home.keyword_extends"
+  },
+  {
+    "id": "AT-OPS-home.keyword_extends_sales",
+    "kind": "tool",
+    "entry": "OPS/home.keyword_extends_sales",
+    "status": "PARTIAL",
+    "expected": "拓展词出单验证。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/home/keyword-extends-sales",
+    "evidence": "tools/results.json#AT-OPS-home.keyword_extends_sales"
+  },
+  {
+    "id": "AT-OPS-assistant.image",
+    "kind": "tool",
+    "entry": "OPS/assistant.image",
+    "status": "PARTIAL",
+    "expected": "作图。目录、参数及五档审批符合登记",
+    "actual": "未公开 R1。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "POST /api/assistant/image",
+    "evidence": "tools/results.json#AT-OPS-assistant.image"
+  },
+  {
+    "id": "AT-OPS-assistant.image_status",
+    "kind": "tool",
+    "entry": "OPS/assistant.image_status",
+    "status": "PARTIAL",
+    "expected": "作图状态。目录、参数及五档审批符合登记",
+    "actual": "未公开 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/assistant/image/status",
+    "evidence": "tools/results.json#AT-OPS-assistant.image_status"
+  },
+  {
+    "id": "AT-OPS-assistant.status",
+    "kind": "tool",
+    "entry": "OPS/assistant.status",
+    "status": "PARTIAL",
+    "expected": "助手状态。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 image_source,image_ready,agent_label,agent_problem,agent_supported,api_ready",
+    "dependency": "GET /api/assistant/status",
+    "evidence": "tools/results.json#AT-OPS-assistant.status"
+  },
+  {
+    "id": "AT-OPS-help.docs",
+    "kind": "tool",
+    "entry": "OPS/help.docs",
+    "status": "PARTIAL",
+    "expected": "帮助文档列表。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 docs",
+    "dependency": "GET /api/help/docs",
+    "evidence": "tools/results.json#AT-OPS-help.docs"
+  },
+  {
+    "id": "AT-OPS-help.doc",
+    "kind": "tool",
+    "entry": "OPS/help.doc",
+    "status": "PARTIAL",
+    "expected": "读帮助文档。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 bad_arguments 422",
+    "dependency": "GET /api/help/doc/{name}",
+    "evidence": "tools/results.json#AT-OPS-help.doc"
+  },
+  {
+    "id": "AT-OPS-home_list_watch",
+    "kind": "tool",
+    "entry": "OPS/home_list_watch",
+    "status": "PARTIAL",
+    "expected": "Home 监控清单。目录、参数及五档审批符合登记",
+    "actual": "未公开 R0。五档判定一致。调用返回 列表 0 项",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-home_list_watch"
+  },
+  {
+    "id": "AT-OPS-home_add_watch",
+    "kind": "tool",
+    "entry": "OPS/home_add_watch",
+    "status": "PARTIAL",
+    "expected": "添加 ASIN 监控。目录、参数及五档审批符合登记",
+    "actual": "未公开 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-home_add_watch"
+  },
+  {
+    "id": "AT-OPS-home_pulse",
+    "kind": "tool",
+    "entry": "OPS/home_pulse",
+    "status": "PARTIAL",
+    "expected": "刷新 ASIN 快照。目录、参数及五档审批符合登记",
+    "actual": "未公开 R1。五档判定一致。调用返回 not_allowed ",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-home_pulse"
+  },
+  {
+    "id": "AT-OPS-market_history",
+    "kind": "tool",
+    "entry": "OPS/market_history",
+    "status": "PARTIAL",
+    "expected": "市场调研历史。目录、参数及五档审批符合登记",
+    "actual": "未公开 R0。五档判定一致。调用返回 列表 0 项",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-market_history"
+  },
+  {
+    "id": "AT-OPS-market_generate_report",
+    "kind": "tool",
+    "entry": "OPS/market_generate_report",
+    "status": "PARTIAL",
+    "expected": "生成市场调研报告。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 not_allowed ",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-market_generate_report"
+  },
+  {
+    "id": "AT-OPS-market_collect_data",
+    "kind": "tool",
+    "entry": "OPS/market_collect_data",
+    "status": "PARTIAL",
+    "expected": "市场数据采集。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 not_allowed ",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-market_collect_data"
+  },
+  {
+    "id": "AT-OPS-playbook_history",
+    "kind": "tool",
+    "entry": "OPS/playbook_history",
+    "status": "PARTIAL",
+    "expected": "打法历史。目录、参数及五档审批符合登记",
+    "actual": "未公开 R0。五档判定一致。调用返回 列表 0 项",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-playbook_history"
+  },
+  {
+    "id": "AT-OPS-image_generate",
+    "kind": "tool",
+    "entry": "OPS/image_generate",
+    "status": "PARTIAL",
+    "expected": "AI 作图。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 not_allowed ",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-image_generate"
+  },
+  {
+    "id": "AT-OPS-image_status",
+    "kind": "tool",
+    "entry": "OPS/image_status",
+    "status": "PARTIAL",
+    "expected": "作图任务状态。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 tool_error ",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-image_status"
+  },
+  {
+    "id": "AT-OPS-show_image",
+    "kind": "tool",
+    "entry": "OPS/show_image",
+    "status": "PARTIAL",
+    "expected": "给用户看图。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 tool_error ",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-show_image"
+  },
+  {
+    "id": "AT-OPS-playbook_generate_report",
+    "kind": "tool",
+    "entry": "OPS/playbook_generate_report",
+    "status": "PARTIAL",
+    "expected": "生成打法推荐。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 not_allowed ",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-playbook_generate_report"
+  },
+  {
+    "id": "AT-OPS-asin_audit_start",
+    "kind": "tool",
+    "entry": "OPS/asin_audit_start",
+    "status": "PARTIAL",
+    "expected": "启动 ASIN 深度审计。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 not_allowed ",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-asin_audit_start"
+  },
+  {
+    "id": "AT-OPS-asin_audit_list",
+    "kind": "tool",
+    "entry": "OPS/asin_audit_list",
+    "status": "PARTIAL",
+    "expected": "ASIN 审计列表。目录、参数及五档审批符合登记",
+    "actual": "未公开 R0。五档判定一致。调用返回 对象字段 items,busy",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-asin_audit_list"
+  },
+  {
+    "id": "AT-OPS-asin_audit_status",
+    "kind": "tool",
+    "entry": "OPS/asin_audit_status",
+    "status": "PARTIAL",
+    "expected": "ASIN 审计状态。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 http_error 404",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-asin_audit_status"
+  },
+  {
+    "id": "AT-OPS-ad_audit_list",
+    "kind": "tool",
+    "entry": "OPS/ad_audit_list",
+    "status": "PARTIAL",
+    "expected": "广告审计列表。目录、参数及五档审批符合登记",
+    "actual": "未公开 R0。五档判定一致。调用返回 对象字段 items,busy",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-ad_audit_list"
+  },
+  {
+    "id": "AT-OPS-ad_audit_status",
+    "kind": "tool",
+    "entry": "OPS/ad_audit_status",
+    "status": "PARTIAL",
+    "expected": "广告审计状态。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 http_error 404",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-ad_audit_status"
+  },
+  {
+    "id": "AT-OPS-ad_audit_start",
+    "kind": "tool",
+    "entry": "OPS/ad_audit_start",
+    "status": "PARTIAL",
+    "expected": "启动广告审计。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 not_allowed ",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-ad_audit_start"
+  },
+  {
+    "id": "AT-OPS-listing_projects",
+    "kind": "tool",
+    "entry": "OPS/listing_projects",
+    "status": "PARTIAL",
+    "expected": "Listing 项目列表。目录、参数及五档审批符合登记",
+    "actual": "未公开 R0。五档判定一致。调用返回 列表 0 项",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-listing_projects"
+  },
+  {
+    "id": "AT-OPS-listing_create_project",
+    "kind": "tool",
+    "entry": "OPS/listing_create_project",
+    "status": "PARTIAL",
+    "expected": "创建 Listing 项目。目录、参数及五档审批符合登记",
+    "actual": "未公开 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-listing_create_project"
+  },
+  {
+    "id": "AT-OPS-listing_get_project",
+    "kind": "tool",
+    "entry": "OPS/listing_get_project",
+    "status": "PARTIAL",
+    "expected": "Listing 项目详情。目录、参数及五档审批符合登记",
+    "actual": "未公开 R0。五档判定一致。调用返回 http_error 404",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-listing_get_project"
+  },
+  {
+    "id": "AT-OPS-listing_scrape",
+    "kind": "tool",
+    "entry": "OPS/listing_scrape",
+    "status": "PARTIAL",
+    "expected": "采集 Listing 数据。目录、参数及五档审批符合登记",
+    "actual": "未公开 R1。五档判定一致。调用返回 not_allowed ",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-listing_scrape"
+  },
+  {
+    "id": "AT-OPS-listing_copy_jobs",
+    "kind": "tool",
+    "entry": "OPS/listing_copy_jobs",
+    "status": "PARTIAL",
+    "expected": "Listing 文案任务列表。目录、参数及五档审批符合登记",
+    "actual": "未公开 R0。五档判定一致。调用返回 列表 0 项",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-listing_copy_jobs"
+  },
+  {
+    "id": "AT-OPS-listing_create_copy_job",
+    "kind": "tool",
+    "entry": "OPS/listing_create_copy_job",
+    "status": "PARTIAL",
+    "expected": "创建 Listing 文案任务。目录、参数及五档审批符合登记",
+    "actual": "未公开 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-listing_create_copy_job"
+  },
+  {
+    "id": "AT-OPS-listing_start_copy_job",
+    "kind": "tool",
+    "entry": "OPS/listing_start_copy_job",
+    "status": "PARTIAL",
+    "expected": "启动 Listing 文案任务。目录、参数及五档审批符合登记",
+    "actual": "未公开 R1。五档判定一致。调用返回 not_allowed ",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-listing_start_copy_job"
+  },
+  {
+    "id": "AT-OPS-listing_get_copy_job",
+    "kind": "tool",
+    "entry": "OPS/listing_get_copy_job",
+    "status": "PARTIAL",
+    "expected": "Listing 文案任务状态。目录、参数及五档审批符合登记",
+    "actual": "未公开 R0。五档判定一致。调用返回 http_error 404",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-listing_get_copy_job"
+  },
+  {
+    "id": "AT-OPS-deep_keyword_competition",
+    "kind": "tool",
+    "entry": "OPS/deep_keyword_competition",
+    "status": "PARTIAL",
+    "expected": "关键词竞争分析。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 not_allowed ",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-deep_keyword_competition"
+  },
+  {
+    "id": "AT-OPS-deep_competitor_lookup",
+    "kind": "tool",
+    "entry": "OPS/deep_competitor_lookup",
+    "status": "PARTIAL",
+    "expected": "竞品流量词反查。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 not_allowed ",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-deep_competitor_lookup"
+  },
+  {
+    "id": "AT-OPS-deep_analysis_history",
+    "kind": "tool",
+    "entry": "OPS/deep_analysis_history",
+    "status": "PARTIAL",
+    "expected": "分析工具历史。目录、参数及五档审批符合登记",
+    "actual": "未公开 R0。五档判定一致。调用返回 列表 0 项",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-deep_analysis_history"
+  },
+  {
+    "id": "AT-OPS-deep_generate_report",
+    "kind": "tool",
+    "entry": "OPS/deep_generate_report",
+    "status": "PARTIAL",
+    "expected": "生成分析报告。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 not_allowed ",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-deep_generate_report"
+  },
+  {
+    "id": "AT-OPS-deep_traffic_diagnosis",
+    "kind": "tool",
+    "entry": "OPS/deep_traffic_diagnosis",
+    "status": "PARTIAL",
+    "expected": "流量异动诊断。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 not_allowed ",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-deep_traffic_diagnosis"
+  },
+  {
+    "id": "AT-OPS-monitor_snapshot",
+    "kind": "tool",
+    "entry": "OPS/monitor_snapshot",
+    "status": "PARTIAL",
+    "expected": "服务器快照。目录、参数及五档审批符合登记",
+    "actual": "未公开 R0。五档判定一致。调用返回 not_allowed ",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-monitor_snapshot"
+  },
+  {
+    "id": "AT-OPS-monitor_services",
+    "kind": "tool",
+    "entry": "OPS/monitor_services",
+    "status": "PARTIAL",
+    "expected": "服务状态。目录、参数及五档审批符合登记",
+    "actual": "未公开 R0。五档判定一致。调用返回 not_allowed ",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-monitor_services"
+  },
+  {
+    "id": "AT-OPS-monitor_token_usage",
+    "kind": "tool",
+    "entry": "OPS/monitor_token_usage",
+    "status": "PARTIAL",
+    "expected": "Token 用量。目录、参数及五档审批符合登记",
+    "actual": "未公开 R0。五档判定一致。调用返回 not_allowed ",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-monitor_token_usage"
+  },
+  {
+    "id": "AT-OPS-skill_tools_list",
+    "kind": "tool",
+    "entry": "OPS/skill_tools_list",
+    "status": "PARTIAL",
+    "expected": "Skill 工具列表。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 tools,categories,total",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-skill_tools_list"
+  },
+  {
+    "id": "AT-OPS-lingxing_status",
+    "kind": "tool",
+    "entry": "OPS/lingxing_status",
+    "status": "PARTIAL",
+    "expected": "领星状态。目录、参数及五档审批符合登记",
+    "actual": "未公开 R0。五档判定一致。调用返回 对象字段 key_present,url,openapi_configured,openapi_host,connection,master_enabled",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-lingxing_status"
+  },
+  {
+    "id": "AT-OPS-bi_query",
+    "kind": "tool",
+    "entry": "OPS/bi_query",
+    "status": "PARTIAL",
+    "expected": "经营分析查询。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 http_error 403",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-bi_query"
+  },
+  {
+    "id": "AT-OPS-bi_margin_diagnosis",
+    "kind": "tool",
+    "entry": "OPS/bi_margin_diagnosis",
+    "status": "PARTIAL",
+    "expected": "毛利率变化拆解。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 http_error 403",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-bi_margin_diagnosis"
+  },
+  {
+    "id": "AT-OPS-keyword_strategy",
+    "kind": "tool",
+    "entry": "OPS/keyword_strategy",
+    "status": "PARTIAL",
+    "expected": "关键词策略。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 not_allowed ",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-keyword_strategy"
+  },
+  {
+    "id": "AT-OPS-launch_check",
+    "kind": "tool",
+    "entry": "OPS/launch_check",
+    "status": "PARTIAL",
+    "expected": "新品可行性评估。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 not_allowed ",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-launch_check"
+  },
+  {
+    "id": "AT-OPS-store_inventory",
+    "kind": "tool",
+    "entry": "OPS/store_inventory",
+    "status": "PARTIAL",
+    "expected": "店铺库存与补货。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 http_error 403",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-store_inventory"
+  },
+  {
+    "id": "AT-OPS-store_profit",
+    "kind": "tool",
+    "entry": "OPS/store_profit",
+    "status": "PARTIAL",
+    "expected": "店铺 ASIN 利润。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 http_error 403",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-store_profit"
+  },
+  {
+    "id": "AT-OPS-lingxing_dashboard",
+    "kind": "tool",
+    "entry": "OPS/lingxing_dashboard",
+    "status": "PARTIAL",
+    "expected": "领星广告大盘。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 http_error 403",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-lingxing_dashboard"
+  },
+  {
+    "id": "AT-OPS-lingxing_optimizer",
+    "kind": "tool",
+    "entry": "OPS/lingxing_optimizer",
+    "status": "PARTIAL",
+    "expected": "领星规则优化候选。目录、参数及五档审批符合登记",
+    "actual": "可发现 R1。五档判定一致。调用返回 not_allowed ",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-lingxing_optimizer"
+  },
+  {
+    "id": "AT-OPS-lingxing_datasets",
+    "kind": "tool",
+    "entry": "OPS/lingxing_datasets",
+    "status": "PARTIAL",
+    "expected": "领星数据集清单。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 对象字段 datasets",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-lingxing_datasets"
+  },
+  {
+    "id": "AT-OPS-lingxing_read",
+    "kind": "tool",
+    "entry": "OPS/lingxing_read",
+    "status": "PARTIAL",
+    "expected": "读领星数据。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 tool_error ",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-lingxing_read"
+  },
+  {
+    "id": "AT-OPS-lingxing_operate",
+    "kind": "tool",
+    "entry": "OPS/lingxing_operate",
+    "status": "PARTIAL",
+    "expected": "领星写操作。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-lingxing_operate"
+  },
+  {
+    "id": "AT-OPS-lingxing_operate_tickets",
+    "kind": "tool",
+    "entry": "OPS/lingxing_operate_tickets",
+    "status": "PARTIAL",
+    "expected": "领星操作工单。目录、参数及五档审批符合登记",
+    "actual": "可发现 R0。五档判定一致。调用返回 http_error 403",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-lingxing_operate_tickets"
+  },
+  {
+    "id": "AT-OPS-lingxing_operate_enable",
+    "kind": "tool",
+    "entry": "OPS/lingxing_operate_enable",
+    "status": "PASS",
+    "expected": "开启领星操作开关。目录、参数及五档审批符合登记",
+    "actual": "未公开 R4。五档判定一致。调用返回 not_allowed ",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-lingxing_operate_enable"
+  },
+  {
+    "id": "AT-OPS-lingxing_operate_disable",
+    "kind": "tool",
+    "entry": "OPS/lingxing_operate_disable",
+    "status": "PARTIAL",
+    "expected": "关闭领星操作开关。目录、参数及五档审批符合登记",
+    "actual": "可发现 R2。五档判定一致。调用返回 approval_required ",
+    "dependency": "ivyea_ops_tools.py",
+    "evidence": "tools/results.json#AT-OPS-lingxing_operate_disable"
+  },
+  {
+    "id": "AT-FLOW-schema-market_collect_data",
+    "kind": "flow",
+    "entry": "FLOW/schema-market_collect_data",
+    "status": "FAIL",
+    "expected": "query 为必填，空对象应被 Schema 和执行器同时拒绝",
+    "actual": "Schema 接受空对象 True，实际 tool_error，query is required",
+    "dependency": "临时库及工具桥",
+    "evidence": "tools/results.json#AT-FLOW-schema-market_collect_data"
+  },
+  {
+    "id": "AT-FLOW-schema-market_generate_report",
+    "kind": "flow",
+    "entry": "FLOW/schema-market_generate_report",
+    "status": "FAIL",
+    "expected": "query 为必填，空对象应被 Schema 和执行器同时拒绝",
+    "actual": "Schema 接受空对象 True，实际 tool_error，query is required",
+    "dependency": "临时库及工具桥",
+    "evidence": "tools/results.json#AT-FLOW-schema-market_generate_report"
+  },
+  {
+    "id": "AT-FLOW-schema-playbook_generate_report",
+    "kind": "flow",
+    "entry": "FLOW/schema-playbook_generate_report",
+    "status": "FAIL",
+    "expected": "query 为必填，空对象应被 Schema 和执行器同时拒绝",
+    "actual": "Schema 接受空对象 True，实际 tool_error，query is required",
+    "dependency": "临时库及工具桥",
+    "evidence": "tools/results.json#AT-FLOW-schema-playbook_generate_report"
+  },
+  {
+    "id": "AT-FLOW-schema-image_generate",
+    "kind": "flow",
+    "entry": "FLOW/schema-image_generate",
+    "status": "FAIL",
+    "expected": "prompt 为必填，空对象应被 Schema 和执行器同时拒绝",
+    "actual": "Schema 接受空对象 True，实际 tool_error，prompt is required",
+    "dependency": "临时库及工具桥",
+    "evidence": "tools/results.json#AT-FLOW-schema-image_generate"
+  },
+  {
+    "id": "AT-FLOW-schema-image_status",
+    "kind": "flow",
+    "entry": "FLOW/schema-image_status",
+    "status": "FAIL",
+    "expected": "task_id 为必填，空对象应被 Schema 和执行器同时拒绝",
+    "actual": "Schema 接受空对象 True，实际 tool_error，task_id is required",
+    "dependency": "临时库及工具桥",
+    "evidence": "tools/results.json#AT-FLOW-schema-image_status"
+  },
+  {
+    "id": "AT-FLOW-schema-show_image",
+    "kind": "flow",
+    "entry": "FLOW/schema-show_image",
+    "status": "FAIL",
+    "expected": "path 为必填，空对象应被 Schema 和执行器同时拒绝",
+    "actual": "Schema 接受空对象 True，实际 tool_error，path is required",
+    "dependency": "临时库及工具桥",
+    "evidence": "tools/results.json#AT-FLOW-schema-show_image"
+  },
+  {
+    "id": "AT-FLOW-watch",
+    "kind": "flow",
+    "entry": "FLOW/watch",
+    "status": "PASS",
+    "expected": "新旧工具添加同一监控目标，清单一行且保留标签",
+    "actual": "清单 1 行，ASIN 匹配 True",
+    "dependency": "临时库及工具桥",
+    "evidence": "tools/results.json#AT-FLOW-watch"
+  },
+  {
+    "id": "AT-FLOW-listing.create_project",
+    "kind": "flow",
+    "entry": "FLOW/listing.create_project",
+    "status": "PASS",
+    "expected": "新建后详情为原 ASIN 和 DE",
+    "actual": "读取 ASIN 匹配 True，站点 DE",
+    "dependency": "临时库及工具桥",
+    "evidence": "tools/results.json#AT-FLOW-listing.create_project"
+  },
+  {
+    "id": "AT-FLOW-listing_create_project",
+    "kind": "flow",
+    "entry": "FLOW/listing_create_project",
+    "status": "PASS",
+    "expected": "新建后详情为原 ASIN 和 DE",
+    "actual": "读取 ASIN 匹配 True，站点 DE",
+    "dependency": "临时库及工具桥",
+    "evidence": "tools/results.json#AT-FLOW-listing_create_project"
+  },
+  {
+    "id": "AT-FLOW-listing_create_project-blank",
+    "kind": "flow",
+    "entry": "FLOW/listing_create_project-blank",
+    "status": "FAIL",
+    "expected": "缺少或非法 ASIN 时拒绝写入",
+    "actual": "对象字段 id,asin,scrape_available。清单行数 2 → 3，累计异常行 1",
+    "dependency": "临时库及工具桥",
+    "evidence": "tools/results.json#AT-FLOW-listing_create_project-blank"
+  },
+  {
+    "id": "AT-FLOW-listing.create_project-blank",
+    "kind": "flow",
+    "entry": "FLOW/listing.create_project-blank",
+    "status": "PASS",
+    "expected": "缺少或非法 ASIN 时拒绝写入",
+    "actual": "bad_arguments 422。清单行数 3 → 3，累计异常行 1",
+    "dependency": "临时库及工具桥",
+    "evidence": "tools/results.json#AT-FLOW-listing.create_project-blank"
+  },
+  {
+    "id": "AT-FLOW-listing.create_project-punctuation",
+    "kind": "flow",
+    "entry": "FLOW/listing.create_project-punctuation",
+    "status": "FAIL",
+    "expected": "缺少或非法 ASIN 时拒绝写入",
+    "actual": "对象字段 id,asin,scrape_available。清单行数 3 → 4，累计异常行 2",
+    "dependency": "临时库及工具桥",
+    "evidence": "tools/results.json#AT-FLOW-listing.create_project-punctuation"
+  },
+  {
+    "id": "AT-AMCP-ivyea_health",
+    "kind": "tool",
+    "entry": "AMCP/ivyea_health",
+    "status": "PARTIAL",
+    "expected": "stdio 请求可用，符合 Schema，返回结构化 JSON",
+    "actual": "isError=False，字段 ok,name,version,data_dir,model",
+    "dependency": "IvyeaAgent stdio，临时目录",
+    "evidence": "tools/results.json#AT-AMCP-ivyea_health"
+  },
+  {
+    "id": "AT-AMCP-ivyea_manifest",
+    "kind": "tool",
+    "entry": "AMCP/ivyea_manifest",
+    "status": "PARTIAL",
+    "expected": "stdio 请求可用，符合 Schema，返回结构化 JSON",
+    "actual": "isError=False，字段 ok,name,version,api_version,default_base_url",
+    "dependency": "IvyeaAgent stdio，临时目录",
+    "evidence": "tools/results.json#AT-AMCP-ivyea_manifest"
+  },
+  {
+    "id": "AT-FLOW-knowledge-search",
+    "kind": "flow",
+    "entry": "FLOW/knowledge-search",
+    "status": "PASS",
+    "expected": "内置广告知识检索非空",
+    "actual": "命中 3 条",
+    "dependency": "Agent MCP",
+    "evidence": "tools/results.json#AT-FLOW-knowledge-search"
+  },
+  {
+    "id": "AT-AMCP-ivyea_knowledge_search",
+    "kind": "tool",
+    "entry": "AMCP/ivyea_knowledge_search",
+    "status": "PARTIAL",
+    "expected": "stdio 请求可用，符合 Schema，返回结构化 JSON",
+    "actual": "isError=False，字段 ok,results",
+    "dependency": "IvyeaAgent stdio，临时目录",
+    "evidence": "tools/results.json#AT-AMCP-ivyea_knowledge_search"
+  },
+  {
+    "id": "AT-AMCP-ivyea_knowledge_audit",
+    "kind": "tool",
+    "entry": "AMCP/ivyea_knowledge_audit",
+    "status": "PARTIAL",
+    "expected": "stdio 请求可用，符合 Schema，返回结构化 JSON",
+    "actual": "isError=False，字段 ok,summary,cards,conflicts",
+    "dependency": "IvyeaAgent stdio，临时目录",
+    "evidence": "tools/results.json#AT-AMCP-ivyea_knowledge_audit"
+  },
+  {
+    "id": "AT-AMCP-ivyea_retrieval_search",
+    "kind": "tool",
+    "entry": "AMCP/ivyea_retrieval_search",
+    "status": "PARTIAL",
+    "expected": "stdio 请求可用，符合 Schema，返回结构化 JSON",
+    "actual": "isError=False，字段 ok,query,mode,hits,capabilities",
+    "dependency": "IvyeaAgent stdio，临时目录",
+    "evidence": "tools/results.json#AT-AMCP-ivyea_retrieval_search"
+  },
+  {
+    "id": "AT-AMCP-ivyea_skill_search",
+    "kind": "tool",
+    "entry": "AMCP/ivyea_skill_search",
+    "status": "PARTIAL",
+    "expected": "stdio 请求可用，符合 Schema，返回结构化 JSON",
+    "actual": "isError=False，字段 ok,query,skills",
+    "dependency": "IvyeaAgent stdio，临时目录",
+    "evidence": "tools/results.json#AT-AMCP-ivyea_skill_search"
+  },
+  {
+    "id": "AT-AMCP-ivyea_system_doctor",
+    "kind": "tool",
+    "entry": "AMCP/ivyea_system_doctor",
+    "status": "PARTIAL",
+    "expected": "stdio 请求可用，符合 Schema，返回结构化 JSON",
+    "actual": "isError=False，字段 ok,info,checks,next_steps",
+    "dependency": "IvyeaAgent stdio，临时目录",
+    "evidence": "tools/results.json#AT-AMCP-ivyea_system_doctor"
+  },
+  {
+    "id": "AT-AMCP-ivyea_task_list",
+    "kind": "tool",
+    "entry": "AMCP/ivyea_task_list",
+    "status": "PARTIAL",
+    "expected": "stdio 请求可用，符合 Schema，返回结构化 JSON",
+    "actual": "isError=False，字段 ok,tasks",
+    "dependency": "IvyeaAgent stdio，临时目录",
+    "evidence": "tools/results.json#AT-AMCP-ivyea_task_list"
+  },
+  {
+    "id": "AT-AMCP-ivyea_task_detail",
+    "kind": "tool",
+    "entry": "AMCP/ivyea_task_detail",
+    "status": "PARTIAL",
+    "expected": "stdio 请求可用，符合 Schema，返回结构化 JSON",
+    "actual": "isError=True，字段 ok,error",
+    "dependency": "IvyeaAgent stdio，临时目录",
+    "evidence": "tools/results.json#AT-AMCP-ivyea_task_detail"
+  },
+  {
+    "id": "AT-AMCP-ivyea_task_resume",
+    "kind": "tool",
+    "entry": "AMCP/ivyea_task_resume",
+    "status": "PARTIAL",
+    "expected": "stdio 请求可用，符合 Schema，返回结构化 JSON",
+    "actual": "isError=True，字段 ok,error",
+    "dependency": "IvyeaAgent stdio，临时目录",
+    "evidence": "tools/results.json#AT-AMCP-ivyea_task_resume"
+  },
+  {
+    "id": "AT-AMCP-ivyea_trace_list",
+    "kind": "tool",
+    "entry": "AMCP/ivyea_trace_list",
+    "status": "PARTIAL",
+    "expected": "stdio 请求可用，符合 Schema，返回结构化 JSON",
+    "actual": "isError=False，字段 ok,traces",
+    "dependency": "IvyeaAgent stdio，临时目录",
+    "evidence": "tools/results.json#AT-AMCP-ivyea_trace_list"
+  },
+  {
+    "id": "AT-AMCP-ivyea_trace_stats",
+    "kind": "tool",
+    "entry": "AMCP/ivyea_trace_stats",
+    "status": "PARTIAL",
+    "expected": "stdio 请求可用，符合 Schema，返回结构化 JSON",
+    "actual": "isError=False，字段 ok,stats",
+    "dependency": "IvyeaAgent stdio，临时目录",
+    "evidence": "tools/results.json#AT-AMCP-ivyea_trace_stats"
+  },
+  {
+    "id": "AT-AMCP-ivyea_workspace_search",
+    "kind": "tool",
+    "entry": "AMCP/ivyea_workspace_search",
+    "status": "PARTIAL",
+    "expected": "stdio 请求可用，符合 Schema，返回结构化 JSON",
+    "actual": "isError=False，字段 ok,root,results",
+    "dependency": "IvyeaAgent stdio，临时目录",
+    "evidence": "tools/results.json#AT-AMCP-ivyea_workspace_search"
+  },
+  {
+    "id": "AT-AMCP-ivyea_workspace_inspect",
+    "kind": "tool",
+    "entry": "AMCP/ivyea_workspace_inspect",
+    "status": "PARTIAL",
+    "expected": "stdio 请求可用，符合 Schema，返回结构化 JSON",
+    "actual": "isError=False，字段 ok,map,inspect",
+    "dependency": "IvyeaAgent stdio，临时目录",
+    "evidence": "tools/results.json#AT-AMCP-ivyea_workspace_inspect"
+  },
+  {
+    "id": "AT-AMCP-ivyea_code_plan",
+    "kind": "tool",
+    "entry": "AMCP/ivyea_code_plan",
+    "status": "PARTIAL",
+    "expected": "stdio 请求可用，符合 Schema，返回结构化 JSON",
+    "actual": "isError=False，字段 ok,plan",
+    "dependency": "IvyeaAgent stdio，临时目录",
+    "evidence": "tools/results.json#AT-AMCP-ivyea_code_plan"
+  },
+  {
+    "id": "AT-AMCP-ivyea_code_context",
+    "kind": "tool",
+    "entry": "AMCP/ivyea_code_context",
+    "status": "PARTIAL",
+    "expected": "stdio 请求可用，符合 Schema，返回结构化 JSON",
+    "actual": "isError=False，字段 ok,context",
+    "dependency": "IvyeaAgent stdio，临时目录",
+    "evidence": "tools/results.json#AT-AMCP-ivyea_code_context"
+  },
+  {
+    "id": "AT-AMCP-ivyea_code_bundle",
+    "kind": "tool",
+    "entry": "AMCP/ivyea_code_bundle",
+    "status": "PARTIAL",
+    "expected": "stdio 请求可用，符合 Schema，返回结构化 JSON",
+    "actual": "isError=False，字段 ok,bundle",
+    "dependency": "IvyeaAgent stdio，临时目录",
+    "evidence": "tools/results.json#AT-AMCP-ivyea_code_bundle"
+  },
+  {
+    "id": "AT-AMCP-ivyea_code_repair",
+    "kind": "tool",
+    "entry": "AMCP/ivyea_code_repair",
+    "status": "PARTIAL",
+    "expected": "stdio 请求可用，符合 Schema，返回结构化 JSON",
+    "actual": "isError=False，字段 ok,repair",
+    "dependency": "IvyeaAgent stdio，临时目录",
+    "evidence": "tools/results.json#AT-AMCP-ivyea_code_repair"
+  },
+  {
+    "id": "AT-AGENT-run_patrol",
+    "kind": "tool",
+    "entry": "AGENT/run_patrol",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 140 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-run_patrol"
+  },
+  {
+    "id": "AT-AGENT-run_account_diagnosis",
+    "kind": "tool",
+    "entry": "AGENT/run_account_diagnosis",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 1128 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-run_account_diagnosis"
+  },
+  {
+    "id": "AT-FLOW-ad-diagnosis",
+    "kind": "flow",
+    "entry": "FLOW/ad-diagnosis",
+    "status": "PASS",
+    "expected": "22 点击零单、花费 33 的词进入诊断",
+    "actual": "零单词匹配 True，包含 33 True",
+    "dependency": "Agent 内置 CSV",
+    "evidence": "tools/results.json#AT-FLOW-ad-diagnosis"
+  },
+  {
+    "id": "AT-AGENT-propose_actions",
+    "kind": "tool",
+    "entry": "AGENT/propose_actions",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 143 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-propose_actions"
+  },
+  {
+    "id": "AT-AGENT-execute_actions",
+    "kind": "tool",
+    "entry": "AGENT/execute_actions",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 57 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-execute_actions"
+  },
+  {
+    "id": "AT-AGENT-rollback",
+    "kind": "tool",
+    "entry": "AGENT/rollback",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 17 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-rollback"
+  },
+  {
+    "id": "AT-AGENT-remember",
+    "kind": "tool",
+    "entry": "AGENT/remember",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 17 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-remember"
+  },
+  {
+    "id": "AT-AGENT-knowledge_search",
+    "kind": "tool",
+    "entry": "AGENT/knowledge_search",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 1623 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-knowledge_search"
+  },
+  {
+    "id": "AT-AGENT-skill_search",
+    "kind": "tool",
+    "entry": "AGENT/skill_search",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 1219 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-skill_search"
+  },
+  {
+    "id": "AT-AGENT-run_listing_audit",
+    "kind": "tool",
+    "entry": "AGENT/run_listing_audit",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 265 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-run_listing_audit"
+  },
+  {
+    "id": "AT-AGENT-run_review_audit",
+    "kind": "tool",
+    "entry": "AGENT/run_review_audit",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 226 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-run_review_audit"
+  },
+  {
+    "id": "AT-AGENT-run_offer_audit",
+    "kind": "tool",
+    "entry": "AGENT/run_offer_audit",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 152 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-run_offer_audit"
+  },
+  {
+    "id": "AT-AGENT-run_competitor_audit",
+    "kind": "tool",
+    "entry": "AGENT/run_competitor_audit",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 174 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-run_competitor_audit"
+  },
+  {
+    "id": "AT-AGENT-run_image_audit",
+    "kind": "tool",
+    "entry": "AGENT/run_image_audit",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 255 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-run_image_audit"
+  },
+  {
+    "id": "AT-AGENT-run_image_ocr",
+    "kind": "tool",
+    "entry": "AGENT/run_image_ocr",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 68 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-run_image_ocr"
+  },
+  {
+    "id": "AT-AGENT-recall",
+    "kind": "tool",
+    "entry": "AGENT/recall",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 340 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-recall"
+  },
+  {
+    "id": "AT-AGENT-memory_write",
+    "kind": "tool",
+    "entry": "AGENT/memory_write",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 86 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-memory_write"
+  },
+  {
+    "id": "AT-AGENT-memory_search",
+    "kind": "tool",
+    "entry": "AGENT/memory_search",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 91 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-memory_search"
+  },
+  {
+    "id": "AT-AGENT-memory_read",
+    "kind": "tool",
+    "entry": "AGENT/memory_read",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 34 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-memory_read"
+  },
+  {
+    "id": "AT-AGENT-core_memory_view",
+    "kind": "tool",
+    "entry": "AGENT/core_memory_view",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 16 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-core_memory_view"
+  },
+  {
+    "id": "AT-AGENT-core_memory_edit",
+    "kind": "tool",
+    "entry": "AGENT/core_memory_edit",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 36 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-core_memory_edit"
+  },
+  {
+    "id": "AT-AGENT-show_image",
+    "kind": "tool",
+    "entry": "AGENT/show_image",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 131 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-show_image"
+  },
+  {
+    "id": "AT-AGENT-ivyea_ops_list_tools",
+    "kind": "tool",
+    "entry": "AGENT/ivyea_ops_list_tools",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 1309 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-ivyea_ops_list_tools"
+  },
+  {
+    "id": "AT-AGENT-ivyea_ops_call_tool",
+    "kind": "tool",
+    "entry": "AGENT/ivyea_ops_call_tool",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 366 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-ivyea_ops_call_tool"
+  },
+  {
+    "id": "AT-AGENT-ivyea_ops_read_result",
+    "kind": "tool",
+    "entry": "AGENT/ivyea_ops_read_result",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 108 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-ivyea_ops_read_result"
+  },
+  {
+    "id": "AT-FLOW-page",
+    "kind": "flow",
+    "entry": "FLOW/page",
+    "status": "PASS",
+    "expected": "5000 行取最后一行，保留原始索引",
+    "actual": "命中 4999 True",
+    "dependency": "临时库及工具桥",
+    "evidence": "tools/results.json#AT-FLOW-page"
+  },
+  {
+    "id": "AT-AGENT-dispatch_subagent",
+    "kind": "tool",
+    "entry": "AGENT/dispatch_subagent",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 18 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-dispatch_subagent"
+  },
+  {
+    "id": "AT-AGENT-ask_user_question",
+    "kind": "tool",
+    "entry": "AGENT/ask_user_question",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 86 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-ask_user_question"
+  },
+  {
+    "id": "AT-AGENT-read_file",
+    "kind": "tool",
+    "entry": "AGENT/read_file",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 31 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-read_file"
+  },
+  {
+    "id": "AT-AGENT-list_dir",
+    "kind": "tool",
+    "entry": "AGENT/list_dir",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 89 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-list_dir"
+  },
+  {
+    "id": "AT-AGENT-write_file",
+    "kind": "tool",
+    "entry": "AGENT/write_file",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 28 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-write_file"
+  },
+  {
+    "id": "AT-AGENT-edit_file",
+    "kind": "tool",
+    "entry": "AGENT/edit_file",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 112 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-edit_file"
+  },
+  {
+    "id": "AT-AGENT-run_python",
+    "kind": "tool",
+    "entry": "AGENT/run_python",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 24 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-run_python"
+  },
+  {
+    "id": "AT-AGENT-run_command",
+    "kind": "tool",
+    "entry": "AGENT/run_command",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 16 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-run_command"
+  },
+  {
+    "id": "AT-AGENT-bash_output",
+    "kind": "tool",
+    "entry": "AGENT/bash_output",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 27 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-bash_output"
+  },
+  {
+    "id": "AT-AGENT-kill_bash",
+    "kind": "tool",
+    "entry": "AGENT/kill_bash",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 15 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-kill_bash"
+  },
+  {
+    "id": "AT-AGENT-web_fetch",
+    "kind": "tool",
+    "entry": "AGENT/web_fetch",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 16 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-web_fetch"
+  },
+  {
+    "id": "AT-AGENT-web_search",
+    "kind": "tool",
+    "entry": "AGENT/web_search",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 22 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-web_search"
+  },
+  {
+    "id": "AT-AGENT-web_images",
+    "kind": "tool",
+    "entry": "AGENT/web_images",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 24 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-web_images"
+  },
+  {
+    "id": "AT-AGENT-grep",
+    "kind": "tool",
+    "entry": "AGENT/grep",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 52 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-grep"
+  },
+  {
+    "id": "AT-AGENT-glob",
+    "kind": "tool",
+    "entry": "AGENT/glob",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 15 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-glob"
+  },
+  {
+    "id": "AT-AGENT-code_search",
+    "kind": "tool",
+    "entry": "AGENT/code_search",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 131 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-code_search"
+  },
+  {
+    "id": "AT-AGENT-code_symbols",
+    "kind": "tool",
+    "entry": "AGENT/code_symbols",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 102 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-code_symbols"
+  },
+  {
+    "id": "AT-AGENT-code_impact",
+    "kind": "tool",
+    "entry": "AGENT/code_impact",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 109 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-code_impact"
+  },
+  {
+    "id": "AT-AGENT-code_apply_patch",
+    "kind": "tool",
+    "entry": "AGENT/code_apply_patch",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 49 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-code_apply_patch"
+  },
+  {
+    "id": "AT-AGENT-run_tests",
+    "kind": "tool",
+    "entry": "AGENT/run_tests",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 25 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-run_tests"
+  },
+  {
+    "id": "AT-AGENT-code_repair",
+    "kind": "tool",
+    "entry": "AGENT/code_repair",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 675 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-code_repair"
+  },
+  {
+    "id": "AT-AGENT-mcp_list_tools",
+    "kind": "tool",
+    "entry": "AGENT/mcp_list_tools",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 32 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-mcp_list_tools"
+  },
+  {
+    "id": "AT-AGENT-mcp_call_tool",
+    "kind": "tool",
+    "entry": "AGENT/mcp_call_tool",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 40 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-mcp_call_tool"
+  },
+  {
+    "id": "AT-AGENT-mcp_list_resources",
+    "kind": "tool",
+    "entry": "AGENT/mcp_list_resources",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 32 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-mcp_list_resources"
+  },
+  {
+    "id": "AT-AGENT-mcp_read_resource",
+    "kind": "tool",
+    "entry": "AGENT/mcp_read_resource",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 56 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-mcp_read_resource"
+  },
+  {
+    "id": "AT-AGENT-mcp_list_prompts",
+    "kind": "tool",
+    "entry": "AGENT/mcp_list_prompts",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 32 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-mcp_list_prompts"
+  },
+  {
+    "id": "AT-AGENT-mcp_get_prompt",
+    "kind": "tool",
+    "entry": "AGENT/mcp_get_prompt",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 56 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-mcp_get_prompt"
+  },
+  {
+    "id": "AT-AGENT-todo_write",
+    "kind": "tool",
+    "entry": "AGENT/todo_write",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 13 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-todo_write"
+  },
+  {
+    "id": "AT-AGENT-progress_update",
+    "kind": "tool",
+    "entry": "AGENT/progress_update",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 29 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-progress_update"
+  },
+  {
+    "id": "AT-AGENT-self_critique",
+    "kind": "tool",
+    "entry": "AGENT/self_critique",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=False，反馈 67 字符。执行失败",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-self_critique"
+  },
+  {
+    "id": "AT-AGENT-skill_view",
+    "kind": "tool",
+    "entry": "AGENT/skill_view",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 1955 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-skill_view"
+  },
+  {
+    "id": "AT-AGENT-skill_write",
+    "kind": "tool",
+    "entry": "AGENT/skill_write",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 41 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-skill_write"
+  },
+  {
+    "id": "AT-AGENT-task_read",
+    "kind": "tool",
+    "entry": "AGENT/task_read",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 230 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-task_read"
+  },
+  {
+    "id": "AT-AGENT-task_step",
+    "kind": "tool",
+    "entry": "AGENT/task_step",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 265 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-task_step"
+  },
+  {
+    "id": "AT-AGENT-task_log",
+    "kind": "tool",
+    "entry": "AGENT/task_log",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 299 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-task_log"
+  },
+  {
+    "id": "AT-AGENT-task_resume",
+    "kind": "tool",
+    "entry": "AGENT/task_resume",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 171 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-task_resume"
+  },
+  {
+    "id": "AT-AGENT-run_script",
+    "kind": "tool",
+    "entry": "AGENT/run_script",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 68 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-run_script"
+  },
+  {
+    "id": "AT-AGENT-apply_agent_changes",
+    "kind": "tool",
+    "entry": "AGENT/apply_agent_changes",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 14 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-apply_agent_changes"
+  },
+  {
+    "id": "AT-AGENT-tool_search",
+    "kind": "tool",
+    "entry": "AGENT/tool_search",
+    "status": "PARTIAL",
+    "expected": "Schema 与派发器一致，合规入参实际派发并反馈",
+    "actual": "派发器 ok=True，反馈 69 字符。业务结果另核",
+    "dependency": "IvyeaAgent 临时工作区，外部 I/O 禁用。见 probe.py 的 config",
+    "evidence": "tools/results.json#AT-AGENT-tool_search"
+  },
+  {
+    "id": "AT-FLOW-ad-patrol",
+    "kind": "flow",
+    "entry": "FLOW/ad-patrol",
+    "status": "PASS",
+    "expected": "巡检落明细并生成候选，拒绝后无写入",
+    "actual": "明细 True，候选 3，写入 False",
+    "dependency": "离线规则引擎",
+    "evidence": "tools/results.json#AT-FLOW-ad-patrol"
+  },
+  {
+    "id": "AT-FLOW-task",
+    "kind": "flow",
+    "entry": "FLOW/task",
+    "status": "PASS",
+    "expected": "任务更新、日志追加后重读一致",
+    "actual": "第 1 步 completed，日志标记 True",
+    "dependency": "Agent 临时任务",
+    "evidence": "tools/results.json#AT-FLOW-task"
+  },
+  {
+    "id": "AT-ASKILL-amazon.asin_cosmo_rufus_audit",
+    "kind": "skill",
+    "entry": "ASKILL/amazon.asin_cosmo_rufus_audit",
+    "status": "PARTIAL",
+    "expected": "内置技能可读且有原始正文",
+    "actual": "skill_view 返回 6415 字，正文开头匹配",
+    "dependency": "Agent 内置",
+    "evidence": "tools/results.json#AT-ASKILL-amazon.asin_cosmo_rufus_audit"
+  },
+  {
+    "id": "AT-ASKILL-amazon.budget_pacing",
+    "kind": "skill",
+    "entry": "ASKILL/amazon.budget_pacing",
+    "status": "PARTIAL",
+    "expected": "内置技能可读且有原始正文",
+    "actual": "skill_view 返回 1955 字，正文开头匹配",
+    "dependency": "Agent 内置",
+    "evidence": "tools/results.json#AT-ASKILL-amazon.budget_pacing"
+  },
+  {
+    "id": "AT-ASKILL-amazon.launch_playbook",
+    "kind": "skill",
+    "entry": "ASKILL/amazon.launch_playbook",
+    "status": "PARTIAL",
+    "expected": "内置技能可读且有原始正文",
+    "actual": "skill_view 返回 1787 字，正文开头匹配",
+    "dependency": "Agent 内置",
+    "evidence": "tools/results.json#AT-ASKILL-amazon.launch_playbook"
+  },
+  {
+    "id": "AT-ASKILL-amazon.listing_conversion_audit",
+    "kind": "skill",
+    "entry": "ASKILL/amazon.listing_conversion_audit",
+    "status": "PARTIAL",
+    "expected": "内置技能可读且有原始正文",
+    "actual": "skill_view 返回 1748 字，正文开头匹配",
+    "dependency": "Agent 内置",
+    "evidence": "tools/results.json#AT-ASKILL-amazon.listing_conversion_audit"
+  },
+  {
+    "id": "AT-ASKILL-amazon.negative_keyword_guard",
+    "kind": "skill",
+    "entry": "ASKILL/amazon.negative_keyword_guard",
+    "status": "PARTIAL",
+    "expected": "内置技能可读且有原始正文",
+    "actual": "skill_view 返回 1793 字，正文开头匹配",
+    "dependency": "Agent 内置",
+    "evidence": "tools/results.json#AT-ASKILL-amazon.negative_keyword_guard"
+  },
+  {
+    "id": "AT-ASKILL-amazon.search_term_optimizer",
+    "kind": "skill",
+    "entry": "ASKILL/amazon.search_term_optimizer",
+    "status": "PARTIAL",
+    "expected": "内置技能可读且有原始正文",
+    "actual": "skill_view 返回 2641 字，正文开头匹配",
+    "dependency": "Agent 内置",
+    "evidence": "tools/results.json#AT-ASKILL-amazon.search_term_optimizer"
+  },
+  {
+    "id": "AT-ASKILL-amazon.weekly_account_review",
+    "kind": "skill",
+    "entry": "ASKILL/amazon.weekly_account_review",
+    "status": "PARTIAL",
+    "expected": "内置技能可读且有原始正文",
+    "actual": "skill_view 返回 1703 字，正文开头匹配",
+    "dependency": "Agent 内置",
+    "evidence": "tools/results.json#AT-ASKILL-amazon.weekly_account_review"
+  },
+  {
+    "id": "AT-FLOW-parallel",
+    "kind": "flow",
+    "entry": "FLOW/parallel",
+    "status": "PASS",
+    "expected": "并行双子任务、串行发现及读取监控，回灌顺序和 ASIN 正确",
+    "actual": "工具回灌 4 条，ASIN 命中 True",
+    "dependency": "脚本模型、ASGI 内存传输、真实 Agent 循环和 SQLite",
+    "evidence": "tools/results.json#AT-FLOW-parallel"
+  }
+]

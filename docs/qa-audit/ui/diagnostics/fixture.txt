@@ -1,0 +1,10 @@
+UI-F01 FAIL /onboarding-status {'status': 200, 'success': False, 'completed': None}，出现 Git 引导=True
+UI-F02 FAIL keywords_7d → 2026-11-24 至 2026-12-07（14 天），keywords_14d → 2026-11-24 至 2026-12-07（14 天），keywords_30d → 2026-11-24 至 2026-12-07（14 天），keywords_1d → 2026-11-24 至 2026-12-07（14 天）
+Traceback (most recent call last):
+  File "docs/qa-audit/ui/fixture_check.py", line 102, in <module>
+    sys.exit(run(args.bundle, args.output))
+  File "docs/qa-audit/ui/fixture_check.py", line 93, in run
+    check_cases(records, {"UI-F01", "UI-F02"})
+  File "docs/qa-audit/ui/run.py", line 79, in check_cases
+    raise AssertionError("Required UI test failed or incomplete")
+AssertionError: Required UI test failed or incomplete

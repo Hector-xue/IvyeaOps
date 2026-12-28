@@ -1,0 +1,114 @@
+{
+ "health": [
+  200,
+  "dict"
+ ],
+ "auth/me": [
+  200,
+  "dict"
+ ],
+ "auth/admin/users": [
+  200,
+  "list"
+ ],
+ "auth/admin/permissions-catalog": [
+  200,
+  "dict"
+ ],
+ "admin/backups": [
+  200,
+  "dict"
+ ],
+ "admin/jobs": [
+  200,
+  "dict"
+ ],
+ "schedules": [
+  200,
+  "dict"
+ ],
+ "bi/status": [
+  200,
+  "dict"
+ ],
+ "bi/table": [
+  200,
+  "dict"
+ ],
+ "bots/discussions": [
+  200,
+  "dict"
+ ],
+ "bots/missions": [
+  200,
+  "dict"
+ ],
+ "bots/patrol": [
+  200,
+  "dict"
+ ],
+ "bots/personas/templates": [
+  200,
+  "dict"
+ ],
+ "bots/sources": [
+  200,
+  "dict"
+ ],
+ "bots/triggers": [
+  200,
+  "dict"
+ ],
+ "digital": [
+  200,
+  "dict"
+ ],
+ "market/history": [
+  200,
+  "list"
+ ],
+ "playbook/history": [
+  200,
+  "list"
+ ],
+ "inbox": [
+  200,
+  "dict"
+ ],
+ "insight/kinds": [
+  200,
+  "dict"
+ ],
+ "insight/jobs": [
+  200,
+  "list"
+ ],
+ "automation/digest": [
+  200,
+  "dict"
+ ],
+ "data-sources/store-preference": [
+  200,
+  "dict"
+ ],
+ "data-sources/gateway": [
+  200,
+  "dict"
+ ],
+ "brain/chat/sessions": [
+  200,
+  "dict"
+ ],
+ "agents/projects": [
+  200,
+  "list"
+ ],
+ "agents/plugins": [
+  200,
+  "dict"
+ ],
+ "agents/auth/status": [
+  200,
+  "dict"
+ ]
+}

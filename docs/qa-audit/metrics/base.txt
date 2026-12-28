@@ -1,0 +1,136 @@
+============================= test session starts ==============================
+platform linux -- Python 3.9.25, pytest-8.4.2, pluggy-1.6.0 -- /usr/bin/python3
+hypothesis profile 'default'
+rootdir: <v1.14.1>
+plugins: anyio-4.12.1, timeout-2.4.0, hypothesis-6.141.1, asyncio-1.2.0
+timeout: 180.0s
+timeout method: thread
+timeout func_only: False
+asyncio: mode=strict, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 34 items / 24 deselected / 10 selected
+
+../docs/qa-audit/metrics/test_metrics.py::test_invalid_source_never_complete[sid] FAILED [ 10%]
+../docs/qa-audit/metrics/test_metrics.py::test_invalid_source_never_complete[currency] FAILED [ 20%]
+../docs/qa-audit/metrics/test_metrics.py::test_invalid_source_never_complete[spend] FAILED [ 30%]
+../docs/qa-audit/metrics/test_metrics.py::test_invalid_source_never_complete[orders] FAILED [ 40%]
+../docs/qa-audit/metrics/test_metrics.py::test_buybox_sort FAILED        [ 50%]
+../docs/qa-audit/metrics/test_metrics.py::test_csv_ascending FAILED      [ 60%]
+../docs/qa-audit/metrics/test_metrics.py::test_parent_search FAILED      [ 70%]
+../docs/qa-audit/metrics/test_metrics.py::test_diagnosis_rounding FAILED [ 80%]
+../docs/qa-audit/metrics/test_metrics.py::test_web_partial_margin FAILED [ 90%]
+../docs/qa-audit/metrics/test_metrics.py::test_undetermined_currency FAILED [100%]
+
+=================================== FAILURES ===================================
+___________________ test_invalid_source_never_complete[sid] ____________________
+../docs/qa-audit/metrics/test_metrics.py:203: in test_invalid_source_never_complete
+    assert result.get("quality") not in ("complete", None)
+E   AssertionError: assert None not in ('complete', None)
+E    +  where None = <built-in method get of dict object at 0x7f9cb9ee4480>('quality')
+E    +    where <built-in method get of dict object at 0x7f9cb9ee4480> = {'complete_days': 1, 'currency': 'USD', 'days': 1, 'end': '2025-01-12', ...}.get
+_________________ test_invalid_source_never_complete[currency] _________________
+../docs/qa-audit/metrics/test_metrics.py:203: in test_invalid_source_never_complete
+    assert result.get("quality") not in ("complete", None)
+E   AssertionError: assert None not in ('complete', None)
+E    +  where None = <built-in method get of dict object at 0x7f9cc1133140>('quality')
+E    +    where <built-in method get of dict object at 0x7f9cc1133140> = {'complete_days': 1, 'currency': 'USD', 'days': 1, 'end': '2025-01-12', ...}.get
+__________________ test_invalid_source_never_complete[spend] ___________________
+../docs/qa-audit/metrics/test_metrics.py:203: in test_invalid_source_never_complete
+    assert result.get("quality") not in ("complete", None)
+E   AssertionError: assert None not in ('complete', None)
+E    +  where None = <built-in method get of dict object at 0x7f9cb9697400>('quality')
+E    +    where <built-in method get of dict object at 0x7f9cb9697400> = {'complete_days': 1, 'currency': 'USD', 'days': 1, 'end': '2025-01-12', ...}.get
+__________________ test_invalid_source_never_complete[orders] __________________
+../docs/qa-audit/metrics/test_metrics.py:203: in test_invalid_source_never_complete
+    assert result.get("quality") not in ("complete", None)
+E   AssertionError: assert None not in ('complete', None)
+E    +  where None = <built-in method get of dict object at 0x7f9cb8d6af40>('quality')
+E    +    where <built-in method get of dict object at 0x7f9cb8d6af40> = {'complete_days': 1, 'currency': 'USD', 'days': 1, 'end': '2025-01-12', ...}.get
+_______________________________ test_buybox_sort _______________________________
+../docs/qa-audit/metrics/test_metrics.py:238: in test_buybox_sort
+    assert [r["asin"] for r in data] == [B, A]
+E   AssertionError: assert ['B0DEMO0001', 'B0DEMO0002'] == ['B0DEMO0002', 'B0DEMO0001']
+E
+E     At index 0 diff: 'B0DEMO0001' != 'B0DEMO0002'
+E
+E     Full diff:
+E       [
+E     +     'B0DEMO0001',
+E           'B0DEMO0002',
+E     -     'B0DEMO0001',
+E       ]
+______________________________ test_csv_ascending ______________________________
+../docs/qa-audit/metrics/test_metrics.py:248: in test_csv_ascending
+    assert rows == [B, A] and output == rows
+E   AssertionError: assert (['B0DEMO0002', 'B0DEMO0001'] == ['B0DEMO0002', 'B0DEMO0001']
+E
+E     Full diff:
+E       [
+E           'B0DEMO0002',
+E           'B0DEMO0001',
+E       ] and ['B0DEMO0001', 'B0DEMO0002'] == ['B0DEMO0002', 'B0DEMO0001']
+E
+E     At index 0 diff: 'B0DEMO0001' != 'B0DEMO0002'
+E
+E     Full diff:
+E       [
+E     +     'B0DEMO0001',
+E           'B0DEMO0002',
+E     -     'B0DEMO0001',
+E       ])
+______________________________ test_parent_search ______________________________
+../docs/qa-audit/metrics/test_metrics.py:256: in test_parent_search
+    assert (row["amount"], row["afn_fulfillable_quantity"]) == (120.25, 18)
+E   assert (120.25, 24.0) == (120.25, 18)
+E
+E     At index 1 diff: 24.0 != 18
+E
+E     Full diff:
+E       (
+E           120.25,
+E     -     18,
+E     +     24.0,
+E       )
+___________________________ test_diagnosis_rounding ____________________________
+../docs/qa-audit/metrics/test_metrics.py:270: in test_diagnosis_rounding
+    assert r["delta_pts"] == 1.2 and abs(r["rate_pts"] + r["mix_pts"] - r["delta_pts"]) <= .01
+E   assert (1.2 == 1.2 and 1.2 <= 0.01)
+E    +  where 1.2 = abs(((0.0 + 0.0) - 1.2))
+___________________________ test_web_partial_margin ____________________________
+../docs/qa-audit/metrics/test_metrics.py:332: in test_web_partial_margin
+    assert result.get("quality") not in ("complete", None) or t["margin"] is None
+E   AssertionError: assert (None not in ('complete', None) or 0.05 is None)
+E    +  where None = <built-in method get of dict object at 0x7f9cb812d400>('quality')
+E    +    where <built-in method get of dict object at 0x7f9cb812d400> = {'complete_days': 1, 'currency': 'USD', 'days': 1, 'end': '2025-01-12', ...}.get
+__________________________ test_undetermined_currency __________________________
+../docs/qa-audit/metrics/test_metrics.py:399: in test_undetermined_currency
+    assert result.get("quality") not in ("complete", None) or {r["currency"] for r in result["stores"]} == {"USD", "EUR"}
+E   AssertionError: assert (None not in ('complete', None) or {''} == {'EUR', 'USD'}
+E    +  where None = <built-in method get of dict object at 0x7f9cb3b23980>('quality')
+E    +    where <built-in method get of dict object at 0x7f9cb3b23980> = {'days': 7, 'rows': [{'ads_cost': None, 'asin': 'B0DEMO0001', 'currency': '', 'margin': 0.2, ...}, {'ads_cost': None, 'asin': 'B0DEMO0002', 'currency': '', 'margin': 0.3, ...}], 'stale': '', 'stores': [{'ads_cost': None, 'asins': 2, 'currency': '', 'losing': 0, ...}], ...}.get
+E
+E     Extra items in the left set:
+E     ''
+E     Extra items in the right set:
+E     'USD'
+E     'EUR'
+E     ...
+E
+E     ...Full output truncated (7 lines hidden), use '-vv' to show)
+=============================== warnings summary ===============================
+docs/qa-audit/metrics/test_metrics.py::test_diagnosis_rounding
+  <site-packages>/fastapi/openapi/utils.py:255: UserWarning: Duplicate Operation ID plugin_unsupported_api_agents_plugins__rest__put for function plugin_unsupported at <v1.14.1>/server/app/agents/routers/plugins.py
+    warnings.warn(message, stacklevel=1)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED ../docs/qa-audit/metrics/test_metrics.py::test_invalid_source_never_complete[sid]
+FAILED ../docs/qa-audit/metrics/test_metrics.py::test_invalid_source_never_complete[currency]
+FAILED ../docs/qa-audit/metrics/test_metrics.py::test_invalid_source_never_complete[spend]
+FAILED ../docs/qa-audit/metrics/test_metrics.py::test_invalid_source_never_complete[orders]
+FAILED ../docs/qa-audit/metrics/test_metrics.py::test_buybox_sort - Assertion...
+FAILED ../docs/qa-audit/metrics/test_metrics.py::test_csv_ascending - Asserti...
+FAILED ../docs/qa-audit/metrics/test_metrics.py::test_parent_search - assert ...
+FAILED ../docs/qa-audit/metrics/test_metrics.py::test_diagnosis_rounding - as...
+FAILED ../docs/qa-audit/metrics/test_metrics.py::test_web_partial_margin - As...
+FAILED ../docs/qa-audit/metrics/test_metrics.py::test_undetermined_currency
+=========== 10 failed, 24 deselected, 1 warning in 127.16s (0:02:07) ===========

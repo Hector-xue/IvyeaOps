@@ -1,0 +1,20 @@
+[
+ {
+  "id": "UI-F01",
+  "entry": "/agents",
+  "expected": "原验证台默认引导已完成，返回 true，空项目可见",
+  "actual": "/onboarding-status {'status': 200, 'success': False, 'completed': None}，出现 Git 引导=True",
+  "status": "FAIL",
+  "evidence": "ui/diagnostics/UI-F01.png",
+  "dependency": "原始 client/harness · Chrome · 390×844"
+ },
+ {
+  "id": "UI-F02",
+  "entry": "/store?gw=shop&source=web&tab=ads&seg=suggest",
+  "expected": "原验证台请求和显示日期均覆盖所选自然日数（7、14、30、1）",
+  "actual": "keywords_7d → 2026-11-24 至 2026-12-07（14 天），keywords_14d → 2026-11-24 至 2026-12-07（14 天），keywords_30d → 2026-11-24 至 2026-12-07（14 天），keywords_1d → 2026-11-24 至 2026-12-07（14 天）",
+  "status": "FAIL",
+  "evidence": "ui/diagnostics/UI-F02.png",
+  "dependency": "原始 client/harness · Chrome · 390×844"
+ }
+]
