@@ -74,9 +74,14 @@ async def exercise(root, password):
         assert data["quality"] == "complete" and data["totals"]["amount"] == 1680
         assert data["prev"]["totals"]["amount"] == 1960 and data["totals"]["volume"] == 84
         assert data["prev"]["totals"]["volume"] == 98
-        selected = [t for t in agent_loop.TOOL_SCHEMAS if t["function"]["name"] in
-                    {"ivyea_ops_list_tools", "ivyea_ops_call_tool", "ivyea_ops_read_result"}]
-        assert len(selected) == 3
+        # The Agent itself can require task progress before it permits any Ops call.
+        # Offer its real bookkeeping tools too. Do not disable the gate or pre-fill a plan.
+        names = {"ivyea_ops_list_tools", "ivyea_ops_call_tool", "ivyea_ops_read_result",
+                 "todo_write", "progress_update"}
+        selected = [t for t in agent_loop.TOOL_SCHEMAS if t["function"]["name"] in names]
+        assert {t["function"]["name"] for t in selected} == names
+        cases = [int(i) for i in os.environ.get("QA_MODEL_CASES", "0,1,2").split(",")]
+        assert cases and all(0 <= i < len(CASES) for i in cases)
 
         class Model(OpenAICompatProvider):
             def chat(self, messages, tools=None, **kwargs):
@@ -97,7 +102,8 @@ async def exercise(root, password):
 
         ops_bridge.call = restricted
         try:
-            for i, question in enumerate(CASES):
+            for i in cases:
+                question = CASES[i]
                 token = tools.issue_bridge_token("none", principal=user)
                 ctx = agent_tools.ToolContext(ops_bridge={"version": 2, "base_url": origin + "/api/ivyea-agent-bridge",
                                                          "token": token}, ops_readonly=True, session_id=f"blind{i}")
@@ -109,10 +115,13 @@ async def exercise(root, password):
                     answer = await asyncio.to_thread(agent_loop.run_turn, model, ctx, messages, max_steps=8,
                                                      tools=selected, narrate=lambda _: None)
                     print("ANSWER", i, json.dumps(answer, ensure_ascii=False), flush=True)
+                    print("PROGRESS", i, ctx.progress_required, ctx.progress_started,
+                          json.dumps(ctx.progress_final, ensure_ascii=False)[:1200], flush=True)
                 finally:
                     assert (await asyncio.to_thread(ops_bridge.request, ctx, "/release", {})).get("ok")
                     assert not (await asyncio.to_thread(ops_bridge.request, ctx, "/prepare",
                                                         {"name": "bi_query", "arguments": {}})).get("ok")
+                    print("RELEASE VERIFIED", i, flush=True)
         finally:
             ops_bridge.call = original
             security.current_session.reset(ck)

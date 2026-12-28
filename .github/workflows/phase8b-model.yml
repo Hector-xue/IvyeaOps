@@ -55,5 +55,6 @@ jobs:
             sleep 1
           done
           curl -fs http://127.0.0.1:18834/health
-          python -IBu docs/qa-audit/checks/business_model.py
+          # Only the advertising question was blocked by the missing progress tools in 52260304949.
+          QA_MODEL_CASES=1 python -IBu docs/qa-audit/checks/business_model.py
           grep -E 'VmHWM|VmRSS' "/proc/$pid/status"
