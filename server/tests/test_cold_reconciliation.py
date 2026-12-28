@@ -562,3 +562,27 @@ def test_pre_digest_uuid_remains_valid_through_its_first_verified_edit(tmp_path)
     current = market.write_history(**args, report="current", expected_version=token)
     assert current["version"] != token and current["status"] == "updated"
     assert market.list_history()[0]["report"] == "current"
+
+
+def test_cold_confirmation_compatibility_never_grants_or_replays_a_denial(tmp_path):
+    from app.services.desk import service, store
+
+    node = store.add_node("fixture")["node"]
+    task = store.add_task("desk.ping", {}, node_id=node["id"])
+    cid = store.add_confirm(task, {}, 30)
+    assert store.revoke_node(node["id"])
+    with closing(sqlite3.connect(tmp_path / "desk.sqlite3")) as db:
+        for decision in ("approve", "reject", "timeout", "cancelled", "no"):
+            db.execute("UPDATE confirms SET decision=?", (decision,))
+            db.commit()
+            writer.check_cold_writers(tmp_path)
+            assert store.get_confirm(cid)["decision"] == decision
+            with pytest.raises(service.DeskError) as err:
+                service._answer(node, task, cid)
+            assert err.value.status == 401
+            assert store.get_task(task)["status"] == "cancelled"
+        for decision in (None, "", "pending", "yes", "NO", "no ", "expired"):
+            db.execute("UPDATE confirms SET decision=?", (decision,))
+            db.commit()
+            with pytest.raises(RuntimeError, match="任务"):
+                writer.check_cold_writers(tmp_path)

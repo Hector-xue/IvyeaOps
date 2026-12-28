@@ -194,7 +194,10 @@ def check_cold_writers(root):
         "lingxing.sqlite3": {"lingxing_op_ticket": f"status IS NULL OR status NOT IN {_FINISHED_TICKETS}"},
         "desk.sqlite3": {"nodes": "revoked_at IS NULL",
                          "tasks": "status IS NULL OR status NOT IN ('done','failed','cancelled','expired')",
-                         "confirms": "decision IS NULL OR decision NOT IN ('approve','reject','timeout','cancelled')"},
+                         # Retain the migration contract's exact negative sentinel "no".
+                         # Released clients write "reject". Neither grants authority.
+                         "confirms": ("decision IS NULL OR decision COLLATE BINARY NOT IN "
+                                      "('approve','reject','timeout','cancelled','no')")},
         "jobs.sqlite3": {"jobs": "status IS NULL OR status NOT IN ('failed','cancelled','succeeded')"},
         "schedules.sqlite3": {
             "scheduled_tasks": "enabled IS NOT 0",
