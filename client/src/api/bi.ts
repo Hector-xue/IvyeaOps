@@ -19,6 +19,7 @@ export interface BiMetrics {
   return_count: number | null;
   aov: number | null;
   cvr: number | null;
+  ad_cvr?: number | null;
   ctr: number | null;
   cpc: number | null;
   acos: number | null;
@@ -60,6 +61,11 @@ export interface BiRow extends BiMetrics, FieldCoverage {
   afn_fulfillable_quantity?: number | null;
   available_days?: number | null;
   amount_prev?: number;
+  volume_prev?: number | null;
+  predict_gross_profit_prev?: number | null;
+  gross_profit_prev?: number | null;
+  refund_rate_prev?: number | null;
+  parent_changed?: boolean;
   amount_delta?: number;
   amount_change?: number | null;
 }

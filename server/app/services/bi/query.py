@@ -157,6 +157,7 @@ def derive(m: Dict[str, Any]) -> Dict[str, Any]:
     out.update(
         aov=_div(g("amount"), g("order_items")),
         cvr=_div(g("order_items"), g("sessions_total")),
+        ad_cvr=_div(g("ad_order_quantity"), g("clicks")),
         ctr=_div(g("clicks"), g("impressions")),
         cpc=_div(g("spend"), g("clicks")),
         acos=_div(g("spend"), g("ad_sales_amount")),
@@ -263,14 +264,17 @@ def _with_points(group_sql, matches, params):
     """同一 SQLite 快照、同一批匹配记录产生期间合计与时点值。只在同店同组的最后匹配日合并。"""
     sql = f"""
         WITH matched AS ({matches}), period AS ({group_sql})
-        SELECT p.*, m.avg_star, m.reviews_count, m.cate_rank, m.available_days, m.afn_fulfillable_quantity
+        SELECT p.*, m.item_name AS latest_name, m.image AS latest_image, m.avg_star, m.reviews_count, m.cate_rank, m.available_days, m.afn_fulfillable_quantity
         FROM matched m JOIN period p ON m.sid=p.sid AND m.k=p.k AND m.day=p.point_day
         ORDER BY p.sid, p.k, m.asin"""
     out = {}
     for r in _reader().query(sql, params):
         pair = (r["sid"], r["k"])
         if pair not in out:
-            out[pair] = dict(r)
+            item = dict(r)
+            # 标题和图取同一条最近匹配记录，避免跨日拼接。
+            item.update(item_name=item.pop("latest_name"), image=item.pop("latest_image"))
+            out[pair] = item
             continue
         cur = out[pair]
         # 子体缺少可售时，父体总数未知。真实的 0 仍参与相加。
@@ -301,7 +305,8 @@ def _table_rows(dim: str, start: str, end: str, sids: Optional[List[int]], *,
         matches = f"SELECT d.*, {key} AS k FROM bi_asin_daily d WHERE {w}"
         extra = ", buy_box_order(buy_box_percentage, sessions_total) AS _bb_order" if order else ""
         group_sql = (f"SELECT sid, k, MAX(item_name) AS item_name, MAX(image) AS image,"
-                     f" MAX(parent_asin) AS parent_asin, MAX(day) AS point_day, {_SUMS}{extra}"
+                     f" CASE WHEN MIN(parent_asin)=MAX(parent_asin) THEN MAX(parent_asin) ELSE '' END AS parent_asin,"
+                     f" MIN(parent_asin)<>MAX(parent_asin) AS parent_changed, MAX(day) AS point_day, {_SUMS}{extra}"
                      " FROM matched GROUP BY sid, k")
         if points:
             return _with_points(group_sql, matches, params)
@@ -311,15 +316,15 @@ def _table_rows(dim: str, start: str, end: str, sids: Optional[List[int]], *,
     stores = _reader().stores()
     names = Counter(s.get("name") for s in stores.values())
     compare = compare and _can_compare(start, end, sids)
-    prev: Dict[tuple, float] = {}
+    prev = {}
     if compare:
         present = {(r["sid"], r["k"]) for r in rows}
         for r in grouped(*prev_range(start, end)):
             pair = (r["sid"], r["k"])
-            prev[pair] = r["amount"]
+            prev[pair] = {k: r[k] for k in ("amount", "volume", "predict_gross_profit", "gross_profit", "return_count")}
             if pair not in present:
                 # 仅沿用身份，上期的库存、比率和评分不能进入本期。
-                item = {k: r[k] for k in ("sid", "k", "item_name", "image", "parent_asin")}
+                item = {k: r[k] for k in ("sid", "k", "item_name", "image", "parent_asin", "parent_changed")}
                 item.update({k: 0 for k in SUM_METRICS if r[k] is not None})
                 rows.append({**item, "previous_only": True})
     out = []
@@ -332,15 +337,25 @@ def _table_rows(dim: str, start: str, end: str, sids: Optional[List[int]], *,
             m["store"] = " · ".join(filter(None, [m["store"], m["country"], str(r["sid"])]))
         if dim == "asin":
             m["asin"] = r["k"]
+            m["parent_changed"] = bool(r["parent_changed"])
+            m["parent_status"] = ("期间不一致" if m["parent_changed"] else
+                                  "已提供" if m.get("parent_asin") else "未提供")
         elif dim == "parent":
             m["parent_asin"] = r["k"]
         if dim == "store":
-            m.pop("point_day", None)
+            for field in ("point_day", "item_name", "image", "parent_asin"):
+                m.pop(field, None)
+        if dim != "asin":
+            m.pop("parent_changed", None)
         for f in (*_POINTS, _STOCK):
             m.setdefault(f, None)
         if compare:
-            before = prev.get((r["sid"], r["k"]), 0.0)
-            m["amount_prev"] = before
+            prior = prev.get((r["sid"], r["k"]), {})
+            for field in ("amount", "volume", "predict_gross_profit", "gross_profit"):
+                # 仅日表完整且上期整组不存在时记零，已有行中的未知值不能补零。
+                m[field + "_prev"] = prior.get(field, 0.0)
+            m["refund_rate_prev"] = _div(prior.get("return_count"), prior.get("volume"))
+            before = m["amount_prev"]
             delta = (float(Decimal(str(m["amount"])) - Decimal(str(before)))
                      if before is not None and m["amount"] is not None else None)
             m["amount_delta"] = delta
@@ -446,7 +461,11 @@ _EXPORT_COLS = [
     ("avg_star", "评分"), ("reviews_count", "评论数"), ("afn_fulfillable_quantity", "FBA可售"),
     ("available_days", "可售天数"), ("point_day", "库存日期"),
     ("settled_margin", "结算毛利率"), ("return_goods_count", "退货量"), ("return_rate", "退货率"),
-    ("country", "站点"),
+    ("country", "站点"), ("impressions", "曝光量"), ("clicks", "点击量"),
+    ("ad_order_quantity", "广告订单"), ("ctr", "CTR"), ("cpc", "CPC"), ("ad_cvr", "广告转化率"),
+    ("volume_prev", "上期销量"), ("predict_gross_profit_prev", "上期订单毛利"),
+    ("gross_profit_prev", "上期结算毛利"), ("refund_rate_prev", "上期退款率"),
+    ("parent_status", "父体归属"),
 ]
 
 
@@ -457,7 +476,7 @@ def export_csv(dim: str, start: str, end: str, sids: Optional[List[int]], sort: 
     # 导出全部匹配的行，不受页面分页 / 5000 行上限影响
     t = {"currency": _currency(),
          "rows": _table_rows(dim, start, end, sids, sort=sort, desc=desc, q=q, compare=compare)}
-    cols = [c for c in _EXPORT_COLS if dim == "asin" or c[0] not in ("asin",)]
+    cols = [c for c in _EXPORT_COLS if dim == "asin" or c[0] not in ("asin", "parent_status")]
     if dim == "store":
         cols = [c for c in cols if c[0] not in ("asin", "parent_asin", "item_name", "avg_star",
                                                 "reviews_count", "afn_fulfillable_quantity", "available_days", "point_day")]
@@ -469,7 +488,8 @@ def export_csv(dim: str, start: str, end: str, sids: Optional[List[int]], sort: 
     labels = dict(_EXPORT_COLS)
     w.writerow([f"{label}" + (f"（{t['currency']}）" if k in ("amount", "spend", "ad_sales_amount",
                                                               "predict_gross_profit", "gross_profit",
-                                                              "aov", "amount_prev", "amount_delta") and t["currency"] else "")
+                                                              "aov", "amount_prev", "amount_delta", "cpc",
+                                                              "predict_gross_profit_prev", "gross_profit_prev") and t["currency"] else "")
                 for k, label in cols] + ["日期完整性", "未完整日期", "缺失字段", "库存口径",
                     "记录类型", "报表币种", "指标质量", "开始日期", "结束日期", "数据来源"])
     if not any(not r.get("previous_only") for r in t["rows"]):

@@ -79,6 +79,8 @@ def bi(args, *, diagnosis=False):
         result["basis"] = ("订单毛利为下单估算。order_items 为来源订单项，aov 为每项均额，"
                            "margin 为订单毛利率，settled_margin 为结算毛利率，均非贡献利润率。"
                            "退款量 return_count、退货量 return_goods_count 各自除销量，不能据此追溯原订单。"
+                           "cvr 是订单项÷Sessions，ad_cvr 是广告订单÷点击。_prev 表示紧邻上一个等长期间。"
+                           "两期日表不齐时不做环比。parent_changed 为真表示父体归属不一致。"
                            "比率为小数。库存按各组 point_day 快照，非实时。无可核对汇率，不再换算。")
         if result["quality"] != "complete":
             result.update(note="所选来源缺少完整日表，请在经营分析补齐。暂停推断销量、环比与行动建议。",
