@@ -310,7 +310,9 @@ def normalize(kind, row, *, web_campaign=False):
     if kind == "settlement" and code and row.get("_currency_source") == "settlement_record":
         result["currency_source"] = "settlement_record"
     if kind == "settlement" and not (result.get("msku") or result.get("asin")):
-        return None
+        if (not row.get("_unassigned_ads_fee") or not result.get("currency_source")
+                or result.get("sales") != 0 or result.get("units") != 0 or not result.get("ads_cost")):
+            return None
     if kind == "fba" and not (result.get("warehouse") or result.get("shop")):
         return None
     if kind == "settlement":

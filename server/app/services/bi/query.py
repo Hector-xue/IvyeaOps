@@ -166,6 +166,7 @@ def derive(m: Dict[str, Any]) -> Dict[str, Any]:
         margin=_div(g("predict_gross_profit"), g("amount")),
         settled_margin=_div(g("gross_profit"), g("amount")),
         refund_rate=_div(g("return_count"), g("volume")),
+        return_rate=_div(g("return_goods_count"), g("volume")),
         buy_box=_div(m.get("_bb_weighted"), m.get("_bb_sessions")),
     )
     out.pop("_bb_weighted", None)
@@ -372,8 +373,13 @@ def table(dim: str, start: str, end: str, sids: Optional[List[int]], *,
     out = _table_rows(dim, start, end, sids, sort=sort, desc=desc, q=q, compare=compare)
     missing = sorted({field for r in out for field in r["missing_fields"]})
     status = _period(series(start, end, sids))
-    return {**status, "missing_fields": missing, "metric_quality": (
-                "missing" if not out else "partial" if missing else "complete"), "dim": dim, "q": q.strip(), "total": len(out), "rows": out[offset:offset + limit],
+    page = out[offset:offset + limit]
+    more = offset + len(page) < len(out)
+    paging = {"offset": offset, "next_offset": offset + len(page) if more else None}
+    if more or offset:
+        paging["detail_note"] = "仅返回本页，不能据此计算全量。按相同筛选条件和 next_offset 继续读取。"
+    return {**_origin(), **status, **paging, "missing_fields": missing, "metric_quality": (
+                "missing" if not out else "partial" if missing else "complete"), "dim": dim, "q": q.strip(), "total": len(out), "rows": page,
             "currency": _currency(), "start": start, "end": end}
 
 
@@ -393,7 +399,7 @@ def _currency() -> str:
 
 def overview(start: str, end: str, sids: Optional[List[int]], compare: bool = True) -> Dict[str, Any]:
     cur = totals(start, end, sids)
-    res: Dict[str, Any] = {"start": start, "end": end, "currency": _currency(), "totals": cur,
+    res: Dict[str, Any] = {**_origin(), "start": start, "end": end, "currency": _currency(), "totals": cur,
                            "series": series(start, end, sids),
                            "stores": table("store", start, end, sids, compare=compare, limit=500)["rows"]}
     if compare and _can_compare(start, end, sids):
@@ -409,6 +415,12 @@ def overview(start: str, end: str, sids: Optional[List[int]], compare: bool = Tr
     _coverage(cur)
     res.update(missing_fields=cur["missing_fields"], metric_quality=cur["metric_quality"])
     return res
+
+
+def _origin():
+    # 网页日表和 API 仓共用计算代码，但授权范围、原件及缓存相互独立。
+    return ({"source": "web", "origin": "daily-xlsx"} if _view.get() is not None
+            else {"source": "api", "origin": "bi_asin_daily"})
 
 
 def _period(days):
@@ -433,6 +445,8 @@ _EXPORT_COLS = [
     ("amount_prev", "上期销售额"), ("amount_delta", "销售额增量"), ("amount_change", "销售额环比"),
     ("avg_star", "评分"), ("reviews_count", "评论数"), ("afn_fulfillable_quantity", "FBA可售"),
     ("available_days", "可售天数"), ("point_day", "库存日期"),
+    ("settled_margin", "结算毛利率"), ("return_goods_count", "退货量"), ("return_rate", "退货率"),
+    ("country", "站点"),
 ]
 
 
@@ -457,16 +471,16 @@ def export_csv(dim: str, start: str, end: str, sids: Optional[List[int]], sort: 
                                                               "predict_gross_profit", "gross_profit",
                                                               "aov", "amount_prev", "amount_delta") and t["currency"] else "")
                 for k, label in cols] + ["日期完整性", "未完整日期", "缺失字段", "库存口径",
-                    "记录类型", "报表币种", "指标质量", "开始日期", "结束日期"])
+                    "记录类型", "报表币种", "指标质量", "开始日期", "结束日期", "数据来源"])
     if not any(not r.get("previous_only") for r in t["rows"]):
         state = ("数据未齐" if status["quality"] != "complete" else
                  "筛选无匹配" if q.strip() else "已核实空表")
         w.writerow([""] * len(cols) + [status["quality"], " ".join(status["missing_dates"]), "", "",
-                                       state, t["currency"], "missing" if state == "数据未齐" else "n/a", start, end])
+                                       state, t["currency"], "missing" if state == "数据未齐" else "n/a", start, end, _origin()["source"]])
     for r in t["rows"]:
         stock = {"snapshot": "截止日快照", "historical": "历史快照", "missing": "未提供"}
         w.writerow(["" if r.get(k) is None else r.get(k) for k, _ in cols] + [
             status["quality"], " ".join(status["missing_dates"]),
             "、".join(labels.get(k, k) for k in r["missing_fields"]), stock.get(r.get("stock_quality"), ""),
-            "仅上期" if r.get("previous_only") else "明细", t["currency"], r["metric_quality"], start, end])
+            "仅上期" if r.get("previous_only") else "明细", t["currency"], r["metric_quality"], start, end, _origin()["source"]])
     return buf.getvalue()

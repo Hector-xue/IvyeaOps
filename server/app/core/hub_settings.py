@@ -442,6 +442,9 @@ def admin_credentials():
     return password or settings.admin_password_hash, epoch
 
 
+BRAIN_FIELDS = {"ivyea_agent_provider", "ivyea_agent_api_key", "ivyea_agent_model", "ivyea_agent_base_url"}
+
+
 def auditable_keys():
     return (_DEFAULTS.keys() | RETIRED.keys()) - {"models_migrated"}
 
@@ -465,6 +468,9 @@ def save(updates: Dict[str, Any], *, expected_password_hash=None, expected_epoch
             if (stored.get("password_hash") or settings.admin_password_hash) != expected_password_hash:
                 raise ValueError("密码已变更，请重新登录")
         applied = {k: v for k, v in updates.items() if k in _DEFAULTS}
+        if BRAIN_FIELDS.intersection(applied):
+            # Explicit selection or clearing supersedes a deferred first-run import.
+            stored.pop("_legacy_brain_pending", None)
         merged = _with_defaults({**stored, **applied})
         current = {k: v for k, v in merged.items() if k in _DEFAULTS}
         # Keep unknown/retired keys and the private receipt out of the public return value.

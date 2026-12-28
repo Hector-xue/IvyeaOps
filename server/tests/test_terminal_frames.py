@@ -69,7 +69,6 @@ async def exercise(live, split):
     assert raw.decode() in emitted and raw.decode() in saved, (emitted, saved)
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires a POSIX PTY")
 @pytest.mark.parametrize("live", [True, False])
 @pytest.mark.parametrize("split", [False, True])
 def test_real_readers(tmp_path, monkeypatch, live, split):
@@ -77,10 +76,12 @@ def test_real_readers(tmp_path, monkeypatch, live, split):
 
     monkeypatch.setattr(settings, "data_dir", tmp_path)
     monkeypatch.setattr(terminal.svc if live else pty.svc, "DB_PATH", tmp_path / "history.sqlite3")
-    asyncio.run(exercise(live, split))
+    if os.name == "nt":
+        asyncio.run(windows_reader(tmp_path, code=0, split=split) if live else windows_agent(tmp_path, fail=split))
+    else:
+        asyncio.run(exercise(live, split))
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires a POSIX PTY")
 @pytest.mark.parametrize("live", [True, False])
 @pytest.mark.parametrize("force", [False, True])
 def test_manual_close_reaps_reader_before_releasing_fd(tmp_path, monkeypatch, live, force):
@@ -90,6 +91,13 @@ def test_manual_close_reaps_reader_before_releasing_fd(tmp_path, monkeypatch, li
     service = terminal.svc if live else pty.svc
     monkeypatch.setattr(settings, "data_dir", tmp_path)
     monkeypatch.setattr(service, "DB_PATH", tmp_path / "history.sqlite3")
+
+    if os.name == "nt":
+        if not live:
+            asyncio.run(windows_agent(tmp_path, fail=force))
+        monkeypatch.setattr(terminal.svc, "DB_PATH", tmp_path / "terminal.sqlite3")
+        asyncio.run(windows_reader(tmp_path, code=-1, stop="shutdown" if force else "manual"))
+        return
 
     class Child:
         returncode = None
@@ -152,7 +160,6 @@ def test_manual_close_reaps_reader_before_releasing_fd(tmp_path, monkeypatch, li
 
 
 @pytest.mark.parametrize("live", [True, False])
-@pytest.mark.skipif(os.name != "posix", reason="Agent CLI unavailable on Windows")
 def test_reconnect_during_close_does_not_replace_session(tmp_path, monkeypatch, live):
     async def reconnect():
         manager = terminal.TerminalLiveManager() if live else pty.PtyManager()
@@ -166,7 +173,8 @@ def test_reconnect_during_close_does_not_replace_session(tmp_path, monkeypatch, 
             pytest.fail("closing session must not start another process")
 
         monkeypatch.setattr(manager, "_evict_if_needed", no_spawn)
-        with pytest.raises(RuntimeError, match="正在关闭"):
+        expected = "one-shot" if os.name == "nt" and not live else "正在关闭"
+        with pytest.raises(RuntimeError, match=expected):
             if live:
                 await manager.start(sid, shell="test", workdir=str(tmp_path))
             else:
@@ -174,3 +182,81 @@ def test_reconnect_during_close_does_not_replace_session(tmp_path, monkeypatch, 
         assert manager._pool[sid] is state
 
     asyncio.run(reconnect())
+
+
+async def windows_reader(root, *, code, split=False, stop=None):
+    """Use the installed ConPTY transport. Keep child lifetime bounded on a failed assertion."""
+    import sys
+    import winpty
+    from app.core.proc import child_env
+
+    sid = terminal.svc.create_session(user_id="test", title="Synthetic", workdir=str(root))["id"]
+    manager = terminal.TerminalLiveManager()
+    script = root / "terminal_fixture.py"
+    script.write_text(
+        "import sys, time\n"
+        "print('QA ', end='', flush=True)\n"
+        + ("time.sleep(.15)\n" if split else "")
+        + "print('预算 0 EUR', flush=True)\n"
+        + ("time.sleep(20)\n" if stop else "")
+        + f"sys.exit({code})\n", encoding="utf-8")
+    child = winpty.PtyProcess.spawn([sys.executable, "-IB", str(script)], cwd=str(root), env=child_env())
+    state = terminal.LiveTerminal(sid, None, -1, "fixture", str(root), winpty=child)
+    manager._pool[sid] = state
+    queue = asyncio.Queue()
+    state.subscribers.add(queue)
+    state.last_flush = float("inf")
+    state.reader_task = asyncio.create_task(manager._read_loop_win(state))
+    try:
+        if stop:
+            for _ in range(400):
+                if b"0 EUR" in state.pending_persist:
+                    break
+                await asyncio.sleep(.02)
+            assert b"0 EUR" in state.pending_persist
+            if stop == "shutdown":
+                await manager.shutdown()
+            else:
+                await asyncio.gather(*(manager._kill(sid, reason=stop) for _ in range(2)))
+            assert state.reader_task.done()
+        else:
+            await asyncio.wait_for(state.reader_task, timeout=15)
+        assert state.closed and sid not in manager._pool and not state.pending_persist
+        assert not child.isalive()
+        events = []
+        while not queue.empty():
+            events.append(queue.get_nowait())
+        exits = [e for e in events if e["type"] == "exit"]
+        assert len(exits) == 1 and exits[0] == events[-1] and exits[0]["code"] == code
+        if stop:
+            assert exits[0]["reason"] == stop
+        assert "预算" in "".join(e.get("data", "") for e in events)
+        assert sum("0 EUR" in r["content"] for r in terminal.svc.list_history(sid)) == 1
+        assert terminal.svc.get_session(sid)["status"] == "closed"
+    finally:
+        if child.isalive():
+            child.terminate(force=True)
+        if not state.reader_task.done():
+            state.reader_task.cancel()
+            await asyncio.gather(state.reader_task, return_exceptions=True)
+
+
+async def windows_agent(root, *, fail):
+    """Agent PTY is explicitly unsupported. Exercise its real one-shot fallback."""
+    import sys
+    from app.services.agent_backends.custom_cli import Spec, CustomCliBackend
+    from app.services.agent_backends.protocol import AgentError
+
+    manager = pty.PtyManager()
+    with pytest.raises(RuntimeError, match="one-shot"):
+        await manager.start("synthetic", agent_id="test", model=None, workdir=str(root))
+    assert not manager._pool
+    code = "import sys;print(sys.argv[1]);sys.exit(" + ("7" if fail else "0") + ")"
+    backend = CustomCliBackend(Spec("fixture", "Fixture", sys.executable,
+                                   ("-IB", "-X", "utf8", "-c", code, "{prompt}")))
+    call = backend._run("QA 预算 0 EUR", cwd=str(root), write=False, timeout=15)
+    if fail:
+        with pytest.raises(AgentError, match="退出码 7"):
+            await call
+    else:
+        assert await call == "QA 预算 0 EUR"

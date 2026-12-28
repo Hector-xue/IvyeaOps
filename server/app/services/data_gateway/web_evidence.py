@@ -93,12 +93,19 @@ class Settlement(Report):
         super().__init__(page, {SETTLEMENT})
         self.pages = {}
         self.observed = False
+        self.stores = {}
+        self.store_fees = set()
 
     def accept(self, path, q, data):
         self.observed = True
-        keys = ("currency", "currency_code", "storeName", "msku", "asin", "currencyCode", "totalSalesAmount", "totalAdsCost",
+        keys = ("sid", "currency", "currency_code", "storeName", "msku", "asin", "currencyCode", "totalSalesAmount", "totalAdsCost",
                 "grossProfit", "totalSalesQuantity")
-        records = [{key: r.get(key) for key in keys} for r in data["records"]]
+        records = []
+        for r in data["records"]:
+            record = {key: r.get(key) for key in keys}
+            record["no_product"] = all(k in r and r[k] in (None, "") for k in ("msku", "asin"))
+            record["summary"] = any(r.get(k) for k in ("isTotal", "isSummary", "isSubtotal", "isSum"))
+            records.append(record)
         key = (q["startDate"], q["endDate"], data["current"])
         entry = (data["total"], data["size"], records)
         if key in self.pages and self.pages[key] != entry:
@@ -113,7 +120,20 @@ class Settlement(Report):
         if self.invalid or not entry or entry[:2] != (total, size) or len(rows) != len(entry[2]):
             self.mismatch()
         for row, raw in zip(rows, entry[2]):
+            # 领星结算利润的广告费分摊允许 MSKU 和 ASIN 同时为空。只认原始
+            # /msku/list 分页 records 的明细，不能把店铺小计或字段缺失当作费用。
+            name = f.clean(raw["storeName"] or "")
+            sid = str(raw["sid"])
+            ids = self.stores.setdefault(name, set())
+            ids.add(sid)
+            is_total = any(f.clean(raw[k] or "") in ("汇总", "小计", "合计", "总计", "Subtotal", "Total")
+                           for k in ("storeName", "msku", "asin"))
+            if raw["summary"] or is_total or (name in self.store_fees and len(ids) != 1):
+                self.mismatch()
             for label, key in (("MSKU", "msku"), ("店铺", "storeName"), ("ASIN", "asin")):
+                if (raw["no_product"] and key in ("msku", "asin")
+                        and f.clean(row.get(label) or "") in ("-", "--", "—")):
+                    row[label] = ""
                 if f.clean(row.get(label) or "") != f.clean(raw[key] or ""):
                     self.mismatch()
             for label, key in (("销售额", "totalSalesAmount"), ("广告费", "totalAdsCost"),
@@ -126,6 +146,17 @@ class Settlement(Report):
                     self.mismatch()
             try:
                 code = declared(raw)
+                if raw["no_product"]:
+                    if (not code or not name
+                            or not sid.isascii() or not sid.isdigit() or not 0 < int(sid) < 10**24
+                            or len(ids) != 1 or name in self.store_fees
+                            or f.numeric(raw["totalSalesAmount"], "sales") != 0
+                            or f.numeric(raw["totalSalesQuantity"], "units") != 0
+                            or not f.numeric(raw["totalAdsCost"], "ads_cost")
+                            or not f.numeric(row["广告费"], "ads_cost")):
+                        self.mismatch()
+                    self.store_fees.add(name)
+                    row["_unassigned_ads_fee"] = True
                 if code:
                     if any(not f.currency_matches(raw[k], code)
                            for k in ("totalSalesAmount", "totalAdsCost", "grossProfit")):

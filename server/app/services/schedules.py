@@ -735,7 +735,11 @@ def _agent_turn(svc: Any, payload: dict[str, Any], slot: dict[str, Any]) -> dict
                     slot["progress"] = str(d.get("title") or d.get("label") or d.get("name") or "Agent 在跑")[:80]
             elif event == "final":
                 from app.services.agent_backends.receipts import final_state
-                return {**d, "status": final_state(d, steps, names)}
+                state = final_state(d, steps, names)
+                # A catalog lookup carries no business result. Keep actual errors and pending work.
+                if state == "done" and steps and all(names.get(k) == "ivyea_ops_list_tools" for k in steps):
+                    state = "unknown"
+                return {**d, "status": state}
             elif event == "cancelled":
                 return {**d, "status": "stopped"}
             elif event == "error":

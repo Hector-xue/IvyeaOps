@@ -2,6 +2,9 @@
 
 import asyncio
 import json
+import os
+import threading
+import time
 from contextlib import nullcontext
 from urllib.parse import parse_qs, urlsplit
 
@@ -258,3 +261,147 @@ def test_next_page_memory_pressure_preserves_snapshot(tmp_path, monkeypatch):
     assert err.value.stage == "capacity"
     monkeypatch.setattr(site_browser, "_headroom", lambda group: 320 * unit)
     site_browser.check_page_capacity()
+
+
+@pytest.mark.parametrize("overlap", [False, True])
+def test_moving_category_pages_cannot_form_one_snapshot(monkeypatch, overlap):
+    def row(key):
+        return {"path": "1:2", "category_rank": 1, "asin": key}
+
+    pages = [([row("A"), row("B")], 4), ([row("B" if overlap else "C"), row("D")], 4 if overlap else 5)]
+    if not overlap:
+        pages.append(([row("E")], 5))
+    with pytest.raises(ReadUnavailable, match="重复|总数"):
+        _rank(monkeypatch, iter(pages), Page())
+
+
+def test_market_stop_interrupts_browser_before_next_page(grant, monkeypatch):
+    from app.services.data_gateway import market_board, refresh
+
+    rev = grant["rev"]
+    refresh.change("market", "US", rev, "run", query="desk lamp")
+    job = refresh._claim(member.SPRITE, time.time())
+
+    def collect(page, site, check, progress, **kwargs):
+        check()
+        refresh.change("market", site, rev, "stop")
+        check()
+        pytest.fail("stopped market scan continued to next page")
+
+    monkeypatch.setattr(sprite_rank, "collect", collect)
+    with pytest.raises(ReadUnavailable, match="已停止"):
+        asyncio.run(market_board.read(job, ("sample", "desk lamp")))
+    assert member.permission(member.SPRITE)["enabled"]
+    assert not store.observations(market_board.address(rev, "US", "desk lamp")[0])
+
+
+def test_reconnected_same_account_does_not_accept_previous_market_scan(grant, monkeypatch):
+    from app.services.data_gateway import market_board, refresh
+
+    rev = grant["rev"]
+    refresh.change("market", "US", rev, "run", query="desk lamp")
+    job = refresh._claim(member.SPRITE, time.time())
+
+    async def replaced(*args, **kwargs):
+        with member._db(True) as db:
+            db.execute("UPDATE permissions SET changed=changed+1 WHERE source=?", (member.SPRITE,))
+        return {"items": [{"asin": ASIN, "title": "desk lamp", "parent_asin": ASIN, "parent_units_30d": 15}],
+                "pages": 1, "available": 1, "scanned": 1}
+
+    monkeypatch.setattr(sprite_rank, "fetch", replaced)
+    with pytest.raises(ServiceError, match="授权"):
+        asyncio.run(market_board.read(job, ("sample", "desk lamp")))
+    assert not store.observations(market_board.address(rev, "US", "desk lamp")[0])
+
+
+@pytest.mark.skipif(os.getenv("IVYEA_TEST_BROWSER") != "1", reason="requires isolated Chromium")
+def test_cancel_pending_sprite_page_releases_owned_browser(tmp_path, monkeypatch):
+    import psutil
+
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    member.connect_browser(member.SPRITE, json.dumps({"storage": {"cookies": []}}),
+                           actor="admin", cap=None, on_demand=True, previous="")
+    grant = member.permission(member.SPRITE)
+    claim = member._reserve(member.SPRITE, grant, time.time())
+    started, stopped = threading.Event(), threading.Event()
+    browser_pids, renderers = [], []
+
+    def stalled(session, check):
+        try:
+            with site_browser.window(member.SPRITE, storage={"cookies": []}) as page:
+                cdp = page.context.browser.new_browser_cdp_session()
+                info = cdp.send("SystemInfo.getProcessInfo")["processInfo"]
+                browser_pids.extend(psutil.Process(row["id"]) for row in info if row["type"] == "browser")
+                renderers.extend(psutil.Process(row["id"]) for row in info if row["type"] == "renderer")
+                cdp.detach()
+                started.set()
+                page.evaluate("() => new Promise(resolve => setTimeout(resolve, 15000))")
+            return {"late": True}, session
+        finally:
+            stopped.set()
+
+    async def cancel():
+        task = asyncio.create_task(member._browser(member.SPRITE, grant, claim, stalled, timeout=45))
+        try:
+            assert await asyncio.to_thread(started.wait, 18)
+            assert len(browser_pids) == 1
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            assert await asyncio.to_thread(stopped.wait, 3)
+            assert not browser_pids[0].is_running()
+            assert renderers
+
+            def active(proc):
+                try:
+                    return proc.is_running() and proc.status() != psutil.STATUS_ZOMBIE
+                except psutil.NoSuchProcess:
+                    return False
+
+            for _ in range(60):
+                if not any(active(proc) for proc in renderers):
+                    break
+                await asyncio.sleep(0.05)
+            else:
+                pytest.fail("reader left its renderer running")
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    asyncio.run(cancel())
+    assert member.permission(member.SPRITE)["enabled"]
+    assert member.SPRITE not in member._draining
+
+
+@pytest.mark.parametrize("reason", ["marker", "owner", "role", "reused", "pipe", "expired", "live"])
+def test_reader_cleanup_requires_verified_process_identity_and_expired_lease(monkeypatch, reason):
+    from types import SimpleNamespace
+    import psutil
+
+    killed = []
+    marker = "--ivyea-reader=test"
+    args = [marker if reason != "marker" else "--ivyea-reader=other"]
+    if reason != "pipe":
+        args.append("--remote-debugging-pipe")
+    if reason == "role":
+        args.append("--type=renderer")
+    owner = object()
+    proc = SimpleNamespace(cmdline=lambda: args, parents=lambda: [] if reason == "owner" else [owner],
+                           is_running=lambda: reason != "reused", kill=lambda: killed.append(123))
+    monkeypatch.setattr(psutil, "Process", lambda pid=None: proc if pid else owner)
+    session = SimpleNamespace(send=lambda method: {"processInfo": [{"type": "browser", "id": 123}]},
+                              detach=lambda: None)
+    browser = SimpleNamespace(new_browser_cdp_session=lambda: session)
+    stop = threading.Event()
+
+    def check():
+        if reason == "live":
+            stop.set()
+            return
+        raise ReadUnavailable(409, "超时", "timeout")
+
+    fake_stop = SimpleNamespace(wait=lambda duration: stop.is_set(), is_set=stop.is_set, set=stop.set)
+    inline = SimpleNamespace(Thread=lambda target, **kwargs: SimpleNamespace(start=target), Event=lambda: fake_stop)
+    monkeypatch.setattr(site_browser, "threading", inline)
+    site_browser._watch_reader(browser, marker, check)()
+    assert killed == ([123] if reason == "expired" else [])

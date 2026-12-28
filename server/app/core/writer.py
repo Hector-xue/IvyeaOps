@@ -106,10 +106,45 @@ def _create(path, value):
             os.close(fd)
 
 
+def _custody_ticket(record):
+    import json
+    import re
+    vault = Path(os.environ.get("IVYEA_OPS_CUSTODY_DIR", ""))
+    current = vault / ".ivyea-current"
+    if (not vault.is_absolute() or vault.resolve() != vault
+            or any(p.stat().st_uid or p.stat().st_mode & 0o022 for p in (vault, *vault.parents))
+            or [vault.stat().st_dev, vault.stat().st_ino] != record["vault"]):
+        raise RuntimeError("独立保管介质不匹配")
+    st = current.lstat()
+    if (st.st_uid or not stat.S_ISREG(st.st_mode) or st.st_nlink != 1
+            or stat.S_IMODE(st.st_mode) != 0o444 or json.loads(current.read_bytes()) != record
+            or not re.fullmatch("[a-f0-9]{32}", record["ticket"])):
+        raise RuntimeError("当前代次与独立保管记录不符")
+    return vault / (".ivyea-admitted-" + record["ticket"])
+
+
+def _consume(ticket):
+    # Only the dedicated service group can append. The account cannot replace
+    # the ticket or change the independent register. Trust the current binary.
+    import fcntl
+    fd = os.open(ticket, os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        st = os.fstat(fd)
+        if (not stat.S_ISREG(st.st_mode) or st.st_uid or st.st_gid != os.getegid() or st.st_nlink != 1
+                or stat.S_IMODE(st.st_mode) != 0o620 or st.st_size or os.write(fd, b"1") != 1):
+            raise RuntimeError("独立保管凭证已消费或权限异常")
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def _validate(root, mark, *, admit=False):
     import json
     register = root.parent / ".ivyea-current"
     if not os.path.lexists(register):
+        if os.environ.get("IVYEA_OPS_CUSTODY_DIR"):
+            raise RuntimeError("受管安装缺少数据代次记录")
         anchor = _anchor(root)
         if (not mark.startswith(_binding(root)) or anchor.is_symlink() or not anchor.is_file()
                 or anchor.stat().st_nlink != 1 or anchor.read_text(encoding="ascii") != mark):
@@ -125,11 +160,12 @@ def _validate(root, mark, *, admit=False):
                    or stat.S_IMODE(s.st_mode) != 0o444 for s in (ctl, guard))):
         raise RuntimeError("隔离升级身份、目录或权限不匹配")
     r = json.loads(register.read_bytes())
-    if (r["protocol"] != 3 or r["phase"] != "live" or r["generation"] < 1
+    if (r["protocol"] != 4 or r["phase"] != "live" or r["generation"] < 1
             or (r["name"], r["dev"], r["ino"], r["uid"], r["gid"]) !=
             (root.name, info.st_dev, info.st_ino, info.st_uid, os.getegid())
-            or mark != f"cold-v3 {info.st_uid} {info.st_dev} {info.st_ino} {r['generation']}"):
+            or mark != f"cold-v4 {info.st_uid} {info.st_dev} {info.st_ino} {r['generation']}"):
         raise RuntimeError("非当前数据代次，禁止启动")
+    ticket = _custody_ticket(r)
     if admit:
         used = root / (".ivyea-admitted-" + r["ticket"])
         if os.path.lexists(used):
@@ -137,27 +173,33 @@ def _validate(root, mark, *, admit=False):
         from app.core.generation import fingerprint
         if fingerprint(root) != r["fingerprint"]:
             raise RuntimeError("与保管人封存的最新恢复点不符")
+        _consume(ticket)
         _create(used, "")
+
+
+_FINISHED_TICKETS = ("guardrail_blocked", "review_rejected", "rejected", "failed",
+                     "executed", "rolled_back", "reconciled")
 
 
 def check_cold_writers(root):
     import sqlite3
     from contextlib import closing
     guards = {
-        ".login-grants.sqlite3": {"web_sessions": "expires > strftime('%s','now')"},
-        "commerce.sqlite3": {"orders": "status IN ('sending','queued','uncertain','accepted','processing','partial','paused')"},
-        "mcp_tokens.sqlite3": {"mcp_tokens": "revoked=0"},
-        "lingxing.sqlite3": {
-            "lingxing_op_ticket": (
-                "status IS NULL OR status NOT IN ('guardrail_blocked','review_rejected','rejected',"
-                "'failed','executed','rolled_back','reconciled')"
-            ),
-        },
+        ".login-grants.sqlite3": {"web_sessions": "expires IS NULL OR expires > strftime('%s','now')"},
+        "commerce.sqlite3": {"orders": (
+            "status IS NULL OR status NOT IN ('superseded','blocked','expired','cancelled','reconciled',"
+            "'verified','issues','incomplete','failed','recorded','preview')"
+        )},
+        "mcp_tokens.sqlite3": {"mcp_tokens": "revoked IS NOT 1"},
+        "lingxing.sqlite3": {"lingxing_op_ticket": f"status IS NULL OR status NOT IN {_FINISHED_TICKETS}"},
         "desk.sqlite3": {"nodes": "revoked_at IS NULL",
-                         "tasks": "status NOT IN ('done','failed','cancelled','expired')",
+                         "tasks": "status IS NULL OR status NOT IN ('done','failed','cancelled','expired')",
                          "confirms": "decision IS NULL"},
-        "jobs.sqlite3": {"jobs": "status NOT IN ('failed','cancelled','succeeded')"},
-        "schedules.sqlite3": {"scheduled_tasks": "enabled<>0", "scheduled_runs": "status='running'"},
+        "jobs.sqlite3": {"jobs": "status IS NULL OR status NOT IN ('failed','cancelled','succeeded')"},
+        "schedules.sqlite3": {
+            "scheduled_tasks": "enabled IS NOT 0",
+            "scheduled_runs": "status IS NULL OR status NOT IN ('done','skipped','error','stopped')",
+        },
     }
     for name, rules in guards.items():
         db = root / name
@@ -171,6 +213,18 @@ def check_cold_writers(root):
                     "SELECT 1 FROM sqlite_master WHERE name=? COLLATE NOCASE", (table,)
                 ).fetchone():
                     continue
+                if table == "scheduled_runs":
+                    # Both v1.14.1 and current versions mark interrupted work as
+                    # error on boot. Neither has a final external receipt.
+                    columns = {col[1] for col in conn.execute("PRAGMA table_info(scheduled_runs)")}
+                    if "error" in columns:
+                        where += " OR (status='error' AND error LIKE '服务重启%')"
+                if table == "orders":
+                    # An unexpired preview can still be submitted by an old client.
+                    columns = {row[1] for row in conn.execute("PRAGMA table_info(orders)")}
+                    expired = ("typeof(expires) IN ('integer','real') AND expires < CAST(strftime('%s','now') AS INT)"
+                               if "expires" in columns else "0")
+                    where += f" OR (status='preview' AND NOT ({expired}))"
                 if conn.execute(f"SELECT 1 FROM {table} WHERE {where} LIMIT 1").fetchone():
                     raise RuntimeError("旧客户端、令牌或任务仍有效，请在旧环境停写并核销")
     for db in root.rglob("*"):
@@ -197,6 +251,17 @@ def check_cold_members(root):
                 "SELECT 1 FROM web_ad_tasks WHERE status IS NULL OR status NOT IN ('submitted','done','cancelled') LIMIT 1"
             ).fetchone():
                 raise RuntimeError("旧网页广告工单未核销，请在原环境确认结果")
+            if "web_ad_tasks" in names:
+                submitted = conn.execute("SELECT id,native FROM web_ad_tasks WHERE status='submitted'")
+                tickets = root / "lingxing.sqlite3"
+                for web, native in submitted:
+                    if not tickets.is_file() or not native or not web:
+                        raise RuntimeError("网页广告工单缺少受控回执")
+                    with closing(sqlite3.connect(tickets.resolve().as_uri() + "?mode=ro", uri=True)) as linked:
+                        linked.execute("PRAGMA trusted_schema=OFF")
+                        row = linked.execute("SELECT source,status FROM lingxing_op_ticket WHERE id=?", (native,)).fetchone()
+                    if not row or row[0] != "warehouse:" + web or row[1] not in _FINISHED_TICKETS:
+                        raise RuntimeError("网页广告工单与受控回执不匹配或未核销")
             if ("permissions" not in names
                     or conn.execute("SELECT 1 FROM permissions WHERE enabled LIMIT 1").fetchone()
                     or ("browser_grants" in names and conn.execute("SELECT 1 FROM browser_grants LIMIT 1").fetchone())
@@ -279,6 +344,8 @@ def lease(root):
             raise RuntimeError("已有写入进程或文件系统不支持独占锁") from exc
         _check(root)
         if not marker.exists():
+            if os.environ.get("IVYEA_OPS_CUSTODY_DIR"):
+                raise RuntimeError("受管安装禁止初始化空目录")
             if _existing_history(root):
                 raise RuntimeError("旧历史目录禁止原地接管，请先停写并完成隔离升级")
             import secrets

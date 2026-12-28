@@ -84,8 +84,11 @@ async def run_competitor(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
         got = await DI.competitor(source, asin, site, on_spent=ctx.spent)
     except DI.Unreachable as exc:
         raise RuntimeError(str(exc)) from None
-    ctx.step("fetch", "ok" if got["rows"] else "nodata", "；".join(got["errors"])[:300])
     calls, spent = got["calls"], got["spent"]
+    observed = next((c for c in calls if c.get("rank_observation")), None)
+    partial = observed and not observed["complete"]
+    message = "反查只覆盖部分词表" if partial else "；".join(got["errors"])[:300]
+    ctx.step("fetch", "partial" if partial else "ok" if got["rows"] else "nodata", message)
 
     ctx.step("compute", "running")
     d = got["detail"]
@@ -119,6 +122,60 @@ async def run_competitor(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
                          D.cell(M.position_text(r["organic"]), tone="good" if r["organic"] and r["organic"]["page"] == 1 else None),
                          M.position_text(r["ad"]), C.c_pct(r["growth_12m"], True)] for r in rs],
                        title=title, muted=muted, num=[2, 3, 6], nowrap=[4, 5], sheet=sheet)
+
+    if observed:
+        # 排名为空可能是网页未显示或无法解析，不等于确认没有自然位。
+        missing_volume = sum(r.get("search_volume") is None for r in rows)
+        unknown = sum(not r["organic"] for r in rows)
+        ads = [r for r in rows if r["ad"]]
+        if missing_volume or unknown:
+            share = None
+        coverage = {"完整": observed["complete"], "读取": len(rows), "页面总数": observed["total"],
+                    "观测时间": observed["fetched_at"]}
+        label = "部分词表" if partial else "已核对分页"
+        scope = f"{label} · {len(rows)} / {observed['total'] or '未知'} 个词"
+        caution = "自然位和广告位可以同时出现。未显示的排名按未知处理。月搜索量不能代表该商品实访、广告花费或成交。"
+        facts = {"ASIN": asin, "站点": site, "来源": keyword_sources.get(source).label,
+                 "覆盖": coverage, "口径": caution, "流量词数": len(rows), "自然位首页词数": len(strong),
+                 "观测到广告位词数": len(ads), "自然位未知词数": unknown,
+                 "自然位首页占搜索量%": share, "月搜索量未知词数": missing_volume,
+                 "首页自然位示例": [r["keyword"] for r in strong[:8]],
+                 "广告位示例": [r["keyword"] for r in ads[:8]]}
+        secs = [
+            D.section("排名观测", [
+                D.stats([D.stat("反查覆盖", scope), D.stat("自然位首页", f"{len(strong)} 个", f"占搜索量 {C.p1(share)}"),
+                         D.stat("观测到广告位", f"{len(ads)} 个"), D.stat("自然位未知", f"{unknown} 个")]),
+                D.note(caution, "warn"),
+            ], key="verdict"),
+            D.section("商品概况", [
+                D.stats([D.stat("价格", C.money(fetch.val(d.get("price")), cur)),
+                         D.stat("近 30 天子体销量估算", C.n0(fetch.val(d.get("monthly_sales_volume")))),
+                         D.stat("评分 / 评论", f"{C.n1(fetch.val(d.get('star_rating')))} / {C.n0(fetch.val(d.get('review_count')))}"),
+                         D.stat("上架日期", fetch.text(d.get("online_date")) or "—")]),
+            ], desc=fetch.text(d.get("title"))[:140], key="overview"),
+        ]
+        if strong:
+            secs.append(D.section("首页自然位", [term_table(strong[:15], "", "按已知搜索量排序", "首页自然位")], key="strong"))
+        if ads:
+            secs.append(D.section("广告位观测", [term_table(ads[:15], "", "可与自然位重合", "广告位")], key="ads"))
+        gaps = [r for r in rows if (r.get("search_volume") or 0) >= 10000
+                and r["organic"] and r["organic"]["page"] > 1]
+        if gaps:
+            gaps.sort(key=lambda r: r["search_volume"], reverse=True)
+            secs.append(D.section("自然位在第二页及以后", [term_table(gaps[:10], "", "月搜索量至少一万", "待核对词")], key="gaps"))
+        if mix and not missing_volume and total_sv:
+            secs.append(D.section("词类型分布", [
+                D.bars([{"label": m["kind"], "value": m["share"], "text": C.p1(m["share"]), "sub": f"{m['count']} 个词"}
+                        for m in mix], title="按样本月搜索量计算"),
+            ], key="mix"))
+        secs.append(D.section("已核对词表", [term_table(rows, "", scope, "反查记录")], key="all"))
+        doc = {"title": f"竞品反查：{asin}", "kicker": f"深度分析 · {site} · {fetch.text(d.get('brand'))}",
+               "verdict": {"label": label, "tone": "warn" if partial else "brand"},
+               "verdict_text": scope, "sections": secs}
+        ctx.step("compute", "ok")
+        res = await _interpret(ctx, "只解读已观测的排名和覆盖范围。不得推断实访、广告依赖度、投入和销量。",
+                               "## 观测结果\n## 数据局限\n## 建议核对的词", facts)
+        return _finish(ctx, doc, facts, res, site, calls, spent, source=source)
 
     secs = [
         D.section("结论", [

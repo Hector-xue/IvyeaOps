@@ -76,11 +76,14 @@ def run() -> None:
                     step = "核对迁移回执"
                     observe(stored["_migration_receipt"])
                 return
-            new = plan({**stored, **hs.legacy()})
+            original = {**stored, **hs.legacy()}
+            new = plan(original)
             updates = {**new, FLAG: True}
             step = "写入审计流水"
-            receipt = {"id": uuid.uuid4().hex, "started": int(time.time())}
+            receipt = {"id": uuid.uuid4().hex, "started": int(time.time()), "keys": sorted(updates)}
             stage(updates.keys(), receipt)
+            if brain_candidate(original) and not any(hs.get(key) for key in hs.BRAIN_FIELDS):
+                updates["_legacy_brain_pending"] = receipt["id"]
             updates["_migration_receipt"] = receipt
             step = "保存配置"
             hs.save_migration(stored, updates)
@@ -100,17 +103,27 @@ def adopt_brain(agent_ready: bool) -> bool:
     要等 agent 在线才判断：它可能早就在命令行里配好了（订阅登录、别的厂商），这时候补上去
     等于把用户的主脑换掉。
     """
-    if agent_ready:
-        return False
-    from app.core import hub_settings as hs
+    from app.core import audit, hub_settings as hs
     try:
-        stored = hs._read_file(strict=True)
+        with hs.settings_lock():
+            stored = hs._read_file(strict=True)
+            receipt = stored.get("_migration_receipt")
+            if (stored.get(FLAG) is not True or not isinstance(receipt, dict)
+                    or not receipt.get("id") or stored.get("_legacy_brain_pending") != receipt["id"]):
+                return False
+            new = {} if agent_ready or any(hs.get(key) for key in hs.BRAIN_FIELDS) else brain_candidate(
+                {**stored, **hs.legacy()})
+            if not audit.claim_legacy_brain(receipt, hs.BRAIN_FIELDS, skip=not new):
+                return False
+            stored.pop("_legacy_brain_pending")
+            if not new:
+                hs._persist(stored)
+                return False
+            item = audit.prepare_settings_save(stored, new.keys(), hs.auditable_keys(), ignored=())
+            hs._persist({**stored, **new})
+            audit.record_settings_save(item)
     except Exception as exc:
-        logger.warning("配置读取失败，跳过主脑迁移：%s", type(exc).__name__)
+        logger.warning("配置或审计状态待核，跳过主脑迁移：%s", type(exc).__name__)
         return False
-    new = brain_candidate({**stored, **hs.legacy()})
-    if not new:
-        return False
-    hs.save(new)
-    logger.info("主脑空着，用原来的文本账号补上了：%s", new["ivyea_agent_provider"])
+    logger.info("已完成旧主脑配置的一次性迁移")
     return True

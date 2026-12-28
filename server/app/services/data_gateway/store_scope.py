@@ -56,6 +56,8 @@ def bi(args, *, diagnosis=False):
     yesterday = business_time.today(current) - timedelta(days=1)
     start, end = query.parse_range(str(args.get("start") or yesterday - timedelta(days=29)),
                                    str(args.get("end") or yesterday))
+    if (args.get("start") and str(args["start"]) != start) or (args.get("end") and str(args["end"]) != end):
+        raise ServiceError(422, "经营日期倒置或跨度过长，请按起止顺序选择至多 366 个自然日")
     with performance.source(mode, rev, start, end):
         if diagnosis:
             return {"source": mode, **diagnose.margin_diagnosis(start, end, ids, top=int(args.get("top") or 8))}
@@ -65,10 +67,18 @@ def bi(args, *, diagnosis=False):
                 raise ServiceError(422, "总览不支持商品搜索，请使用 asin、parent 或 store 明细查询")
             result = query.overview(start, end, ids)
         else:
-            result = query.table(view, start, end, ids, sort=str(args.get("sort") or "amount"),
+            if (view not in query.DIMS or (args.get("sort") or "amount") not in query.SORTABLE
+                    or (args.get("order") or "desc") not in ("asc", "desc")):
+                raise ServiceError(422, "请核对经营明细的维度、排序字段与方向")
+            offset = args.get("offset", 0)
+            if not str(offset).isascii() or not str(offset).isdigit() or len(str(offset)) > 10:
+                raise ServiceError(422, "请核对经营明细的分页位置")
+            result = query.table(view, start, end, ids, offset=int(offset), sort=str(args.get("sort") or "amount"),
                                  desc=str(args.get("order") or "desc") != "asc", limit=int(args.get("limit") or 50),
                                  q=str(args.get("q") or ""))
         result["basis"] = ("订单毛利为下单估算。order_items 为来源订单项，aov 为每项均额，"
+                           "margin 为订单毛利率，settled_margin 为结算毛利率，均非贡献利润率。"
+                           "退款量 return_count、退货量 return_goods_count 各自除销量，不能据此追溯原订单。"
                            "比率为小数。库存按各组 point_day 快照，非实时。无可核对汇率，不再换算。")
         if result["quality"] != "complete":
             result.update(note="所选来源缺少完整日表，请在经营分析补齐。暂停推断销量、环比与行动建议。",
@@ -147,6 +157,13 @@ async def board(args, kind):
         raise ServiceError(422, "所选店铺不在此报表授权范围内")
     if result.get("quality") != "complete":
         result["note"] = result.get("note") or "该来源报表缺失、过期或不完整，请先刷新。已暂停行动建议。"
+    if kind == "ads":
+        result["attribution_window"] = None
+        result["metric_note"] = "广告报表日期不代表归因窗口或结清日期。活动、投放和搜索词包含重叠业绩，不可叠加。"
+    if kind == "profit":
+        result["metric_note"] = ("利润按领星结算报表实际期间，店铺含未归属 ASIN 的费用。不得以商品行代替店铺合计，"
+                                 "也不得把结算毛利视为订单毛利或贡献利润。")
     if kind == "inventory":
+        result["metric_note"] = "日均为库存与历史可售天数推算值，不能作为实际订单量。"
         result["rows"] = [r for r in result["rows"] if not r.get("dormant")]
     return {**result, "source": mode}

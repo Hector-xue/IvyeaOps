@@ -164,23 +164,24 @@ def collect(page, site, check, progress, *, query="", path=""):
     else:
         _category_page(page, site, check, path)
     limit = TERM_PAGES if query else NODE_PAGES
-    items, counts, offset, before = [], set(), 0, None
-    seen_pages = set()
+    items, total, offset, before = [], None, 0, None
+    seen_asins = set()
     for number in range(1, limit + 1):
         grid, size = _batch(page, site, check, number, offset, before, query=query, path=path)
-        # 在售结果总数会随查询波动。逐页校验条件、起止和行数，汇总时再去重并标记变化。
+        # 无供应商快照标记。已发现结果集漂移就不能继续拼接。
+        if total is not None and size != total:
+            raise ReadUnavailable(409, "商品总数在翻页时变化，已保留上次记录")
         if path and offset + len(grid) > NODE_ROWS:
             raise ReadUnavailable(409, "类目榜分页跨过读取上限，未发布不完整的分页")
-        counts.add(size)
         total = size
         offset += len(grid)
         data = sprite_research._items(grid, site, detail)
-        # 分页器已更新时，表格仍可能回到更早的页面。只比较全页子体，允许跨页父体重复。
-        if data and len(data) == len(grid):
-            keys = tuple(sorted(row["asin"] for row in data))
-            if keys in seen_pages:
-                raise ReadUnavailable(409, "网页重复显示已读取的商品页，已保留上次记录")
-            seen_pages.add(keys)
+        # 跨页父体重复是正常变体。任何已识别的重复子体都说明分页不可靠，
+        # 即使部分行缺失父体销量，也不能再跳过整页的重复检查。
+        for row in data:
+            if row["asin"] in seen_asins:
+                raise ReadUnavailable(409, "商品分页存在重复子体，已保留上次记录")
+            seen_asins.add(row["asin"])
         progress(number, offset, total)
         if path and not any(x.get("path") == path and x.get("category_rank") for x in data) and number == 1:
             raise ReadUnavailable(409, "网页未显示该节点的小类排名，已保留上次记录")
@@ -199,7 +200,7 @@ def collect(page, site, check, progress, *, query="", path=""):
         nxt.evaluate("e=>e.scrollIntoView({block:'center',behavior:'instant'})")
         check()
         nxt.click(timeout=20000)
-    return {"items": items, "pages": number, "scanned": offset, "available": total, "changing": len(counts)>1}
+    return {"items": items, "pages": number, "scanned": offset, "available": total, "changing": False}
 
 
 async def fetch(grant, site, progress, *, query="", path=""):

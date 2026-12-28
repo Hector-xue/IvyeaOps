@@ -941,7 +941,7 @@ TOOLS: tuple[OpsTool, ...] = (
     OpsTool("monitor_token_usage", "servmon", "Token 用量", "读取 Token 用量和模型成本概览。", _obj(), _monitor_token_usage),
     OpsTool("skill_tools_list", "skill-hub", "Skill 工具列表", "列出 Skill Tools 板块可运行工具。", _obj(query=_str("搜索词"), category=_str("分类"), limit=_int(default=30)), _skill_tools_list),
     OpsTool("lingxing_status", "lingxing", "领星状态", "读取领星集成开关和后端配置状态。", _obj(), _lingxing_status),
-    OpsTool("bi_query", "lingxing", "经营分析查询", "查本地经营分析数据仓（领星产品表现按天入库）：view=overview 给区间总览（本期/上期/每日趋势/按店铺/涨跌贡献最大的 ASIN），view=asin|parent|store 给明细表（可 sort=amount|spend|acos|tacos|cvr|margin|refund_rate|amount_delta，order=asc|desc，q 搜 ASIN/标题）。按报表币种分别读取。比率为总和÷总和，订单项未去重为独立订单。缺数、过期或币种不明的指标不可用于建议。", _obj(source=_str("web 本机账号 / api 领星 API。省略跟随本人店铺来源，两套店铺独立"), view=_str("overview / asin / parent / store", default="overview"), start=_str("YYYY-MM-DD，空=截至昨天近30天"), end=_str("YYYY-MM-DD"), sids=_str("逗号分隔 SID，空=全部"), sort=_str(default="amount"), order=_str(default="desc"), limit=_int(default=50), q=_str("搜索 ASIN/标题")), _bi_query),
+    OpsTool("bi_query", "lingxing", "经营分析查询 · 本机数据仓销售看板", "查本地经营分析数据仓（领星产品表现按天入库）：view=overview 给区间总览（本期/上期/每日趋势/按店铺/涨跌贡献最大的 ASIN），view=asin|parent|store 给明细表（可 sort=amount|spend|acos|tacos|cvr|margin|refund_rate|amount_delta，order=asc|desc，q 搜 ASIN/标题）。按报表币种分别读取。比率为总和÷总和，订单项未去重为独立订单。缺数、过期或币种不明的指标不可用于建议。", _obj(source=_str("web 本机账号 / api 领星 API。省略跟随本人店铺来源，两套店铺独立"), view=_str("overview / asin / parent / store", default="overview"), start=_str("YYYY-MM-DD，空=截至昨天近30天"), end=_str("YYYY-MM-DD"), sids=_str("逗号分隔 SID，空=全部"), sort=_str(default="amount"), order=_str(default="desc"), limit=_int(default=50), offset=_int("明细续查使用 next_offset，保持其余条件不变", default=0), q=_str("搜索 ASIN/标题")), _bi_query),
     OpsTool("bi_margin_diagnosis", "lingxing", "毛利率变化拆解",
             "回答「估算订单毛利率为什么降了（或涨了）」：用经营分析数据仓把本期与上一期（等长）的毛利率变化逐 ASIN 拆成"
             "「单品毛利率效应」和「结构效应」（两者相加正好等于总变化），列出拖累 / 拉动最多的 ASIN 和店铺，"
@@ -980,7 +980,7 @@ TOOLS: tuple[OpsTool, ...] = (
             _obj(), _lingxing_datasets),
     OpsTool("lingxing_read", "lingxing", "读领星数据",
             "按数据集读领星原始数据：广告活动 / 广告组 / 关键词 / 定向 / 各类报表 / "
-            "搜索词报表 / FBA 库存 / ASIN 利润。**用户问任何领星的具体数据都用它**。", _obj(
+            "搜索词报表 / FBA 库存 / ASIN 利润。仅用于原始数据集。本机经营数据仓、跨日销售和经营比率用 bi_query，先核实来源和店铺。", _obj(
                 dataset=_str("数据集 key，如 sp_search_term_report"),
                 params={"type": "object",
                         "description": '该数据集要求的参数，如 {"sid":1863,"report_date":"2026-08-15"}'},
@@ -1086,7 +1086,10 @@ def list_tools(module: str = "", query: str = "", principal: dict[str, Any] | No
     for row, hay in _catalog(principal):
         if module and module not in (row["module"], row.get("board")):
             continue
-        sc = registry.score(q, f"{row.get('board', '')} {row['title']} {row['name']}", hay)
+        label = f"{row.get('board', '')} {row['title']} {row['name']}"
+        if row["name"] == "bi_query":
+            label += " 本机看板 领星 API warehouse ACOS TACOS ROAS"
+        sc = registry.score(q, label, hay)
         if q and sc <= 0:
             continue
         hits.append((sc, row))
@@ -1233,9 +1236,19 @@ async def _execute(name: str, args: dict[str, Any], principal: dict[str, Any]) -
             "source", "quality", "metric_quality", "note", "missing_fields", "units", "stale", "basis", "start", "end", "window",
             "currency", "days", "requested_days", "complete_days", "missing_dates",
             "empty", "mixed_currency", "provisional", "summary", "totals", "prev_totals",
+            "origin", "metric_note", "attribution_window", "offset", "next_offset", "total", "detail_note",
         ) if k in result}
         if more:
             header["detail_note"] = "只显示部分明细，请按范围查询，勿据此推算合计。"
+            if "next_offset" in header:
+                # 查询本身分页后，模型上下文还可能再次裁切。只越过实际完整送达的行。
+                shown = shaped.get("rows")
+                if (more.get("path") == "rows" and shown and shown == result["rows"][:len(shown)]):
+                    header["next_offset"] = header["offset"] + len(shown)
+                    header["detail_note"] = "本页按大小截短，保持筛选条件，按 next_offset 续查。勿把本页当作全量。"
+                else:
+                    header["next_offset"] = None
+                    header["detail_note"] = "本页未完整送达，分页暂停，请先读取存档或缩小范围。"
         if "preview" in shaped:
             if name in ("bi_query", "bi.overview") and "totals" in header:
                 # 超过大小的经营概览保留两期准确合计，完整日表、店铺和异动仍可分页读。

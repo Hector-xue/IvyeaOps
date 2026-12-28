@@ -74,20 +74,40 @@ def sync(path):
 
 
 @contextmanager
-def custody(root):
+def custody(root, *, recover=False):
     require(sys.platform == "linux" and os.geteuid() == 0, "requires Linux custodian")
     import fcntl
     trusted(root)
-    require(root.is_dir() and root.name != CURRENT and not root.is_mount(), "local directory required")
+    require((root.is_dir() or (recover and not os.path.lexists(root))) and root.name != CURRENT
+            and not root.is_mount(), "local directory required")
+    vault = vault_dir()
+    trusted(vault)
+    st = vault.stat()
+    require(vault.is_dir() and st.st_uid == 0 and stat.S_IMODE(st.st_mode) == 0o711
+            and vault != root.parent and vault not in root.parents and root.parent not in vault.parents
+            and separate_media(root.parent, vault), "independent protected custody volume required")
     fd = os.open(root.parent, os.O_RDONLY | os.O_DIRECTORY)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        yield root.parent / CURRENT
+        guard = os.open(vault, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            yield root.parent / CURRENT
+        finally:
+            os.close(guard)
     finally:
         os.close(fd)
 
 
-def publish(path, record):
+def vault_dir():
+    return Path(os.environ.get("IVYEA_OPS_CUSTODY_DIR", ""))
+
+
+def separate_media(parent, vault):
+    return parent.stat().st_dev != vault.stat().st_dev
+
+
+def publish_file(path, record):
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False, mode="w") as f:
         json.dump(record, f, sort_keys=True)
         f.flush()
@@ -97,15 +117,69 @@ def publish(path, record):
     sync(path.parent)
 
 
-def load(path, root):
+def read_record(path):
     st = path.lstat()
     require(stat.S_ISREG(st.st_mode) and st.st_uid == 0 and st.st_nlink == 1
             and stat.S_IMODE(st.st_mode) == 0o444, "unprotected generation register")
-    r = json.loads(path.read_bytes())
+    record = json.loads(path.read_bytes())
+    require(record["protocol"] == 4, "requires independent custody protocol")
+    return record
+
+
+def latest(parent):
+    vault = vault_dir()
+    record = read_record(vault / CURRENT)
+    require(record["parent"] == str(parent) and record["vault"] == [vault.stat().st_dev, vault.stat().st_ino],
+            "wrong custody domain")
+    return record
+
+
+def check_identity(root, r):
     s = root.stat()
-    require(r["protocol"] == 3 and (r["name"], r["dev"], r["ino"]) == (root.name, s.st_dev, s.st_ino)
+    require((r["name"], r["dev"], r["ino"]) == (root.name, s.st_dev, s.st_ino)
             and stat.S_IMODE(s.st_mode) == 0o700, "not the current data generation")
+
+
+def load(path, root):
+    r = latest(root.parent)
+    require(read_record(path) == r, "register does not match independent custody")
+    check_identity(root, r)
     return r
+
+
+def publish(path, record):
+    vault = vault_dir()
+    record.update(parent=str(path.parent), vault=[vault.stat().st_dev, vault.stat().st_ino])
+    if record["phase"] == "sealed":
+        archive(path.parent / record["name"], record)
+    # The independent register is authoritative. A split publication blocks
+    # admission until a custodian has verified the original with resume.
+    publish_file(vault / CURRENT, record)
+    publish_file(path, record)
+
+
+def ticket_used(record):
+    ticket = vault_dir() / (USED + record["ticket"])
+    st = ticket.lstat()
+    require(st.st_uid == 0 and st.st_gid == record["gid"] and stat.S_ISREG(st.st_mode)
+            and stat.S_IMODE(st.st_mode) == 0o620 and st.st_nlink == 1, "invalid custody ticket")
+    data = ticket.read_bytes()
+    require(data in (b"", b"1"), "damaged custody ticket")
+    return bool(data)
+
+
+def resume(root):
+    """Only repair the local register after a split publication. Never rewind the vault."""
+    with custody(root) as register:
+        r = latest(root.parent)
+        check_identity(root, r)
+        if r["phase"] == "live":
+            require(not ticket_used(r) and root.stat().st_uid == 0, "already opened")
+        if r["phase"] == "sealed":
+            require(root.stat().st_uid == 0, "unsealed source")
+            verify_archive(r)
+        require(snapshot(root, r["uid"], *r["retired"])[0] == r["fingerprint"], "source changed")
+        publish_file(register, r)
 
 
 def inventory(source, owner):
@@ -137,15 +211,60 @@ def digest(path):
     return h.hexdigest()
 
 
+def fingerprint(root):
+    import runpy
+    shared = Path(__file__).resolve().parents[1] / "server/app/core/generation.py"
+    return runpy.run_path(str(shared))["fingerprint"](root)
+
+
+def archive(root, record):
+    """Root-only full cold copy, including WAL, receipts and key material."""
+    vault = vault_dir()
+    entries = inventory(root, record["uid"])
+    required = sum(item[2] + 4096 for item in entries.values()) + 64 * 1024 ** 2
+    require(shutil.disk_usage(vault).free >= required, "insufficient vault space")
+    folder = Path(tempfile.mkdtemp(prefix="point-", dir=vault))
+    dirs = []
+    for rel, (_, mode, _, _) in entries.items():
+        dest = folder / rel
+        if stat.S_ISDIR(mode):
+            dest.mkdir(mode=0o700)
+            dirs.append(dest)
+            continue
+        with (root / rel).open("rb") as src, dest.open("xb") as out:
+            os.fchmod(out.fileno(), 0o600)
+            shutil.copyfileobj(src, out, 1024 * 1024)
+            out.flush()
+            os.fsync(out.fileno())
+        require(digest(dest) == digest(root / rel), "vault copy mismatch")
+    for directory in reversed(dirs):
+        sync(directory)
+    sync(folder)
+    sync(vault)
+    require(snapshot(root, record["uid"], *record["retired"])[0] == record["fingerprint"],
+            "source changed while archiving")
+    record.update(archive=folder.name, archive_fingerprint=fingerprint(folder))
+
+
+def verify_archive(record):
+    name = record["archive"]
+    require(name.startswith("point-") and Path(name).name == name, "invalid custody archive")
+    folder = vault_dir() / name
+    st = folder.lstat()
+    require(stat.S_ISDIR(st.st_mode) and st.st_uid == 0 and stat.S_IMODE(st.st_mode) == 0o700
+            and st.st_dev == vault_dir().stat().st_dev, "unprotected custody archive")
+    entries = inventory(folder, 0)
+    require(fingerprint(folder) == record["archive_fingerprint"], "stale or damaged custody archive")
+    return folder, entries
+
+
 def snapshot(root, uid, *others):
     inactive(uid, *others)
     entries = inventory(root, uid)
     require(entries and not {Path(".restore-quarantine"), Path(".upgrade-incomplete")} & entries.keys(),
             "quarantined, incomplete or empty source")
     released(root, entries)
-    import runpy
-    shared = Path(__file__).resolve().parents[1] / "server/app/core/generation.py"
-    value = runpy.run_path(str(shared))["fingerprint"](root)
+    value = fingerprint(root)
     require(entries == inventory(root, uid), "source changed")
     inactive(uid, *others)
     return value, entries
@@ -191,6 +310,7 @@ def seal(root, expected=None):
     with custody(root) as register:
         s = root.stat()
         if not os.path.lexists(register):
+            require(not os.path.lexists(vault_dir() / CURRENT), "protected deployment already enrolled")
             require(expected and s.st_uid and stat.S_IMODE(s.st_mode) == 0o700,
                     "expected private source and original fingerprint")
             value, entries = snapshot(root, s.st_uid)
@@ -198,20 +318,22 @@ def seal(root, expected=None):
                     (MARK not in entries or (root / MARK).read_text().startswith(("fresh-", "cold-v1 "))),
                     "unknown or previously managed source")
             preflight(root, entries, s.st_uid)
-            r = {"protocol": 3, "generation": 0, "point": 0, "name": root.name, "dev": s.st_dev, "ino": s.st_ino,
-                     "uid": s.st_uid, "gid": s.st_gid, "retired": [], "phase": "sealing", "fingerprint": value}
+            r = {"protocol": 4, "generation": 0, "point": 0, "name": root.name, "dev": s.st_dev, "ino": s.st_ino,
+                     "uid": s.st_uid, "gid": s.st_gid, "retired": [], "retired_groups": [], "phase": "sealing", "fingerprint": value}
             publish(register, r)
         else:
             r = load(register, root)
             if r["phase"] == "sealed":
                 require(s.st_uid == 0 and snapshot(root, r["uid"])[0] == r["fingerprint"], "stale checkpoint")
+                verify_archive(r)
                 return r
             if r["phase"] == "live":
                 require(s.st_uid in (0, r["uid"]), "wrong writer")
                 value, entries = snapshot(root, r["uid"])
                 require((root / MARK).read_text() == marker(r), "generation changed")
-                if value != r["fingerprint"]:
-                    require(Path(USED + r["ticket"]) in entries, "unattributed changes")
+                used = ticket_used(r)
+                require(used == (Path(USED + r["ticket"]) in entries), "independent admission mismatch")
+                require(used or value == r["fingerprint"], "unattributed changes")
                 r.update(phase="sealing", point=r["point"] + 1, fingerprint=value)
                 publish(register, r)
         require(r["phase"] == "sealing" and s.st_uid in (0, r["uid"]), "invalid transition")
@@ -225,7 +347,7 @@ def seal(root, expected=None):
 
 
 def marker(r):
-    return "cold-v3 {} {} {} {}".format(r["uid"], r["dev"], r["ino"], r["generation"])
+    return "cold-v4 {} {} {} {}".format(r["uid"], r["dev"], r["ino"], r["generation"])
 
 
 def activate(root):
@@ -234,26 +356,42 @@ def activate(root):
         require(r["generation"] > 0 and r["phase"] in ("sealed", "live"), "cannot activate legacy data")
         require(root.stat().st_uid == 0 and (root / MARK).read_text() == marker(r), "already open or wrong marker")
         require(snapshot(root, r["uid"], *r["retired"])[0] == r["fingerprint"], "not the latest checkpoint")
+        verify_archive(r)
+        require(r["phase"] == "sealed" or not ticket_used(r), "already used")
         r.update(phase="live", ticket=secrets.token_hex(16))
+        ticket = vault_dir() / (USED + r["ticket"])
+        with ticket.open("xb") as out:
+            os.fchown(out.fileno(), 0, r["gid"])
+            os.fchmod(out.fileno(), 0o620)
+            os.fsync(out.fileno())
+        sync(ticket.parent)
         publish(register, r)
         os.chown(root, r["uid"], r["gid"])
         sync(root)
 
 
-def stage(source, target, new_uid, new_gid):
-    with custody(source) as register:
+def stage(source, target, new_uid, new_gid, *, recover=False):
+    with custody(source, recover=recover) as register:
         trusted(target)
         require(target.parent == source.parent and target.name != CURRENT, "use sibling generations")
-        r = load(register, source)
-        require(r["phase"] == "sealed" and source.stat().st_uid == 0, "seal current source first")
+        r = latest(source.parent) if recover else load(register, source)
+        require(r["phase"] == "sealed" and r["name"] == source.name
+                and (recover or source.stat().st_uid == 0), "seal current source first")
         old_uid = r["uid"]
         retired = [*r["retired"], old_uid]
-        require(0 < new_uid < 2**32 - 1 and new_uid not in retired and 0 < new_gid < 2**32 - 1,
+        groups = [*r["retired_groups"], r["gid"]]
+        require(0 < new_uid < 2**32 - 1 and new_uid not in retired
+                and 0 < new_gid < 2**32 - 1 and new_gid not in groups,
                 "new dedicated non-root identities required")
         require(not os.path.lexists(target), "new independent path required")
-        value, entries = snapshot(source, old_uid, new_uid, *r["retired"])
-        require(value == r["fingerprint"] and Path(".check-member-grants") not in entries,
-                "not the latest verified checkpoint")
+        inactive(new_uid, *retired)
+        archive_root, archive_entries = verify_archive(r)
+        if recover:
+            source, entries, value = archive_root, archive_entries, r["fingerprint"]
+        else:
+            value, entries = snapshot(source, old_uid, new_uid, *r["retired"])
+            require(value == r["fingerprint"] and Path(".check-member-grants") not in entries,
+                    "not the latest verified checkpoint")
         needed = sum(item[2] + 4096 for item in entries.values()) + 64 * 1024 ** 2
         require(shutil.disk_usage(target.parent).free >= needed, "insufficient space")
 
@@ -265,7 +403,8 @@ def stage(source, target, new_uid, new_gid):
         sync(target.parent)
         dirs = []
         for rel, (_, mode, _, _) in entries.items():
-            if rel in {MARK, Path(".ivyea-writer.lock")} or rel.name.startswith(USED) and len(rel.parts) == 1:
+            if (rel in {MARK, Path(".ivyea-writer.lock"), Path(".check-member-grants")}
+                    or rel.name.startswith(USED) and len(rel.parts) == 1):
                 continue
             dst = target / rel
             if stat.S_ISDIR(mode):
@@ -283,8 +422,9 @@ def stage(source, target, new_uid, new_gid):
             os.chown(folder, new_uid, new_gid)
             sync(folder)
         st = target.stat()
-        current = {"protocol": 3, "generation": r["generation"] + 1, "point": r["point"] + 1,
-                       "name": target.name, "uid": new_uid, "gid": new_gid, "retired": retired, "dev": st.st_dev,
+        current = {"protocol": 4, "generation": r["generation"] + 1, "point": r["point"] + 1,
+                       "name": target.name, "uid": new_uid, "gid": new_gid, "retired": retired,
+                       "retired_groups": groups, "dev": st.st_dev,
                        "ino": st.st_ino, "phase": "sealed", "previous": value}
         with (target / MARK).open("x", encoding="ascii") as mark:
             mark.write(marker(current))
@@ -298,7 +438,10 @@ def stage(source, target, new_uid, new_gid):
         lock.touch(mode=0o600, exist_ok=False)
         os.chown(lock, new_uid, new_gid)
         sync(target)
-        require(snapshot(source, old_uid, new_uid)[0] == value, "source changed")
+        if recover:
+            verify_archive(r)
+        else:
+            require(snapshot(source, old_uid, new_uid)[0] == value, "source changed")
         pending.unlink()
         sync(target)
         current["fingerprint"] = snapshot(target, new_uid, *retired)[0]
@@ -309,12 +452,12 @@ def stage(source, target, new_uid, new_gid):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
-    for command in ("fingerprint", "enroll", "seal", "stage", "activate"):
+    for command in ("fingerprint", "enroll", "seal", "stage", "activate", "recover", "resume"):
         sub = commands.add_parser(command)
         sub.add_argument("source", type=Path)
         if command == "enroll":
             sub.add_argument("--expected", required=True)
-        if command == "stage":
+        if command in ("stage", "recover"):
             sub.add_argument("target", type=Path)
             sub.add_argument("--uid", type=int, required=True)
             sub.add_argument("--gid", type=int, required=True)
@@ -322,8 +465,11 @@ if __name__ == "__main__":
     if args.action == "fingerprint":
         with custody(args.source):
             print(snapshot(args.source, args.source.stat().st_uid)[0])
-    elif args.action == "stage":
-        print("Verified cold inventory:", stage(args.source, args.target, args.uid, args.gid))
+    elif args.action in ("stage", "recover"):
+        print("Verified cold inventory:", stage(args.source, args.target, args.uid, args.gid,
+                                               recover=args.action == "recover"))
+    elif args.action == "resume":
+        resume(args.source)
     elif args.action == "activate":
         activate(args.source)
     else:

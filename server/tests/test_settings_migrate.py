@@ -144,3 +144,87 @@ def test_missing_reviewer_fails_closed_instead_of_being_replaced(monkeypatch):
     monkeypatch.setattr(ai_synthesis_service, "generate_text_provider", gen)
     r = asyncio.new_event_loop().run_until_complete(op._one_review("风控", "看看", {}, "ivyea-agent"))
     assert r["approve"] is False and r["provider"] == "none"
+
+
+def test_agent_bootstrap_cannot_bypass_rejected_migration(_tmp, monkeypatch):
+    from app.services import ivyea_agent_service as svc
+    _write(_tmp, assistant_provider="deepseek", assistant_api_key="legacy")
+    before = hs._path().read_bytes()
+    mg.run()
+    hs._path().write_bytes(before)
+    mg.run()
+    monkeypatch.setattr(svc, "availability", lambda: {
+        "available": True, "health": {"model": {"model": "x", "key_status": "missing:key"}}})
+    payloads = []
+    monkeypatch.setattr(svc, "sync_model_settings", lambda: payloads.append(svc._agent_provider_payload(hs.load())))
+    svc.ensure_available()
+    assert hs._path().read_bytes() == before and payloads == [None]
+
+
+@pytest.mark.parametrize("op", ["adopted", "already_ready", "before", "configured"])
+def test_cleared_or_skipped_brain_never_reuses_retired_credentials(_tmp, op):
+    _write(_tmp, assistant_provider="deepseek", assistant_api_key="legacy")
+    mg.run()
+    checkpoint = hs._path().read_bytes()
+    if op == "adopted":
+        assert mg.adopt_brain(False)
+    if op == "already_ready":
+        assert not mg.adopt_brain(True)
+    if op == "configured":
+        hs.save({"ivyea_agent_provider": "other", "ivyea_agent_api_key": "current"})
+    if op != "already_ready":
+        hs.save({"ivyea_agent_provider": "", "ivyea_agent_api_key": ""})
+    mg.run()
+    assert not mg.adopt_brain(False) and not hs.load()["ivyea_agent_api_key"]
+    hs._path().write_bytes(checkpoint)
+    assert not mg.adopt_brain(False) and not hs.load()["ivyea_agent_api_key"]
+
+
+def test_unverified_receipt_cannot_authorize_brain_adoption(_tmp):
+    from app.core import audit
+    from contextlib import closing
+    import sqlite3
+    _write(_tmp, deepseek_api_key="legacy")
+    mg.run()
+    with closing(sqlite3.connect(audit._db_path())) as db:
+        db.execute("DELETE FROM audit_log")
+        db.commit()
+    mg.run()
+    assert not mg.adopt_brain(False) and not hs.load()["ivyea_agent_api_key"]
+
+
+def test_concurrent_adoption_only_one_winner(_tmp):
+    from concurrent.futures import ThreadPoolExecutor
+    _write(_tmp, deepseek_api_key="legacy")
+    mg.run()
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        assert sum(pool.map(mg.adopt_brain, [False] * 3)) == 1
+
+
+def test_agent_requires_explicit_unconfigured_health(_tmp, monkeypatch):
+    from app.services import ivyea_agent_service as svc
+    _write(_tmp, deepseek_api_key="legacy")
+    mg.run()
+    calls = []
+    monkeypatch.setattr(svc, "sync_model_settings", lambda: calls.append(True))
+    assert not svc.adopt_legacy_brain({"available": True, "health": {}})
+    assert not calls and not hs.load()["ivyea_agent_api_key"]
+    assert svc.adopt_legacy_brain({"available": True, "health": {"model": {"key_status": "missing:key"}}})
+    assert calls == [True] and hs.load()["ivyea_agent_api_key"] == "legacy"
+
+
+def test_interrupted_adoption_intent_is_not_replayed(_tmp, monkeypatch):
+    from app.core import audit
+    _write(_tmp, deepseek_api_key="legacy")
+    mg.run()
+
+    def interrupted(*_):
+        raise OSError("synthetic")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(hs, "_persist", interrupted)
+        assert not mg.adopt_brain(False)
+    mg.run()
+    assert not mg.adopt_brain(False) and not hs.load()["ivyea_agent_api_key"]
+    claims = [item for item in audit.query() if item["action"] == "legacy_brain"]
+    assert len(claims) == 1 and claims[0]["outcome"] == "pending"

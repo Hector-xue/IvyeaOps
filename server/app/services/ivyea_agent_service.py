@@ -568,7 +568,11 @@ def adopt_legacy_brain(status: dict[str, Any]) -> bool:
     from app.core import settings_migrate
     model = (status.get("health") or {}).get("model") if isinstance(status.get("health"), dict) else {}
     model = model if isinstance(model, dict) else {}
-    ready = bool(model.get("model")) and not str(model.get("key_status") or "missing").startswith("missing")
+    # Missing health fields do not prove that the existing model has no key.
+    key_status = model.get("key_status")
+    if not isinstance(key_status, str) or not key_status.strip():
+        return False
+    ready = not key_status.startswith("missing:")
     try:
         if not settings_migrate.adopt_brain(ready):
             return False

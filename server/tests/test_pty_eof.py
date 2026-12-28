@@ -3,13 +3,15 @@ import asyncio
 import os
 from unittest.mock import AsyncMock, Mock
 
-import pytest
-
 from app.services import pty_manager as manager
 
 
-@pytest.mark.skipif(os.name != "posix", reason="POSIX PTY reader")
 def test_closed_slave_yields_exact_exit_once(tmp_path, monkeypatch):
+    if os.name == "nt":
+        from test_terminal_frames import windows_reader, terminal
+        monkeypatch.setattr(terminal.svc, "DB_PATH", tmp_path / "terminal.sqlite3")
+        asyncio.run(windows_reader(tmp_path, code=7))
+        return
     monkeypatch.setattr(manager.svc, "DB_PATH", tmp_path / "sessions.sqlite3")
     sid = manager.svc.create_session(user_id="test", agent_id="claude", model=None,
                                      title="closed", workdir=str(tmp_path))["id"]

@@ -261,12 +261,15 @@ async def read(job, task):
                              (f"{label} · 第 {number} 页 · {scanned} / {total} 条", time.time(), job["run"], rev)).rowcount:
                 raise sprite_rank.ReadUnavailable(409, "已停止后续读取")
 
-    raw = await sprite_rank.fetch(grant, site, progress, query="" if path else query, path=path)
+    with member.market_read(job["run"]):
+        raw = await sprite_rank.fetch(grant, site, progress, query="" if path else query, path=path)
     batch = market_ranks.ranked(raw, path) if path else market_ranks.precise(raw, query)
     addr = address(rev, site, path or query, is_category)
     stamp = time.time()
     with state.db(True) as c:
-        if not _current(c, job) or member._get(c, member.SPRITE)["rev"] != rev:
+        current = member._get(c, member.SPRITE)
+        if (not _current(c, job) or not current["enabled"]
+                or any(current[k] != grant[k] for k in ("rev", "changed", "node"))):
             raise ServiceError(409, "查询停止或授权已变更")
         if not cache.remember(addr, batch, stamp):
             raise ServiceError(503, "榜单写入本机数据仓失败")

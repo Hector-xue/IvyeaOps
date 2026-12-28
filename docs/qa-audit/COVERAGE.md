@@ -1,5 +1,11 @@
 # 变更与覆盖
 
+## 2026-12-27 第八阶段候选复核
+
+- 领星明细、无商品费用、利润口径、数据仓检索与任务完成条件由 test_lingxing_business_readiness 和 test_ops_tool_discovery 覆盖。卖家精灵分页、样本与浏览器回收由 test_sprite_paging 和 test_sprite_member_contract 覆盖。
+- 冷迁移、代次保管、审核回执和撤权由 test_cold_reconciliation、cold_upgrade、test_settings_migrate 覆盖。见 [0130](../decisions/0130-cold-custody.md)。
+- Windows 终端生命周期由 test_pty_eof、test_terminal_frames 和 test_windows_terminal_lifecycle 覆盖。运行时与容器由 test_stage_runtime、test_installer_security 和 image_surface 核查。原生矩阵、介质演练及安全扫描须单独通过。
+
 ## 2026-12-27 第八阶段定向整改
 
 - 网页订单日表、原币结算和 CSV 质量标记见 test_web_amount_followup、test_bi_sort_export。广告期间、明细切换和预算见 test_ad_web_period、test_lingxing_web_evidence、test_ad_report_period。

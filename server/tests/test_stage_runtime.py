@@ -280,3 +280,17 @@ def test_isolated_install_and_inventory_gate(tmp_path, monkeypatch, inventory):
     assert check[-1] == "check"
     assert contract[2:] == [str(runtime.CONTRACT), "--installed", "linux"]
     assert record[-1] == runtime.INVENTORY
+
+
+@pytest.mark.parametrize("version,ok", [
+    ((3, 12, 15), False), ((3, 12, 16), True), ((3, 12, 17), True),
+    ((3, 13, 1), False), ((3, 11, 9), False),
+])
+def test_candidate_patch_floor_without_changing_legacy_support(version, ok, monkeypatch):
+    monkeypatch.setattr(runtime, "sys", SimpleNamespace(
+        implementation=SimpleNamespace(name="cpython"), version_info=version, platform="linux"))
+    if ok:
+        assert runtime.target_platform() == "linux"
+    else:
+        with pytest.raises(ValueError, match="CPython 3.12"):
+            runtime.target_platform()

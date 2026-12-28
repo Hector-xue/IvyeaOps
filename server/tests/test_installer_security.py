@@ -104,3 +104,15 @@ def test_container_targeted_debian_floors_and_no_bulk_upgrade():
         assert f"check_floor {name} {floor}" in recipe
     assert "dpkg --compare-versions" in recipe
     assert "apt-get upgrade" not in recipe and "dist-upgrade" not in recipe
+
+
+def test_container_build_tool_is_verified_before_dependency_resolution():
+    recipe = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    build = recipe.index("AS python-build")
+    install = recipe.index("windows_pip.py --install /opt/ivyea")
+    deps = recipe.index("pip install --no-cache-dir")
+    copy = recipe.index("COPY --from=python-build /opt/ivyea /opt/ivyea")
+    assert build < install < deps < copy < recipe.index("dependency_contract.py --installed linux")
+    assert 'ENV PATH="/opt/ivyea/bin:${PATH}"' in recipe[copy:]
+    assert "pip check" in recipe[copy:]
+    assert "3, 12, 16" in recipe[:install]

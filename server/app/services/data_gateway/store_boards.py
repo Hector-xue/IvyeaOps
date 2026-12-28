@@ -35,7 +35,7 @@ def _stores(snap):
 
 
 def _sum(rows, key):
-    monetary = key not in {"ads_orders", "clicks", "impressions"}
+    monetary = key not in {"ads_orders", "clicks", "impressions", "returns", "refunds"}
     # 单行分组同样属于看板汇总，不能把缺少币种的原值当成可比较金额。
     if monetary and any(not row.get("currency") for row in rows):
         return None
@@ -99,6 +99,13 @@ def _inventory(snap, target, warn):
     return insights.inventory_result(rows, stores, synced, target, warn, warnings)
 
 
+def _settlement_fields(rows):
+    # 结算单退款、费用保留原符号。无法识别原符号或缺少明细时不自行补零。
+    fields = ("returns", "refunds", "refund", "purchase", "platform_fee", "fba_fee", "storage_fee", "first_fee")
+    signed = [{**r, "signed_ads_cost": r.get("signed_ads_cost", r.get("ads_cost"))} for r in rows]
+    return {**{k: _sum(rows, k) for k in fields}, "signed_ads_cost": _sum(signed, "signed_ads_cost")}
+
+
 def _profit(snap):
     rows, stores = [], []
     for meta, group in _stores(snap):
@@ -116,10 +123,15 @@ def _profit(snap):
                         meta,
                     )
                 )
+                batch[-1].update(_settlement_fields(entries))
         # 店铺费用可能只挂在 MSKU 下。金额直接按同一店铺、站点、币种的
         # 结算行计算一次，ASIN 数和亏损商品数仍只统计可归属的商品。
         row = insights.profit_store(meta, batch, _stamp(snap))
-        row["without_asin"] = sum(1 for entry in group if not entry.get("asin"))
+        unassigned = [r for r in group if not r.get("asin")]
+        row.update(_settlement_fields(group))
+        row["without_asin"] = len(unassigned)
+        if unassigned:
+            row["unassigned"] = {k: _sum(unassigned, k) for k in ("sales", "ads_cost", "profit")}
         for key in ("sales", "ads_cost", "profit"):
             row[key] = _sum(group, key)
         row["margin"] = _ratio(row["profit"], row["sales"]) if meta["currency"] else None

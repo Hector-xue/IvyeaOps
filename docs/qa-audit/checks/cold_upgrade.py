@@ -11,7 +11,9 @@ from unittest.mock import patch
 
 RUN = Path(os.environ["IVYEA_RUN"])
 OUT = RUN / "out"
-LAB = OUT / "lab"
+JAIL = OUT / "lab"
+LAB = JAIL / "deployment"
+VAULT = JAIL / "vault"
 OLD = RUN / "prior/server"
 BUILD = Path("server").resolve()
 A, B, C = 60123, 60124, 60125
@@ -22,7 +24,7 @@ fields = {"mode": "keyword", "marketplace": "US", "query": "fixture", "ts": 1000
 
 
 def child(task):
-    source = BUILD if task in ("write", "restart", "next", "duplicate") else OLD
+    source = BUILD if task in ("write", "restart", "next", "duplicate", "recovered") else OLD
     sys.path.insert(0, str(source))
     from app.core import backup, secrets, security, version  # noqa: F401
     from app.core.config import settings
@@ -51,25 +53,30 @@ def child(task):
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM  # noqa: F401
     if source == BUILD:
         import app.core.identity_context  # noqa: F401
-    os.chroot(LAB)
+    os.chroot(JAIL)
+    os.environ["IVYEA_OPS_CUSTODY_DIR"] = "/vault"
     os.chdir("/")
     os.setgroups([])
     if task == "next":
         uid = C
+    if task == "recovered":
+        uid = C + 1
     os.setgid(uid)
     os.setuid(uid)
     if task == "hold":
-        with open("/old/market_history.sqlite3", "rb"):
+        with open("/deployment/old/market_history.sqlite3", "rb"):
             print("ready", flush=True)
             input()
         return
-    settings.data_dir = Path("/active")
+    settings.data_dir = Path("/deployment/active")
     if task == "old":
-        assert backup.restore(Path("/base.zip"), data_dir=Path("/control"), dry_run=False)["ok"]
-        settings.data_dir = Path("/control")
+        denied(lambda: Path("/vault/.ivyea-current").open("ab"))
+        denied(lambda: list(Path("/vault").iterdir()))
+        assert backup.restore(Path("/deployment/base.zip"), data_dir=Path("/deployment/control"), dry_run=False)["ok"]
+        settings.data_dir = Path("/deployment/control")
         assert market.save_history(entry_id="stale", report="late", **fields) == "stale"
-        settings.data_dir = Path("/active")
-        for action in (lambda: backup.restore(Path("/base.zip"), data_dir=settings.data_dir, dry_run=False),
+        settings.data_dir = Path("/deployment/active")
+        for action in (lambda: backup.restore(Path("/deployment/base.zip"), data_dir=settings.data_dir, dry_run=False),
                        lambda: market.save_history(entry_id="stale", report="late", **fields),
                        market.clear_history):
             try:
@@ -82,8 +89,14 @@ def child(task):
         denied(lambda: writer.reserve(settings.data_dir))
         return
     if task == "next":
-        settings.data_dir = Path("/next")
+        settings.data_dir = Path("/deployment/next")
+    if task == "recovered":
+        settings.data_dir = Path("/deployment/recovered")
+    record = json.loads(Path("/vault/.ivyea-current").read_bytes())
+    denied(lambda: list((Path("/vault") / record["archive"]).iterdir()))
+    denied(lambda: Path("/vault/.ivyea-current").open("ab"))
     writer.reserve(settings.data_dir)
+    denied(lambda: writer._consume(writer._custody_ticket(record)))
     with writer.serving(settings.data_dir):
         report_history.protect_existing(settings.data_dir)
         assert (settings.data_dir / "skills/custom.md").read_bytes() == b"skill"
@@ -161,6 +174,11 @@ def main():
     assert subprocess.check_output(["git", "rev-parse", "v1.14.1^{commit}"], text=True).strip() == OLD_ID
     for name in ("app/core/backup.py", "app/services/market_research.py"):
         assert (OLD / name).read_bytes() == subprocess.check_output(["git", "show", f"{OLD_ID}:server/{name}"])
+    JAIL.mkdir(mode=0o711)
+    JAIL.chmod(0o711)
+    VAULT.mkdir(mode=0o711)
+    VAULT.chmod(0o711)
+    os.environ["IVYEA_OPS_CUSTODY_DIR"] = str(VAULT)
     LAB.mkdir()
     LAB.chmod(0o711)
     src, target = LAB / "old", LAB / "active"
@@ -171,6 +189,9 @@ def main():
     finish(worker("seed"))
     for f in [*src.rglob("*"), src]:
         os.chown(f, A, A)
+    # Single-device simulation must fail without an explicit test double.
+    denied(lambda: upgrade.seal(src, upgrade.snapshot(src, A)[0]))
+    upgrade.separate_media = lambda parent, vault: parent == LAB and vault == VAULT
     baseline = upgrade.inventory(src, A)
     proc = worker("hold")
     assert proc.stdout.readline().strip() == "ready"
@@ -184,6 +205,7 @@ def main():
     denied(lambda: upgrade.activate(src))
     assert not target.exists()
     denied(lambda: upgrade.stage(src, target, A, A))
+    denied(lambda: upgrade.stage(src, target, B, A))
     with patch.object(shutil, "disk_usage", return_value=shutil.disk_usage(src)._replace(free=0)):
         denied(lambda: upgrade.stage(src, target, B, B))
     assert not target.exists()
@@ -192,7 +214,9 @@ def main():
     assert (LAB / "partial/.upgrade-incomplete").is_file()
     count = upgrade.stage(src, target, B, B)
     denied(lambda: upgrade.stage(src, LAB / "fork", C, C))
+    early = (LAB / upgrade.CURRENT).read_bytes()
     upgrade.activate(target)
+    denied(lambda: upgrade.stage(target, LAB / "recover-live", C, C, recover=True))
     proc = worker("write")
     assert proc.stdout.readline().strip() == "ready"
     revoked = proc.stdout.readline().strip()
@@ -200,6 +224,16 @@ def main():
     denied(lambda: upgrade.seal(target))
     finish(worker("old"))
     finish(proc)
+    # A restore may replace the entire data volume including its register.
+    current = (LAB / upgrade.CURRENT).read_bytes()
+    (LAB / upgrade.CURRENT).write_bytes(early)
+    denied(lambda: upgrade.activate(target))
+    denied(lambda: upgrade.seal(target))
+    (LAB / upgrade.CURRENT).write_bytes(current)
+    admission = target / (upgrade.USED + json.loads(current)["ticket"])
+    admission.rename(LAB / "missing-admission")
+    denied(lambda: upgrade.seal(target))
+    (LAB / "missing-admission").rename(admission)
     denied(lambda: upgrade.stage(src, target, B, B))
     finish(worker("duplicate"))
     sealed = upgrade.seal(target)
@@ -228,6 +262,18 @@ def main():
     assert upgrade.stage(target, LAB / "next", C, C) > count
     assert (LAB / "next/market_history.sqlite3").read_bytes() == (target / "market_history.sqlite3").read_bytes()
     denied(lambda: upgrade.activate(target))
+    # Fail after the independent register has advanced. Admission fails
+    # closed, and resume must first check the original's entire fingerprint.
+    def interrupted(path, record):
+        if path.parent == LAB:
+            raise OSError("interrupted local register update")
+        publish(path, record)
+
+    publish = upgrade.publish_file
+    with patch.object(upgrade, "publish_file", interrupted):
+        denied(lambda: upgrade.activate(LAB / "next"))
+    denied(lambda: upgrade.activate(LAB / "next"))
+    upgrade.resume(LAB / "next")
     upgrade.activate(LAB / "next")
     finish(worker("next"), revoked)
     current = LAB / "next"
@@ -253,7 +299,24 @@ def main():
     changed = current / "skills/custom.md"
     changed.write_text("stale")
     refused_for("not the latest checkpoint")
-    result = {"generations": 2, "preserved": ["deletion", "revocation", "audit", "cancelled", "replay"],
+    # No operator-supplied backup path is accepted. Only the latest sealed
+    # archive can be copied into a different, empty generation.
+    pinned = VAULT / sealed["archive"]
+    displaced = VAULT / "displaced"
+    pinned.rename(displaced)
+    (VAULT / json.loads(early)["archive"]).rename(pinned)
+    denied(lambda: upgrade.stage(current, LAB / "stale-copy", C+1, C+1, recover=True))
+    pinned.rename(VAULT / json.loads(early)["archive"])
+    displaced.rename(pinned)
+    recovered = LAB / "recovered"
+    assert upgrade.stage(current, recovered, C+1, C+1, recover=True) > count
+    denied(lambda: upgrade.activate(current))
+    upgrade.activate(recovered)
+    finish(worker("recovered"), revoked)
+    upgrade.seal(recovered)
+    result = {"generations": 3, "independent_device_simulation": True, "latest_archive_recovered": True,
+              "split_publication_recovered": True, "independent_admission_checked": True,
+              "preserved": ["deletion", "revocation", "audit", "cancelled", "replay"],
               "revoked_token_rechecked": True, "independent_receipt_control": True,
               "denied": ["held fd", "unpublished", "reused uid", "second start", "stale root"],
               "previous": OLD_ID, "entries": count, "another_cold_copy": True, "receipt_refused": True, "old_process_blocked": True, "interrupted_blocked": True,

@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
+import secrets
 import os
 import re
 import shlex
@@ -248,6 +250,59 @@ def _check_storage(provider, storage):
         raise SessionReview(503, "会话与当前网页来源不符，已停止恢复，请核对授权记录")
 
 
+def _watch_reader(browser, marker, check):
+    """只在授权不再有效且正常退出受阻时回收本次读取专属的 Chromium。"""
+    import psutil
+    from playwright.sync_api import Error as BrowserError
+
+    log = logging.getLogger(__name__)
+    stop = threading.Event()
+    try:
+        session = browser.new_browser_cdp_session()
+        try:
+            rows = session.send("SystemInfo.getProcessInfo")["processInfo"]
+        finally:
+            session.detach()
+        pid, = [item["id"] for item in rows if item["type"] == "browser"]
+        process = psutil.Process(pid)
+        owner = psutil.Process()
+    except (BrowserError, psutil.Error, OSError, KeyError, TypeError, ValueError):
+        log.warning("Cannot identify reader process. Cooperative cleanup only")
+        return stop.set
+
+    def watch():
+        while not stop.wait(0.5):
+            try:
+                check()
+            except ServiceError:
+                break
+            except Exception as exc:
+                # 锁等待、临时读失败均非已撤权证据，不能据此强制退出。
+                log.warning("Reader lease unavailable (%s)", type(exc).__name__)
+                continue
+        if stop.wait(1):
+            return
+        try:
+            # 直接从本次浏览器获取 PID，不按名字或端口搜索。再核对启动参数、
+            # 私有管道、父进程链及创建时间。psutil.kill 也检查 PID 是否复用。
+            args = process.cmdline()
+            if (marker not in args or "--remote-debugging-pipe" not in args
+                    or any(arg.startswith("--type=") for arg in args)
+                    or owner not in process.parents() or not process.is_running()):
+                log.warning("Reader ownership not verified. Cooperative cleanup only")
+                return
+            if not stop.is_set():
+                process.kill()
+                log.warning("Closed stalled browser after reader lease expired")
+        except psutil.NoSuchProcess:
+            return
+        except (psutil.Error, OSError) as exc:
+            log.warning("Reader cleanup pending (%s)", type(exc).__name__)
+
+    threading.Thread(target=watch, name="sprite-read-guard", daemon=True).start()
+    return stop.set
+
+
 @contextmanager
 def window(source, *, storage=None, native=False, mobile=False, campaign=False, report_download=False, operator=False):
     from app.core.browser_driver import activate_driver
@@ -268,8 +323,15 @@ def window(source, *, storage=None, native=False, mobile=False, campaign=False, 
             # 无图片的后台读取避免触发懒加载失败循环，降低渲染器内存占用。
             opts["args"] = [*opts.get("args", []), "--blink-settings=imagesEnabled=false",
                             "--disable-smooth-scrolling", "--js-flags=--optimize-for-size"]
+        check = getattr(_reader, "check", None) if reading and provider == "sellersprite" else None
+        if check:
+            marker = "--ivyea-reader=" + secrets.token_hex(16)
+            opts["args"].append(marker)
         browser = driver.chromium.launch(**opts)
+        stop_watch = None
         try:
+            if check:
+                stop_watch = _watch_reader(browser, marker, check)
             compact = not native and storage is None
             viewport = {"width": 1440, "height": 900} if storage is not None else {"width": 1160, "height": 710}
             if compact:
@@ -333,6 +395,9 @@ def window(source, *, storage=None, native=False, mobile=False, campaign=False, 
             except BrowserError:
                 if browser.is_connected():
                     raise
+            finally:
+                if stop_watch:
+                    stop_watch()
 
 
 def capture_session(provider, page):

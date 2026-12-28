@@ -263,12 +263,12 @@ class TerminalLiveManager:
             self._snapshot_task = asyncio.create_task(self._snapshot_loop(), name="terminal-live-snapshot")
 
     async def shutdown(self) -> None:
-        if _WINDOWS:
-            return
-        if self._idle_sweep_task:
-            self._idle_sweep_task.cancel()
-        if self._snapshot_task:
-            self._snapshot_task.cancel()
+        tasks = [t for t in (self._idle_sweep_task, self._snapshot_task) if t is not None]
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        self._idle_sweep_task = self._snapshot_task = None
         for sid in list(self._pool.keys()):
             await self._kill(sid, reason="shutdown")
 
@@ -389,7 +389,8 @@ class TerminalLiveManager:
             raise RuntimeError(
                 "Windows 终端组件 (pywinpty) 未能加载。请更新 IvyeaOps 到含该组件的版本。"
             ) from e
-        env = {str(k): str(v) for k, v in os.environ.items()}
+        from app.core.proc import child_env
+        env = child_env()
         env.setdefault("TERM", "xterm-256color")
         cwd = workdir if workdir and os.path.isdir(workdir) else os.path.expanduser("~")
         # Prefer an explicitly configured shell, else PowerShell, else cmd.exe.
@@ -420,13 +421,15 @@ class TerminalLiveManager:
         queue: asyncio.Queue[bytes] = asyncio.Queue()
 
         def reader_thread() -> None:
-            while True:
+            while not term.closed:
                 try:
                     data = term.winpty.read(READ_CHUNK)
                 except EOFError:
                     data = ""
                 except Exception:  # noqa: BLE001
                     data = ""
+                if term.closed or loop.is_closed():
+                    return
                 if data:
                     chunk = data.encode("utf-8", errors="replace") if isinstance(data, str) else bytes(data)
                     loop.call_soon_threadsafe(queue.put_nowait, chunk)

@@ -55,3 +55,30 @@ def test_write_tool_is_marked_destructive():
     assert op.get("destructive") is True
     read = next(r for r in rows if r["name"] == "lingxing_read")
     assert not read.get("destructive")
+
+
+def test_warehouse_search_exposes_scoped_local_query_before_remote_reads():
+    from app.main import app  # noqa: F401 - register route capabilities as in a live session
+    for term in ("数据仓", "本机数据仓 销售", "本机看板", "warehouse", "领星 API 经营分析"):
+        rows = list_tools(query=term, principal=ADMIN, limit=12)["tools"]
+        names = [r["name"] for r in rows]
+        assert "bi_query" in names[:4], (term, names)
+        assert "bi_query" not in [r["name"] for r in list_tools(query=term, principal=USER)["tools"]]
+    desc = next(r for r in list_tools(module="lingxing", principal=ADMIN)["tools"] if r["name"] == "lingxing_read")
+    assert "bi_query" in desc["description"]
+
+
+def test_catalog_browsing_alone_cannot_complete_a_scheduled_report():
+    from app.services import schedules
+    from types import SimpleNamespace
+    import json
+
+    def stream(_):
+        for name, body in [
+            ("step", {"id": "1", "name": "ivyea_ops_list_tools", "status": "ok"}),
+            ("final", {"text": "正在查找可用的工具", "messages": [{"role": "tool", "content": "目录"}]}),
+        ]:
+            yield f"event: {name}\ndata: {json.dumps(body)}\n\n".encode()
+
+    result = schedules._agent_turn(SimpleNamespace(chat_stream=stream), {}, {"stopped": False})
+    assert result["status"] == "unknown"

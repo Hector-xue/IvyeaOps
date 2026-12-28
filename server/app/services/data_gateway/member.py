@@ -11,6 +11,7 @@ import secrets
 import threading
 import time
 from contextlib import contextmanager, nullcontext
+from contextvars import ContextVar
 from datetime import datetime, timezone
 
 from app.core.errors import ServiceError
@@ -354,9 +355,30 @@ def sanitize(source, kind, query, site, result, shop="", *, builtin=False):
     return {"values": values, "channel": result["channel"], "revision": result["revision"]}
 
 
+_market_run = ContextVar("market_run", default=None)
+
+
+@contextmanager
+def market_read(run):
+    # 只绑定本次榜单独占的读取，不中断其他调用方共享的单品查询。
+    token = _market_run.set(run)
+    try:
+        yield
+    finally:
+        _market_run.reset(token)
+
+
 def _local(source, cfg, claim, read, timeout=TIMEOUT):
+    # asyncio.to_thread 复制了请求上下文，读取守护线程则需要捕获本次运行号。
+    run = _market_run.get() if source == SPRITE else None
+
     def check():
         with _db() as c:
+            if run is not None and not c.execute(
+                "SELECT 1 FROM web_refresh WHERE run=? AND status='running' AND rev=? AND source=?",
+                (run, cfg["rev"], source),
+            ).fetchone():
+                raise web_query.ReadUnavailable(409, "已停止榜单读取", "stopped")
             row = c.execute("SELECT started FROM dispatch WHERE id=? AND status='running'", (claim,)).fetchone()
         if not row:
             raise ServiceError(409, "查询已停止或授权已撤回")

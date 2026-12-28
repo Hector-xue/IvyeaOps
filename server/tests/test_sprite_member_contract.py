@@ -193,3 +193,62 @@ def test_agent_collection_states_partial_and_no_cross_site_fallback(grant, monke
     assert not terms["完整"] and terms["已入库"] == 1 and terms["网页总数"] == 18
     other = asyncio.run(ivyea_ops_tools._market_collect({**params, "marketplace": "CA"}))
     assert not other["data"] and other["warnings"] and other["data_source"] == SOURCE
+
+
+@pytest.mark.parametrize("complete", [False, True])
+def test_rank_observations_in_competitor_report_are_not_ad_attribution(grant, monkeypatch, complete):
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+    from app.services.insight import ai, deep, doc, keyword_sources
+
+    class Session(WarehouseSession):
+        async def product(self, asin, site):
+            return {"detail": {"title": "desk lamp", "monthly_sales_volume": 330}, "errors": {}}
+
+    @asynccontextmanager
+    async def open_session(on_spent=None):
+        yield Session(grant, on_spent)
+
+    async def reverse(*args, **kwargs):
+        return {"rows": [
+            sprite_terms.normalize({"term": "desk lamp", "volume": "10000", "广告排名": "第1页, 3 / 35"}),
+            sprite_terms.normalize({"term": "warm lamp", "volume": "0", "自然排名": "第1页, 5 / 35"}),
+            sprite_terms.normalize({"term": "blue lamp", "volume": "-", "自然排名": "第3页, 3 / 35"}),
+        ], "fetched": 1, "cached": True, "total": 3 if complete else 9, "complete": complete}
+
+    seen = []
+
+    async def interpret(task, structure, facts, **kwargs):
+        seen.append(facts)
+        return {"text": "合成解读", "provider": "test"}
+
+    monkeypatch.setattr(keyword_sources.get(SOURCE), "open", open_session)
+    monkeypatch.setattr(sprite_terms, "get", reverse)
+    monkeypatch.setattr(ai, "interpret", interpret)
+    steps = []
+    ctx = SimpleNamespace(step=lambda *args: steps.append(args), spent=lambda *_: None)
+    result = asyncio.run(deep.run_competitor(ctx, {"asin": ASIN, "site": "US", "source": SOURCE}))
+    facts, = seen
+    assert facts["覆盖"]["完整"] is complete and facts["覆盖"]["读取"] == 3
+    assert facts["观测到广告位词数"] == facts["自然位首页词数"] == 1
+    assert facts["自然位未知词数"] == facts["月搜索量未知词数"] == 1
+    assert facts["自然位首页占搜索量%"] is None
+    assert steps[1][1] == ("ok" if complete else "partial")
+    rendered = doc.to_markdown(result["doc"])
+    assert "估算" in rendered and "排名" in rendered
+    assert all(x not in rendered for x in ("靠广告撑", "前 60 个", "它在买的词", "全部流量词"))
+
+
+@pytest.mark.parametrize("metric", ["keyword_trend", "asin_daily"])
+def test_history_read_cannot_outlive_grant(grant, monkeypatch, metric):
+    from app.services.insight import keyword_source_warehouse
+
+    def replaced(*args):
+        with member._db(True) as db:
+            db.execute("UPDATE permissions SET changed=changed+1 WHERE source=?", (SOURCE,))
+        return []
+
+    session = WarehouseSession(grant, None)
+    monkeypatch.setattr(keyword_source_warehouse, "observations", replaced)
+    with pytest.raises(ServiceError, match="授权"):
+        asyncio.run(getattr(session, metric)(ASIN, "US"))

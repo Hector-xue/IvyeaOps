@@ -139,7 +139,7 @@ def settings_migration():
             # Ordinary saves may have an HTTP request id equal to this id.
             # A match also needs the migration action, target and outcome.
             rows = conn.execute("""
-                SELECT detail FROM audit_log
+                SELECT detail,target FROM audit_log
                 WHERE actor_name='system' AND actor_id IS NULL AND request_id=? AND (
                     (module='settings' AND action='save' AND outcome='ok' AND detail IS NULL
                      AND instr(',' || target || ',', ',models_migrated,') > 0)
@@ -150,6 +150,10 @@ def settings_migration():
             observed = json.dumps({"intended_at": started})
             if len(rows) > 1 or (rows and rows[0][0] not in (None, observed)):
                 raise sqlite3.IntegrityError("迁移回执与核对流水冲突")
+            if rows and rows[0][0] is None and "keys" in receipt:
+                # Old receipts did not store the names of the migrated fields.
+                if sorted(rows[0][1].split(",")) != receipt["keys"]:
+                    raise sqlite3.IntegrityError("迁移字段与回执冲突")
             if not rows:
                 _insert_settings_event(conn, (
                     int(time.time()), None, "system", "settings_recovery", "observed",
@@ -157,7 +161,20 @@ def settings_migration():
                 ))
                 logger.warning("配置含迁移回执但无关联流水，仅记录本次观察，原提交状态未知")
 
+            return bool(rows and rows[0][0] is None)
+
         def stage(keys: Iterable[str], receipt) -> None:
+            # The settings file may have been restored separately. A previous
+            # migration in the audit database must not be repeated silently.
+            if conn.execute("""
+                SELECT 1 FROM audit_log WHERE actor_name='system' AND actor_id IS NULL
+                    AND length(request_id)=32 AND (
+                        (module='settings' AND action='save' AND outcome='ok' AND detail IS NULL
+                         AND instr(',' || target || ',', ',models_migrated,') > 0)
+                        OR (module='settings_recovery' AND action='observed' AND target='models_migrated')
+                    ) LIMIT 1
+            """).fetchone():
+                raise sqlite3.IntegrityError("配置与迁移记录不同步，禁止重复迁移")
             # 只收迁移代码指定的键名，无配置值、请求或账号信息。
             _insert_settings_event(conn, (
                 int(time.time()), None, "system", "settings", "save",
@@ -165,6 +182,30 @@ def settings_migration():
             ))
 
         yield stage, observe, conn
+
+
+def claim_legacy_brain(receipt, fields, *, skip):
+    """Commit an intent before copying credentials. Never reuse a consumed import."""
+    with settings_migration() as (_, observe, conn):
+        if not observe(receipt):
+            return False
+        if conn.execute("""
+            SELECT 1 FROM audit_log WHERE module='settings' AND action='legacy_brain'
+            AND request_id=? LIMIT 1
+        """, (receipt["id"],)).fetchone():
+            return False
+        # Detect a configuration-only restore after an explicit edit or clear.
+        for row in conn.execute("""
+            SELECT target,detail FROM audit_log WHERE module IN ('settings','settings_recovery')
+            AND (target LIKE '%ivyea_agent_%' OR detail LIKE '%ivyea_agent_%')
+        """):
+            if any(field in str(row[0]) or field in str(row[1]) for field in fields):
+                return False
+        _insert_settings_event(conn, (
+            int(time.time()), None, "system", "settings", "legacy_brain",
+            ",".join(sorted(fields)), "skipped" if skip else "pending", None, receipt["id"],
+        ))
+    return True
 
 
 def _settings_receipts(stored, allowed_keys):

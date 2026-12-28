@@ -183,7 +183,9 @@ def open_suggestions(principal: dict[str, Any]) -> list[dict[str, Any]]:
 def prompt_for(focus: str, blocks: list[tuple[str, str]], mem: str) -> tuple[str, str]:
     """纯函数：拼给 Bot 的话。"""
     system = ("你是 IvyeaOps 的巡视员：定时看一眼这个人的店铺 / 广告 / 监控数据，挑出**值得他今天花时间处理**的事。"
-              "只可依据本次给出的完整数据提建议，不得推断未提供的利润、库存或广告成本。不能改任何东西。只输出 JSON。" + external.GUARD + mem)
+              "引用本次报表名称、期间、币种和数字。仅使用完整且同范围的数据，禁止跨期间或跨币相加，"
+              "不得将广告日期当作归因窗口，库存推算或市场样本当作真实订单，或将结算毛利当作贡献利润。"
+              "不能改任何东西。只输出 JSON。" + external.GUARD + mem)
     data = "\n\n".join(f"### {t}\n{external.wrap(txt, t, PER_SENSOR_CHARS)}" for t, txt in blocks)
     prompt = f"""这次看到的数据：
 
@@ -202,7 +204,8 @@ def prompt_for(focus: str, blocks: list[tuple[str, str]], mem: str) -> tuple[str
 def parse(text: str) -> Optional[dict[str, Any]]:
     """纯函数：回答 → {summary, suggestions}。读不出返回 None。"""
     raw = prompts.loads(text)
-    if not isinstance(raw, dict):
+    if (not isinstance(raw, dict) or not isinstance(raw.get("summary"), str) or not raw["summary"].strip()
+            or not isinstance(raw.get("suggestions"), list)):
         return None
     out = []
     for s in raw.get("suggestions") or []:
@@ -212,6 +215,8 @@ def parse(text: str) -> Optional[dict[str, Any]]:
         out.append({"id": "p" + uuid.uuid4().hex[:8], "title": str(s["title"]).strip()[:60],
                     "why": str(s.get("why") or "").strip()[:800], "goal": str(s.get("goal") or s["title"]).strip()[:3000],
                     "priority": pr if pr in PRIORITIES else "mid", "status": "new", "mission": ""})
+    if raw["suggestions"] and not out:
+        return None
     return {"summary": str(raw.get("summary") or "").strip()[:400], "suggestions": out[:MAX_SUGGESTIONS]}
 
 
@@ -258,6 +263,11 @@ async def run_once(key: str, progress: Callable[[str], None] = lambda s: None) -
             ok = False
             res["detail"] = result.get("note") or "数据未完整获取，已跳过建议"
         txt = prompts.program_result_text(res.get("result")) if ok else f"取不到：{res.get('detail') or res.get('error')}"
+        if ok and s["tool"] in STORE_READS and (res.get("truncated") or len(txt) > PER_SENSOR_CHARS
+                                                or isinstance(result, dict) and result.get("detail_note")):
+            # 摘要前缀可能截断 JSON、店铺或负数，不能继续作为完整巡视输入。
+            ok = False
+            txt = "取不到完整经营明细，请缩小报表范围后再分析。"
         run["sensors"].append({"tool": s["tool"], "title": s["title"], "ok": ok, "note": "" if ok else txt[:200]})
         if ok:
             blocks.append((s["title"], txt))

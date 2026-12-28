@@ -40,8 +40,9 @@ def require(condition, message):
 
 
 def target_platform():
-    require(sys.implementation.name == "cpython" and sys.version_info[:2] == (3, 12),
-            "This isolated candidate requires CPython 3.12")
+    require(sys.implementation.name == "cpython" and sys.version_info[:2] == (3, 12) and sys.version_info[:3] >= (3, 12, 16)
+            and getattr(sys.version_info, "releaselevel", "final") == "final",
+            "This isolated candidate requires CPython 3.12.16 or a later stable 3.12 patch")
     target = {"linux": "linux", "darwin": "macos", "win32": "windows"}.get(sys.platform)
     require(target, "Unsupported target platform")
     if target == "windows":
