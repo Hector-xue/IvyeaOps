@@ -7,6 +7,7 @@ import hashlib
 import json
 import subprocess
 from pathlib import Path
+from agent_release import pair
 from gate import require
 
 HERE = Path(__file__).resolve().parent.parent
@@ -50,7 +51,8 @@ def fingerprint():
     ).hexdigest()
 
 
-def verify(data, tag, agent, tree, required, folder):
+def verify(data, tag, agent, tree, required, folder, agent_sha):
+    require(data.get("agent_sha") == agent_sha, "wrong Agent commit")
     require(data["tag"] == tag and data["agent"] == agent and data["tree"] == tree, "wrong version or source")
     require(data.get("reviewer", "").strip(), "missing review")
     for uid in required:
@@ -78,6 +80,8 @@ if __name__ == "__main__":
     parser.add_argument("agent")
     parser.add_argument("--plan", action="store_true")
     args = parser.parse_args()
+    require(args.agent, "missing Agent tag")
+    _, agent_sha = pair(args.agent)
     tree = fingerprint()
     if args.plan:
         print(
@@ -85,6 +89,7 @@ if __name__ == "__main__":
                 {
                     "tag": args.tag,
                     "agent": args.agent,
+                    "agent_sha": agent_sha,
                     "tree": tree,
                     "reviewer": "",
                     "results": {
@@ -97,4 +102,4 @@ if __name__ == "__main__":
         )
     else:
         folder = HERE / "acceptance" / args.tag
-        verify(json.loads((folder / "results.json").read_text()), args.tag, args.agent, tree, inventory(), folder)
+        verify(json.loads((folder / "results.json").read_text()), args.tag, args.agent, tree, inventory(), folder, agent_sha)

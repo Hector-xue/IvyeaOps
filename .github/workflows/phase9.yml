@@ -1,0 +1,194 @@
+name: Phase 9 release candidate
+on:
+  push:
+    branches: [qa/phase9-20261228]
+    paths: ['server/**', 'scripts/**', '.github/workflows/phase9.yml', 'docs/qa-audit/checks/**', 'Dockerfile']
+permissions:
+  contents: read
+env:
+  IVYEA_AGENT_REF: f26a956658c9fb43c89d1987c8bb9eed076203f7
+  IVYEA_AGENT_AUTO_START: '0'
+  IVYEA_AGENT_URL: http://127.0.0.1:9
+  PYTHONUTF8: '1'
+jobs:
+  business:
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Check the exact application pair
+        run: |
+          python -m pip install -r server/requirements.txt -r docs/qa-audit/checks/requirements.txt "git+https://github.com/Hector-xue/ivyea-agent.git@$IVYEA_AGENT_REF"
+          python -m pip check
+          python -IB - <<'PY'
+          import importlib.metadata as m, json, os
+          p=m.distribution("ivyea-agent")
+          assert p.version=="1.17.2" and json.loads(p.read_text("direct_url.json"))["vcs_info"]["commit_id"]==os.environ["IVYEA_AGENT_REF"]
+          PY
+          git init ../ivyea-agent
+          git -C ../ivyea-agent fetch --depth 1 https://github.com/Hector-xue/ivyea-agent.git "$IVYEA_AGENT_REF"
+          git -C ../ivyea-agent checkout --detach FETCH_HEAD
+          test "$(git -C ../ivyea-agent rev-parse HEAD)" = "$IVYEA_AGENT_REF"
+          google-chrome --version
+      - name: Release policy and reviewed pair
+        run: |
+          python -IB docs/qa-audit/checks/agent_release.py --installed
+          python -B docs/qa-audit/checks/test_policy.py
+          python -B docs/qa-audit/checks/test_archives.py
+          python -B docs/qa-audit/checks/test_build_safety.py
+      - name: Tool transport, console routing and adapter, without cloud credentials
+        if: always()
+        working-directory: server
+        run: |
+          python -m pytest -q --tb=short --timeout=90 --junitxml="$RUNNER_TEMP/transport.xml" tests/test_{business_mcp,business_samples,shared_layer,skill_parameters,skill_terminal_receipts,skill_tools_spec,adapter_codex_terminal,agent_backends,console_bridge,task_tuning,global_agent_api,bridge_csrf_exempt,report_history,history_protocol,architecture,schedules,schedule_feedback,audit_follows_global_and_sources,custom_data_source,custom_source_rest,bots_sources}.py app/tests/test_{ivyea_agent_integration,model_switcher}.py
+          python ../docs/qa-audit/checks/gate.py junit "$RUNNER_TEMP/transport.xml"
+      - name: Failed install, service lifecycle and synchronization markers
+        if: always()
+        working-directory: server
+        run: |
+          python -m pytest -q --timeout=90 --tb=short --junitxml="$RUNNER_TEMP/upgrade.xml" tests/test_config_robustness.py tests/test_frozen_agent_serve.py app/tests/test_vision_tier_chain.py -k 'upgrade_agent or auto_sync or frozen_upgrade'
+          python ../docs/qa-audit/checks/gate.py junit "$RUNNER_TEMP/upgrade.xml"
+      - name: Business, pairing, browser, audit and recovery
+        if: always()
+        working-directory: server
+        run: |
+          set -euo pipefail
+          python -m pytest -q --tb=short --timeout=100 --junitxml="$RUNNER_TEMP/business.xml" tests/test_bi*.py tests/test_{ad_evidence,ad_detail_integrity,ad_web_period,web_operations,report_cache_rows,lingxing_web_evidence,store_amounts,data_gateway,agent_report_inputs,web_report_lease,ad_closed_loop,web_amount_followup,web_snapshot,lingxing_business_readiness,ops_tool_discovery,sprite_paging,sprite_member_contract,member_recovery,keyword_strategy,desk,desk_agent,publishing,digital_launch}.py
+          python ../docs/qa-audit/checks/gate.py junit "$RUNNER_TEMP/business.xml"
+      - name: Inspect the affected registry and mutation controls
+        if: always()
+        run: |
+          python -m pip install -r skills/amazon/zach-search-term-report-analyzer/requirements.txt
+          q=docs/qa-audit
+          out="$RUNNER_TEMP/registry"
+          python "$q/tools/probe.py" --out "$out" > "$RUNNER_TEMP/probe-log" 2>&1
+          python "$q/tools/check_registry.py" "$out/results.json" --self-test
+          python "$q/checks/gate.py" tools "$out/cases.json"
+  cold:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: python -IB -m pip install -r server/requirements.txt pytest pytest-asyncio anyio pytest-timeout trio
+      - name: Check settings reconciliation and cold admission
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cd server
+          python -B -m pytest -q tests/test_cold_reconciliation.py tests/test_backup_restore.py tests/test_audit_log.py tests/test_market_history_retention.py tests/test_deep_analysis_history.py tests/test_report_history*.py tests/test_settings_audit_recovery.py tests/test_settings_reconcile.py tests/test_data_generation.py tests/test_migration_audit.py tests/test_settings_migrate.py --timeout=90 --tb=short
+      - name: Separate filesystems and three generations from v1.14.1
+        if: always()
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          D=$(sudo mktemp -d /ivy.XXXXXXXX)
+          R=$D/runs/one
+          sudo mkdir -p "$R"/{out,prior,tmp}
+          git archive 345be12e2f85661987f91dad1876d2e3b3e056a7 server | sudo tar -x -C "$R/prior"
+          sudo env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$PWD" IVYEA_DEV="$D" IVYEA_RUN="$R" IVYEA_OUT="$R/out" IVYEA_OPS_ROOT="$R" IVYEA_OPS_DATA_DIR="$R/fixture" IVYEA_HOME="$R/home" unshare -m --propagation private bash -ec 'umask 077; mount --bind "$IVYEA_RUN/tmp" /tmp; vault="$IVYEA_OUT/lab/vault"; mkdir -p "$vault"; mount -t tmpfs -o size=192m,mode=0711,nosuid,nodev,noexec tmpfs "$vault"; export IVYEA_QA_CUSTODY_FIXTURE=mounted; exec "$1" -IB docs/qa-audit/checks/cold_upgrade.py' _ "$(which python)"
+  portable:
+    strategy:
+      max-parallel: 2
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Verify paired installation
+        shell: bash
+        run: |
+          python -m pip install -r server/requirements.txt -r docs/qa-audit/checks/requirements.txt "git+https://github.com/Hector-xue/ivyea-agent.git@$IVYEA_AGENT_REF"
+          python -m pip check
+          python -IB - <<'PY'
+          import importlib.metadata as m, json, os
+          p=m.distribution("ivyea-agent")
+          assert p.version=="1.17.2" and json.loads(p.read_text("direct_url.json"))["vcs_info"]["commit_id"]==os.environ["IVYEA_AGENT_REF"]
+          PY
+          python -IB docs/qa-audit/checks/agent_release.py --installed
+          python -IB docs/qa-audit/checks/image_surface.py
+      - name: Run changed cross-platform checks and verify no skips
+        working-directory: server
+        shell: bash
+        run: |
+          python -m pytest -q --timeout=120 --tb=short --junitxml=portable.xml tests/test_bi_two_periods.py tests/test_desk.py tests/test_adapter_codex_terminal.py tests/test_data_gateway.py tests/test_business_mcp.py -k 'two_periods or test_desk or adapter_codex or paired or business_mcp'
+          python ../docs/qa-audit/checks/gate.py junit portable.xml
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Build and exercise default image with exact pair
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          tag=$(python -c 'import json;print(json.load(open(".github/agent-release.json"))["tag"])')
+          bash docs/qa-audit/checks/container.sh "$tag" "$IVYEA_AGENT_REF"
+          docker tag "ops-test-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" ivy-local:paired
+      - name: Check actual Python distributions from the isolated runtime
+        if: always()
+        run: |
+          set -euo pipefail
+          id=$(docker create ivy-local:paired)
+          trap 'docker rm "$id"' EXIT
+          docker cp "$id:/opt/ivyea/lib/python3.12/site-packages" "$RUNNER_TEMP/site"
+          python -m pip install pip-audit
+          rc=0
+          python -m pip_audit --path "$RUNNER_TEMP/site" -f json -o "$RUNNER_TEMP/python.json" || rc=$?
+          python -c 'import json,sys; pkgs=json.load(open(sys.argv[1]))["dependencies"]; print("Distributions",len(pkgs),[(p["name"],p.get("version"),p.get("vulns"),p.get("skip_reason")) for p in pkgs if p.get("vulns") or p.get("skip_reason")]); assert len(pkgs)>=44 and all(not p.get("skip_reason") for p in pkgs)' "$RUNNER_TEMP/python.json"
+          exit "${rc:-0}"
+      - name: Scan actual container
+        if: always()
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          case "$RUNNER_OS" in
+            Linux) file=Linux-64bit.tar.gz; sha=c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6 ;;
+            macOS) file=macOS-ARM64.tar.gz; sha=83a0ed9b360e31c07b9bdfed3dadea01136f83fbe3b7f6f57112b2aa033783c5 ;;
+            Windows) file=windows-64bit.zip; sha=a9edb7f1fa8cc1617368dc9012a949448f37e0649f3995028bf15d0915115ceb ;;
+          esac
+          curl --retry 2 -fsSL "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_$file" -o "$file"
+          python -c "import hashlib,sys;assert hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest()==sys.argv[2]" "$file" "$sha"
+          if [[ "$RUNNER_OS" == Windows ]]; then unzip -q "$file" trivy.exe; else tar xzf "$file" trivy; fi
+          ./trivy --version
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/trivy" image --scanners vuln --timeout 12m --no-progress --format json --list-all-pkgs -o scan.json --image-src docker ivy-local:paired
+          python - <<'PY'
+          import json,collections
+          rows = json.load(open("scan.json",encoding="utf8"))["Results"]
+          packages = {(p["Name"],p["Version"]) for r in rows for p in r.get("Packages",[])}
+          hits = {(v["PkgName"],v["InstalledVersion"],v["VulnerabilityID"],v["Severity"]) for r in rows for v in r.get("Vulnerabilities",[])}
+          print("components",len(packages),"findings",len(hits),dict(collections.Counter(v[3] for v in hits)))
+          print("identified",[p for p in sorted(packages) if p[0].lower() in ('pillow','chromium','ffmpeg','node','playwright','ivyea-agent','cryptography','nodejs')])
+          for r in rows:
+              for issue in r.get("Vulnerabilities",[]):
+                  if issue["PkgName"] == "setuptools":
+                      print("setuptools advisory source",r.get("Target"),issue["VulnerabilityID"],issue.get("PkgPath"))
+          print("critical",[v for v in sorted(hits) if v[3]=='CRITICAL'])
+          print("affected packages",collections.Counter(v[0] for v in hits if v[3] in ('HIGH','CRITICAL')))
+          print("unique advisories",len({v[2] for v in hits}))
+          top = {(v["PkgName"],v["InstalledVersion"],v["VulnerabilityID"],v["Severity"],v.get("FixedVersion") or "-",v.get("Status") or "-") for r in rows for v in r.get("Vulnerabilities",[]) if v["Severity"] in ("CRITICAL","HIGH")}
+          print("unique high or critical",len({v[2] for v in top}))
+          print("high or critical with listed fix",sum(row[4] != "-" for row in top))
+          for row in sorted(top):
+              print("triage",*row)
+          assert packages and not hits
+          PY

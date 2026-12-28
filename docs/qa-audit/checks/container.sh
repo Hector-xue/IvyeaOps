@@ -5,7 +5,8 @@ test "${GITHUB_ACTIONS:-}" = true && test "${RUNNER_ENVIRONMENT:-}" = github-hos
 test ! -e .env && test ! -e server/.env || exit 2
 [[ "$1" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]] || exit 2
 image=ops-test-"$GITHUB_RUN_ID"-"$GITHUB_RUN_ATTEMPT"
-docker build -t "$image" --build-arg IVYEA_AGENT_REF="$1" .
+[[ -z "${2:-}" || "$2" =~ ^[0-9a-f]{40}$ ]] || exit 2
+docker build -t "$image" --build-arg IVYEA_AGENT_REF="$1" --build-arg IVYEA_AGENT_SHA="${2:-}" .
 vol=$(docker volume create)
 ctl=$(docker volume create)
 cid=

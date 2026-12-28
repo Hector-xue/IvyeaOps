@@ -28,8 +28,11 @@ RUN pip install --no-cache-dir -r server/requirements.txt -c server/locks/linux-
 # Built-in IvyeaAgent runtime (Agent + knowledge base + local retrieval).
 ARG IVYEA_AGENT_REPO=https://github.com/Hector-xue/ivyea-agent.git
 ARG IVYEA_AGENT_REF
+ARG IVYEA_AGENT_SHA
 RUN python -c 'import re,sys; sys.exit(not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", sys.argv[1]))' "$IVYEA_AGENT_REF"
-RUN pip install --no-cache-dir -c server/locks/linux-312.txt "git+${IVYEA_AGENT_REPO}@${IVYEA_AGENT_REF}" && pip check
+RUN test -z "$IVYEA_AGENT_SHA" || python -IB -c 'import re,sys; sys.exit(not re.fullmatch("[0-9a-f]{40}", sys.argv[1]))' "$IVYEA_AGENT_SHA"
+RUN pip install --no-cache-dir -c server/locks/linux-312.txt "git+${IVYEA_AGENT_REPO}@${IVYEA_AGENT_SHA:-${IVYEA_AGENT_REF}}" && pip check
+RUN test -z "$IVYEA_AGENT_SHA" || python -IB -c 'import importlib.metadata as md,json,sys; d=json.loads(md.distribution("ivyea-agent").read_text("direct_url.json")); sys.exit(not (d["url"]==sys.argv[1] and d["vcs_info"]["commit_id"]==sys.argv[2]))' "$IVYEA_AGENT_REPO" "$IVYEA_AGENT_SHA"
 
 # Git remains a runtime feature for user workspaces and CLI operations.
 FROM python:3.12-slim-trixie

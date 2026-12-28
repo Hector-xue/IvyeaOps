@@ -30,6 +30,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       ref: ${{ steps.pick.outputs.ref }}
+      sha: ${{ steps.pick.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,45 +42,19 @@ jobs:
         run: |
           [[ "$TAG" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]
           test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$(git rev-parse HEAD)"
-      - name: 解析 ivyea-agent 的最新 release tag
+      - name: Verify the reviewed Agent tag, published release and commit
         id: pick
         env:
-          # 带上 token：匿名调 api.github.com 走的是**按 IP** 的限流，GitHub 托管 runner
-          # 的出口 IP 是共享的，撞额度只是时间问题 —— macOS 那次多半就是这么失败的。
           GH_TOKEN: ${{ github.token }}
           OVERRIDE: ${{ vars.IVYEA_AGENT_REF }}
-        run: |
-          set -euo pipefail
-          ref="${OVERRIDE:-}"
-          if [ -n "$ref" ]; then
-            echo "使用仓库变量 IVYEA_AGENT_REF 指定的版本：$ref"
-          else
-            for attempt in 1 2 3; do
-              ref=$(curl -fsSL \
-                      -H "Authorization: Bearer $GH_TOKEN" \
-                      -H "Accept: application/vnd.github+json" \
-                      "https://api.github.com/repos/Hector-xue/ivyea-agent/releases/latest" \
-                    | python3 -c "import json,sys;print(json.load(sys.stdin).get('tag_name') or '')" 2>/dev/null) || ref=""
-              [ -n "$ref" ] && break
-              echo "第 $attempt 次没取到，5 秒后重试"
-              sleep 5
-            done
-          fi
-          if [ -z "$ref" ]; then
-            echo "::error::取不到 ivyea-agent 的最新 release tag。这里**故意不回退到 main** ——"
-            echo "::error::悄悄换成 main 会让发行包装上未发布的 agent 代码，而且三个平台的包可能各装各的。"
-            echo "::error::要临时指定版本，请设仓库变量 IVYEA_AGENT_REF（如 v1.10.3）后重跑。"
-            exit 1
-          fi
-          [[ "$ref" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]] || exit 1
-          echo "bundling ivyea-agent ref: $ref"
-          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+        run: python3 -IB docs/qa-audit/checks/agent_release.py --resolve
 
   acceptance:
     needs: agent-ref
     uses: ./.github/workflows/ci.yml
     with:
       agent_tag: ${{ needs.agent-ref.outputs.ref }}
+      agent_sha: ${{ needs.agent-ref.outputs.sha }}
 
   field-evidence:
     runs-on: ubuntu-latest
@@ -172,6 +147,7 @@ jobs:
           # 克隆失败不再回退默认分支：那是同一个"悄悄换个版本"的坑，
           # 用户拿到的包会和版本号说的不是一回事。
           git clone --depth 1 --branch "$AGENT_REF" https://github.com/Hector-xue/ivyea-agent.git "$STAGE/agent"
+          test "$(git -C "$STAGE/agent" rev-parse HEAD)" = "${{ needs.agent-ref.outputs.sha }}"
           rm -rf "$STAGE/agent/.git"
           test -f "$STAGE/agent/pyproject.toml"   # bundled agent source present
           # 包里的 agent 自报版本必须和捆绑的 tag 一致。对不上时用户那边的表现是
@@ -266,8 +242,11 @@ jobs:
           # 版本由 agent-ref 作业统一解析（见文件顶部那段注释），三个平台的包共用同一个。
           $agentRef = "${{ needs.agent-ref.outputs.ref }}"
           Write-Host "bundling ivyea-agent ref: $agentRef"
-          python -m pip install "git+https://github.com/Hector-xue/ivyea-agent.git@$agentRef"
+          $agentSha = "${{ needs.agent-ref.outputs.sha }}"
+          python -m pip install "git+https://github.com/Hector-xue/ivyea-agent.git@$agentSha"
           if ($LASTEXITCODE -ne 0) { throw "Agent installation failed" }
+          python -IB docs/qa-audit/checks/agent_release.py --installed
+          if ($LASTEXITCODE -ne 0) { throw "Agent source mismatch" }
           python -m pip check
           if ($LASTEXITCODE -ne 0) { throw "Incompatible Python packages" }
           python scripts/dependency_contract.py --installed windows
@@ -399,7 +378,8 @@ jobs:
           # 失败了不吭声。现在它没有自己的解析逻辑，也就没有自己的兜底。
           AGENT_REF="${{ needs.agent-ref.outputs.ref }}"
           echo "bundling ivyea-agent ref: $AGENT_REF"
-          python -m pip install "git+https://github.com/Hector-xue/ivyea-agent.git@${AGENT_REF}"
+          python -m pip install "git+https://github.com/Hector-xue/ivyea-agent.git@${{ needs.agent-ref.outputs.sha }}"
+          python -IB docs/qa-audit/checks/agent_release.py --installed
           python -m pip check
           python scripts/dependency_contract.py --installed macos
           BUNDLED=$(python -c "import ivyea_agent; print(ivyea_agent.__version__)")

@@ -10,6 +10,7 @@ import tempfile
 
 import yaml
 
+from agent_release import URL, check_install, check_release, pair
 from gate import changes, junit, require
 from release import verify
 
@@ -24,6 +25,31 @@ def rejected(fn, *args):
 
 def report(suite, states):
     return {job: {"result": states.get(job, "success")} for job in suite["needs"]}
+
+
+def pairing():
+    tag, sha = pair()
+    other = "b" * 40 if sha != "b" * 40 else "c" * 40
+    rejected(pair, "main")
+    rejected(pair, tag + "-rc1")
+    release = {"tag_name": tag, "published_at": "2026-01-01T00:00:00Z", "draft": False, "prerelease": False}
+    ref = "refs/tags/" + tag
+    lightweight = f"{sha}\t{ref}\n"
+    annotated = f"{other}\t{ref}\n{sha}\t{ref}^{{}}\n"
+    check_release(tag, sha, release, lightweight)
+    check_release(tag, sha, release, annotated)
+    for changed in ({"draft": True}, {"prerelease": True}, {"tag_name": "main"}, {"published_at": None}):
+        rejected(check_release, tag, sha, {**release, **changed}, lightweight)
+    for refs in ("", lightweight * 2, lightweight.replace(sha, other), lightweight + f"{other}\t{ref}^{{}}"):
+        rejected(check_release, tag, sha, release, refs)
+    vcs = {"vcs": "git", "commit_id": sha, "requested_revision": sha}
+    source = {"url": URL, "vcs_info": vcs}
+    check_install(tag, sha, tag[1:], source)
+    rejected(check_install, tag, sha, "0.0.0", source)
+    rejected(check_install, tag, sha, tag[1:], {**source, "url": "file:///local"})
+    for changed in ({"commit_id": other}, {"requested_revision": tag}, {"vcs": "other"}):
+        rejected(check_install, tag, sha, tag[1:], {**source, "vcs_info": {**vcs, **changed}})
+    print("Release tag, commit, provider and install origin checked against offline fixtures")
 
 
 def workflow():
@@ -46,6 +72,17 @@ def workflow():
     target = ci["required"]
     require(set(target["needs"]) == set(ci) - {"required"}, "CI dependency omitted")
     release = jobs("release")
+    require(release["acceptance"]["with"]["agent_sha"] == "${{ needs.agent-ref.outputs.sha }}",
+            "CI must get the reviewed Agent commit")
+    require(any("agent_release.py --resolve" in step.get("run", "") for step in release["agent-ref"]["steps"]),
+            "verify published release before resolving the pair")
+    for job in ("build-windows-x64", "build-macos-app", "build-and-release"):
+        body = "\n".join(step.get("run", "") for step in release[job]["steps"])
+        contract = "rev-parse HEAD" if job == "build-and-release" else "agent_release.py --installed"
+        require("needs.agent-ref.outputs.sha" in body and contract in body, "Agent origin not verified by " + job)
+    require("IVYEA_AGENT_SHA" in Path("docs/qa-audit/checks/container.sh").read_text()
+            and "IVYEA_AGENT_SHA:-${IVYEA_AGENT_REF}" in Path("Dockerfile").read_text(),
+            "container release must install the exact Agent commit")
     publish = release["publish"]
     require(
         {"acceptance", "field-evidence", "build-and-release", "build-windows-x64", "build-macos-app"}
@@ -80,8 +117,12 @@ def isolated(root):
         "sha256": hashlib.sha256(doc.read_bytes()).hexdigest(),
     }
     info = {"tag": "candidate", "agent": "paired", "tree": "tree", "reviewer": "test", "results": {"test": row}}
-    args = (info, "candidate", "paired", "tree", ["test"], root)
+    args = (info, "candidate", "paired", "tree", ["test"], root, "a" * 40)
+    info["agent_sha"] = "a" * 40
     verify(*args)
+    info["agent_sha"] = "b" * 40
+    rejected(verify, *args)
+    info["agent_sha"] = "a" * 40
     for state in ["FAIL", "PARTIAL", "BLOCKED", "NOT TESTED", "NOT APPLICABLE"]:
         row["status"] = state
         rejected(verify, *args)
@@ -158,6 +199,7 @@ def git_policy(root):
 
 if __name__ == "__main__":
     require(not sys.flags.optimize, "disabled assertions")
+    pairing()
     workflow()
     with tempfile.TemporaryDirectory(prefix="ops-policy-") as d:
         root = Path(d).resolve()
