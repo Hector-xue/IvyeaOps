@@ -924,6 +924,8 @@
   "server/app/services/schedules.py#run_target",
   "server/app/services/schedules.py#run_task_now",
   "server/app/services/schedules.py#scheduler_loop",
+  "server/app/services/shared_layer/business.py#scheduled",
+  "server/app/services/shared_layer/business.py#scheduled_access",
   "server/app/services/skill_architect.py#run_oneshot",
   "server/app/services/skill_architect.py#run_plan",
   "server/app/services/skill_tools.py#run_events",
@@ -1036,6 +1038,15 @@
  "ci": [
   "ci.yml",
   "evals.yml",
+  "phase8b-capacity.yml",
+  "phase8b-model.yml",
+  "phase8b-noble.yml",
+  "phase8b.yml",
+  "phase8c-cli.yml",
+  "phase8c-native.yml",
+  "phase8c-ui.yml",
+  "phase8c.yml",
+  "phase9.yml",
   "quick.yml",
   "release.yml"
  ]

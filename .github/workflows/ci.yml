@@ -355,6 +355,12 @@ jobs:
           unset GH_TOKEN
           [[ "$RELEASE_PAIR" != true || -n "$AGENT_SHA" ]]
           bash docs/qa-audit/checks/container.sh "$ref" "$AGENT_SHA"
+      - name: Check actual Python distributions from the isolated runtime
+        if: always() && matrix.suite == 'contracts' && (github.event_name == 'schedule' || inputs.agent_tag != '')
+        run: bash docs/qa-audit/checks/image_scan.sh python
+      - name: Scan actual container
+        if: always() && matrix.suite == 'contracts' && (github.event_name == 'schedule' || inputs.agent_tag != '')
+        run: bash docs/qa-audit/checks/image_scan.sh trivy
       - name: Verify both history stores with isolated databases
         if: matrix.suite == 'contracts' && (success() || failure())
         run: |

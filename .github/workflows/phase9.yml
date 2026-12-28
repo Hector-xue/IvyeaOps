@@ -11,6 +11,27 @@ env:
   IVYEA_AGENT_URL: http://127.0.0.1:9
   PYTHONUTF8: '1'
 jobs:
+  contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Verify reviewed baseline and isolated upgrade contracts
+        env:
+          BASE_SHA: dce7496fa1b6e82842b00db0ab719c9559a5fa98
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor "$BASE_SHA" HEAD
+          python -m pip install -r server/requirements.txt -r docs/qa-audit/checks/requirements.txt
+          npm ci --prefix client --no-audit
+          bash docs/qa-audit/checks/run.sh contracts "$RUNNER_TEMP/contracts"
   business:
     runs-on: ubuntu-latest
     timeout-minutes: 16
@@ -113,6 +134,18 @@ jobs:
       - name: Verify paired installation
         shell: bash
         run: |
+          case "$RUNNER_OS" in
+            Windows) platform=windows ;;
+            macOS) platform=macos ;;
+            Linux) platform=linux ;;
+            *) exit 2 ;;
+          esac
+          lock="server/locks/$platform-312.txt"
+          if [[ "$platform" == windows ]]; then
+            python -m pip install --only-binary=:all: --require-hashes -r "$lock"
+          else
+            python -m pip install -r "$lock"
+          fi
           python -m pip install -r server/requirements.txt -r docs/qa-audit/checks/requirements.txt "git+https://github.com/Hector-xue/ivyea-agent.git@$IVYEA_AGENT_REF"
           python -m pip check
           python -IB - <<'PY'
@@ -121,6 +154,7 @@ jobs:
           assert p.version=="1.17.2" and json.loads(p.read_text("direct_url.json"))["vcs_info"]["commit_id"]==os.environ["IVYEA_AGENT_REF"]
           PY
           python -IB docs/qa-audit/checks/agent_release.py --installed
+          python scripts/dependency_contract.py --installed "$platform"
           python -IB docs/qa-audit/checks/image_surface.py
       - name: Run changed cross-platform checks and verify no skips
         working-directory: server
@@ -142,53 +176,9 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           tag=$(python -c 'import json;print(json.load(open(".github/agent-release.json"))["tag"])')
           bash docs/qa-audit/checks/container.sh "$tag" "$IVYEA_AGENT_REF"
-          docker tag "ops-test-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" ivy-local:paired
       - name: Check actual Python distributions from the isolated runtime
         if: always()
-        run: |
-          set -euo pipefail
-          id=$(docker create ivy-local:paired)
-          trap 'docker rm "$id"' EXIT
-          docker cp "$id:/opt/ivyea/lib/python3.12/site-packages" "$RUNNER_TEMP/site"
-          python -m pip install pip-audit
-          rc=0
-          python -m pip_audit --path "$RUNNER_TEMP/site" -f json -o "$RUNNER_TEMP/python.json" || rc=$?
-          python -c 'import json,sys; pkgs=json.load(open(sys.argv[1]))["dependencies"]; print("Distributions",len(pkgs),[(p["name"],p.get("version"),p.get("vulns"),p.get("skip_reason")) for p in pkgs if p.get("vulns") or p.get("skip_reason")]); assert len(pkgs)>=44 and all(not p.get("skip_reason") for p in pkgs)' "$RUNNER_TEMP/python.json"
-          exit "${rc:-0}"
+        run: bash docs/qa-audit/checks/image_scan.sh python
       - name: Scan actual container
         if: always()
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP"
-          case "$RUNNER_OS" in
-            Linux) file=Linux-64bit.tar.gz; sha=c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6 ;;
-            macOS) file=macOS-ARM64.tar.gz; sha=83a0ed9b360e31c07b9bdfed3dadea01136f83fbe3b7f6f57112b2aa033783c5 ;;
-            Windows) file=windows-64bit.zip; sha=a9edb7f1fa8cc1617368dc9012a949448f37e0649f3995028bf15d0915115ceb ;;
-          esac
-          curl --retry 2 -fsSL "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_$file" -o "$file"
-          python -c "import hashlib,sys;assert hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest()==sys.argv[2]" "$file" "$sha"
-          if [[ "$RUNNER_OS" == Windows ]]; then unzip -q "$file" trivy.exe; else tar xzf "$file" trivy; fi
-          ./trivy --version
-          cd "$GITHUB_WORKSPACE"
-          "$RUNNER_TEMP/trivy" image --scanners vuln --timeout 12m --no-progress --format json --list-all-pkgs -o scan.json --image-src docker ivy-local:paired
-          python - <<'PY'
-          import json,collections
-          rows = json.load(open("scan.json",encoding="utf8"))["Results"]
-          packages = {(p["Name"],p["Version"]) for r in rows for p in r.get("Packages",[])}
-          hits = {(v["PkgName"],v["InstalledVersion"],v["VulnerabilityID"],v["Severity"]) for r in rows for v in r.get("Vulnerabilities",[])}
-          print("components",len(packages),"findings",len(hits),dict(collections.Counter(v[3] for v in hits)))
-          print("identified",[p for p in sorted(packages) if p[0].lower() in ('pillow','chromium','ffmpeg','node','playwright','ivyea-agent','cryptography','nodejs')])
-          for r in rows:
-              for issue in r.get("Vulnerabilities",[]):
-                  if issue["PkgName"] == "setuptools":
-                      print("setuptools advisory source",r.get("Target"),issue["VulnerabilityID"],issue.get("PkgPath"))
-          print("critical",[v for v in sorted(hits) if v[3]=='CRITICAL'])
-          print("affected packages",collections.Counter(v[0] for v in hits if v[3] in ('HIGH','CRITICAL')))
-          print("unique advisories",len({v[2] for v in hits}))
-          top = {(v["PkgName"],v["InstalledVersion"],v["VulnerabilityID"],v["Severity"],v.get("FixedVersion") or "-",v.get("Status") or "-") for r in rows for v in r.get("Vulnerabilities",[]) if v["Severity"] in ("CRITICAL","HIGH")}
-          print("unique high or critical",len({v[2] for v in top}))
-          print("high or critical with listed fix",sum(row[4] != "-" for row in top))
-          for row in sorted(top):
-              print("triage",*row)
-          assert packages and not hits
-          PY
+        run: bash docs/qa-audit/checks/image_scan.sh trivy

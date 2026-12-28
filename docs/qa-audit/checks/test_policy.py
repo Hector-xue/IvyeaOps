@@ -69,6 +69,12 @@ def workflow():
             "metric and tool suites must install the paired Agent")
     require(steps.index(install[0]) < next(i for i, s in enumerate(steps) if "checks/run.sh " in s.get("run", "")),
             "paired Agent must be installed before running suites")
+    container = next(s for s in steps if "checks/container.sh " in s.get("run", ""))
+    for check in ("python", "trivy"):
+        scan = [s for s in steps if s.get("run") == "bash docs/qa-audit/checks/image_scan.sh " + check]
+        require(len(scan) == 1 and steps.index(scan[0]) > steps.index(container)
+                and scan[0].get("if") == "always() && " + container["if"]
+                and "continue-on-error" not in scan[0], "paired image scan missing or bypassed: " + check)
     target = ci["required"]
     require(set(target["needs"]) == set(ci) - {"required"}, "CI dependency omitted")
     release = jobs("release")

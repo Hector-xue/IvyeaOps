@@ -7,6 +7,8 @@
 - AGENT-09 由 test_adapter_codex_terminal、test_business_mcp 及隔离任务台实测覆盖。验证状态探测、慢启动、只读声明、分页、终稿与重开。合成题与匿名样本分列。
 - ADS-09 由 test_ad_evidence、test_agent_report_inputs、test_web_operations、test_keyword_strategy 覆盖。跨页变化、无证金额与归因、失效工单分开判定。合成窗口不证明供应商结清。
 - HIST-OLD-03 和 AUD-01 见 test_cold_reconciliation、test_data_generation、test_backup_restore 及 cold_upgrade.py。已拦截部分回退和撤权后操作。独立介质和同权旧端覆盖仍需实证。
+- IMAGE-09 在 QA 和正式容器检查中对同一构建分别运行 pip-audit 和 Trivy。test_policy.py 核对两步均不能因前一步失败而跳过，任何缺失或失败阻断。三平台检查实际锁依赖，桌面打包另验。
+- CONTRACT-09 登记受分支限制的 B、C 和本轮诊断工作流，以及定时任务的两项授权辅助函数。保留静态清单严格比对、旧版迁移和路由检查。正式集成时单独移除诊断工作流和对应登记。
 - PAIR-09 在 test_policy.py 校验版本相同但来源漂移等负控。正式发布仍要求稳定标签、实装校验和通过的依赖与镜像扫描。未签发发行物。
 
 ## 2026-12-28 第八阶段 C
