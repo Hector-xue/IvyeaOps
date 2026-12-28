@@ -1,3 +1,5 @@
+[![IvyeaOps](docs/brand/cover.webp)](https://ivyea.com/ops/?lang=en)
+
 [简体中文](README.md) · **English**　　[Install](https://ivyea.com/deploy.html?lang=en) · [Watch the 28-second demo](https://ivyea.com/ivyea-v31/ops/a3c0ad0445146baeb79b/media/ops-demo.mp4) · [User guide (中文)](docs/USAGE.md)
 
 # IvyeaOps · AI workspace for Amazon sellers
