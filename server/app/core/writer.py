@@ -240,6 +240,7 @@ def check_cold_members(root):
     import json
     import sqlite3
     from contextlib import closing
+    settled = ("idle", "done", "partial", "failed", "stopped")
     db = root / "members.sqlite3"
     if db.exists():
         with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
@@ -263,18 +264,22 @@ def check_cold_members(root):
                     if not row or row[0] != "warehouse:" + web or row[1] not in _FINISHED_TICKETS:
                         raise RuntimeError("网页广告工单与受控回执不匹配或未核销")
             if ("permissions" not in names
-                    or conn.execute("SELECT 1 FROM permissions WHERE enabled LIMIT 1").fetchone()
+                    or conn.execute("SELECT 1 FROM permissions WHERE enabled IS NOT 0 LIMIT 1").fetchone()
                     or ("browser_grants" in names and conn.execute("SELECT 1 FROM browser_grants LIMIT 1").fetchone())
                     or ("dispatch" in names and conn.execute(
-                        "SELECT 1 FROM dispatch WHERE status='running' LIMIT 1").fetchone())
+                        "SELECT 1 FROM dispatch WHERE status IS NULL OR status NOT IN "
+                        "('done','failed','expired','cancelled') LIMIT 1").fetchone())
                     or ("web_refresh" in names and conn.execute(
-                        "SELECT 1 FROM web_refresh WHERE enabled OR status IN ('queued','running') LIMIT 1").fetchone())):
+                        "SELECT 1 FROM web_refresh WHERE enabled IS NOT 0 OR status IS NULL "
+                        f"OR status NOT IN {settled} LIMIT 1").fetchone())):
                 raise RuntimeError("旧会员授权或自动刷新仍有效，请在原环境断开并重新准备冷副本")
             if "web_accounts" in names:
                 for (saved,) in conn.execute("SELECT saved FROM web_accounts"):
                     try:
-                        scheduled = any(row["enabled"] or row["status"] in {"queued", "running"}
-                                        for row in json.loads(saved).get("web_refresh", []))
+                        plans = json.loads(saved).get("web_refresh", [])
+                        scheduled = not isinstance(plans, list) or any(
+                            row["enabled"] != 0 or row["status"] not in settled for row in plans
+                        )
                     except (ValueError, TypeError, KeyError, AttributeError):
                         raise RuntimeError("无法核实旧账号的自动刷新状态，请在原环境复核") from None
                     if scheduled:
@@ -306,6 +311,76 @@ def _check_history_floor(root):
                 if (conn.execute("PRAGMA user_version").fetchone()[0] != 2
                         or not {table, "history_receipts", "history_legacy_keys"} <= names):
                     raise RuntimeError("历史库版本或回执缺失，请保留现有数据并核对恢复点")
+
+
+@contextmanager
+def _compare_copies(before, after):
+    """Both files and their WALs are scratch copies, opened after dropping privileges."""
+    import sqlite3
+    from contextlib import closing
+    if not after.is_file():
+        raise RuntimeError("上次封存的历史库或撤权库丢失")
+    with closing(sqlite3.connect(before.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        db.execute("PRAGMA trusted_schema=OFF")
+        db.execute("PRAGMA query_only=ON")
+        db.execute("ATTACH DATABASE ? AS live", (after.resolve().as_uri() + "?mode=ro",))
+        yield db
+
+
+def check_history_progress(previous, current):
+    """Re-sealing must preserve prior identities, deletion markers and revoked credentials."""
+    _check_history_floor(current)
+    folders = [previous]
+    users = previous / "users"
+    if users.is_dir():
+        folders.extend(p for p in users.iterdir() if p.is_dir())
+    for directory in folders:
+        for table, filename in _TABLES.items():
+            before = directory / filename
+            if not before.is_file():
+                continue
+            with _compare_copies(before, current / before.relative_to(previous)) as db:
+                # Even pre-protocol rows receive a receipt on edit, pruning or deletion.
+                if db.execute(f"""
+                    SELECT 1 FROM main.{table} old
+                    LEFT JOIN live.{table} now ON now.id=old.id
+                    LEFT JOIN live.history_receipts kept ON kept.id=old.id
+                    WHERE kept.id IS NULL AND (now.id IS NULL OR old.report IS NOT now.report) LIMIT 1
+                """).fetchone():
+                    raise RuntimeError("历史记录被修改或删除但缺少回执")
+                version = db.execute("PRAGMA main.user_version").fetchone()[0]
+                if version == 0:
+                    continue
+                if version != 2 or db.execute(f"""
+                    SELECT 1 FROM main.history_receipts old
+                    LEFT JOIN live.history_receipts kept ON kept.id=old.id
+                    LEFT JOIN main.{table} was ON was.id=old.id
+                    LEFT JOIN live.{table} now ON now.id=old.id
+                    WHERE kept.id IS NULL OR kept.version=old.previous
+                       OR (kept.version=old.version AND (kept.previous IS NOT old.previous
+                           OR (now.id IS NOT NULL AND was.report IS NOT now.report)))
+                       OR (was.id IS NULL AND (now.id IS NOT NULL OR kept.version IS NOT old.version))
+                    LIMIT 1
+                """).fetchone() or db.execute("""
+                    SELECT 1 FROM main.history_legacy_keys old
+                    LEFT JOIN live.history_legacy_keys kept ON kept.request=old.request
+                    WHERE kept.id IS NOT old.id LIMIT 1
+                """).fetchone():
+                    raise RuntimeError("历史回执、删除状态或旧请求映射发生回退")
+
+    for filename, table, revoked in (
+        ("desk.sqlite3", "nodes", "revoked_at IS NOT NULL"),
+        ("mcp_tokens.sqlite3", "mcp_tokens", "revoked=1"),
+    ):
+        if (previous / filename).is_file():
+            with _compare_copies(previous / filename, current / filename) as db:
+                if db.execute(f"""
+                    SELECT 1 FROM main.{table} old WHERE old.{revoked} AND NOT EXISTS (
+                        SELECT 1 FROM live.{table} now
+                        WHERE now.id=old.id AND now.token_hash=old.token_hash AND now.{revoked}
+                    ) LIMIT 1
+                """).fetchone():
+                    raise RuntimeError("历史设备或令牌撤权回执缺失")
 
 
 def _existing_history(root):

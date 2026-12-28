@@ -210,3 +210,21 @@ def test_brain_migration_respects_invalid_configuration(config_path, monkeypatch
     assert not mg.adopt_brain(False)
     assert config_path.read_bytes() == data and not _events()
     assert "synthetic-sensitive-data" not in caplog.text
+
+
+def test_damaged_unknown_observation_cannot_authorize_legacy_import(config_path, caplog):
+    config_path.write_bytes(b'{"deepseek_api_key":"synthetic-sensitive-data"}')
+    mg.run()
+    before = config_path.read_bytes()
+    with closing(sqlite3.connect(audit._db_path())) as db:
+        db.execute("DELETE FROM audit_log")
+        db.commit()
+        mg.run()
+        assert audit.query()[0]["outcome"] == "unknown"
+        db.execute("UPDATE audit_log SET detail=NULL")
+        db.commit()
+    caplog.clear()
+    mg.run()
+    assert not mg.adopt_brain(False)
+    assert config_path.read_bytes() == before and not _events()
+    assert "待核" in caplog.text and "synthetic-sensitive-data" not in caplog.text

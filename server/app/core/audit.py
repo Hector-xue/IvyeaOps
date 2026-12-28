@@ -139,7 +139,7 @@ def settings_migration():
             # Ordinary saves may have an HTTP request id equal to this id.
             # A match also needs the migration action, target and outcome.
             rows = conn.execute("""
-                SELECT detail,target FROM audit_log
+                SELECT detail,target,module FROM audit_log
                 WHERE actor_name='system' AND actor_id IS NULL AND request_id=? AND (
                     (module='settings' AND action='save' AND outcome='ok' AND detail IS NULL
                      AND instr(',' || target || ',', ',models_migrated,') > 0)
@@ -148,9 +148,11 @@ def settings_migration():
                 )
             """, (key,)).fetchall()
             observed = json.dumps({"intended_at": started})
-            if len(rows) > 1 or (rows and rows[0][0] not in (None, observed)):
+            # Lost observation details must never turn an unknown outcome into a successful migration.
+            original = bool(rows and rows[0][2] == "settings")
+            if len(rows) > 1 or (rows and not original and rows[0][0] != observed):
                 raise sqlite3.IntegrityError("迁移回执与核对流水冲突")
-            if rows and rows[0][0] is None and "keys" in receipt:
+            if original and "keys" in receipt:
                 # Old receipts did not store the names of the migrated fields.
                 if sorted(rows[0][1].split(",")) != receipt["keys"]:
                     raise sqlite3.IntegrityError("迁移字段与回执冲突")
@@ -161,7 +163,7 @@ def settings_migration():
                 ))
                 logger.warning("配置含迁移回执但无关联流水，仅记录本次观察，原提交状态未知")
 
-            return bool(rows and rows[0][0] is None)
+            return original
 
         def stage(keys: Iterable[str], receipt) -> None:
             # The settings file may have been restored separately. A previous

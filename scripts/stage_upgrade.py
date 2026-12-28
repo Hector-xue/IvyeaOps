@@ -270,39 +270,60 @@ def snapshot(root, uid, *others):
     return value, entries
 
 
-def preflight(root, entries, uid):
+def preflight(root, entries, uid, *, previous=None):
     """Never parse a service-owned SQLite file as the custodian or mutate the source."""
     import subprocess
-    needed = sum(row[2] + 4096 for row in entries.values()) + 64 * 1024 ** 2
+    copies = [(root, entries, Path("."))]
+    if previous is not None:
+        # Exclude unrelated warehouses, caches and media from the per-restart scratch copies.
+        import runpy
+        module = Path(__file__).resolve().parents[1] / "server/app/core/history_storage.py"
+        history = set(runpy.run_path(str(module))["_TABLES"].values())
+        names = history | {"desk.sqlite3", "mcp_tokens.sqlite3"}
+        selected = {name + part for name in names for part in ("", "-wal", "-journal")}
+        copies = [(source, {k: v for k, v in files.items() if k.name in selected}, folder)
+                  for source, files, folder in [(root, entries, Path("live")), (*previous, Path("previous"))]]
+    needed = sum(row[2] + 4096 for _, files, _ in copies for row in files.values()) + 64 * 1024 ** 2
     require(shutil.disk_usage(root.parent).free >= needed, "insufficient space")
     scratch = tempfile.TemporaryDirectory(dir=root.parent)
     with scratch as temp:
         review = Path(temp) / "review"
         review.mkdir(mode=0o700)
-        for rel, (_, mode, _, _) in entries.items():
-            if stat.S_ISDIR(mode) or not rel.name.lower().endswith((".sqlite3", ".sqlite", ".db",
-                                                                    "-wal", "-journal")):
-                continue
-            dest = review / rel
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(root / rel, dest)
+        for source, files, folder in copies:
+            (review / folder).mkdir(mode=0o700, exist_ok=True)
+            for rel, (_, mode, _, _) in files.items():
+                if stat.S_ISDIR(mode) or not rel.name.lower().endswith((".sqlite3", ".sqlite", ".db",
+                                                                        "-wal", "-journal")):
+                    continue
+                dest = review / folder / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(source / rel, dest)
         for item in [*review.rglob("*"), review]:
             os.chown(item, uid, uid)
         build = Path(__file__).resolve().parents[1] / "server"
-        subprocess.run([sys.executable, "-IB", "-c", """
+        mode = "progress" if previous is not None else "migration"
+        result = subprocess.run([sys.executable, "-IB", "-c", """
 import os, sys, sqlite3, json, encodings.utf_8, urllib.parse
 from pathlib import Path
 sys.path.insert(0,sys.argv[1])
-from app.core.writer import check_cold_members, check_cold_writers
+from app.core.writer import check_cold_members, check_cold_writers, check_history_progress
 uid = int(sys.argv[3])
 os.chroot(sys.argv[2])
 os.chdir("/")
 os.setgroups([])
 os.setgid(uid)
 os.setuid(uid)
-check_cold_members(Path("/"))
-check_cold_writers(Path("/"))
-""", str(build), str(review), str(uid)], timeout=300, check=True, env={"LANG": "C.UTF-8"})
+if sys.argv[4] == "progress":
+    try:
+        check_history_progress(Path("/previous"), Path("/live"))
+    except RuntimeError:
+        sys.exit(78)
+else:
+    check_cold_members(Path("/"))
+    check_cold_writers(Path("/"))
+""", str(build), str(review), str(uid), mode], timeout=300, env={"LANG": "C.UTF-8"})
+        require(mode != "progress" or result.returncode != 78, "history or revocation continuity check failed")
+        result.check_returncode()
 
 
 def seal(root, expected=None):
@@ -334,6 +355,13 @@ def seal(root, expected=None):
                 used = ticket_used(r)
                 require(used == (Path(USED + r["ticket"]) in entries), "independent admission mismatch")
                 require(used or value == r["fingerprint"], "unattributed changes")
+                if used:
+                    # Compare against the independent, verified generation before publishing either register.
+                    # Ordinary restarts may still have live grants. Only a migration requires full revocation.
+                    previous = verify_archive(r)
+                    preflight(root, entries, r["uid"], previous=previous)
+                    require(snapshot(root, r["uid"], *r["retired"])[0] == value, "changes during history review")
+                    verify_archive(r)
                 r.update(phase="sealing", point=r["point"] + 1, fingerprint=value)
                 publish(register, r)
         require(r["phase"] == "sealing" and s.st_uid in (0, r["uid"]), "invalid transition")

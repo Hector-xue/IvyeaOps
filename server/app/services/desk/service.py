@@ -51,32 +51,61 @@ def node_view(node: Dict[str, Any]) -> Dict[str, Any]:
 @store.atomic
 def hello(node: Dict[str, Any], info: Dict[str, Any]) -> Dict[str, Any]:
     """节点连上 / 重连：记下它的情况；它领了还没开跑的任务放回队列（领完就断了）；解锁了就把挂起的放回队列。"""
-    _active(node)
+    previous = _active(node).get("info") or {}
     sweep()
     keep = {k: info.get(k) for k in ("platform", "version", "drivers", "locked", "apps", "types") if k in info}
     for k in ("drivers", "apps", "types"):
         if k in keep:
             keep[k] = [str(name)[:80] for name in keep[k][:50]]
+    # An older hello can omit fields. Never turn an explicit restriction into a wildcard.
+    for key in ("apps", "types"):
+        if key in previous and key not in keep:
+            keep[key] = []
+    if previous.get("locked"):
+        keep.setdefault("locked", True)
     keep["member_scopes"] = [v for v in info.get("member_scopes", [])[:64] if isinstance(v, str) and
                              re.fullmatch(r"(?:(sellersprite|helium10):(asin|keyword)|lingxing:asin):[A-Z]{2}", v)]
     keep["script_health"] = {k: v for k, v in info.get("script_health", {}).items()
                              if k in {"active", "pending", "invalid", "failed"} and type(v) is int and 0 <= v < 100000}
     store.touch_node(node["id"], keep)
-    for t in store.list_tasks(limit=200, statuses=["dispatched", "suspended"]):
-        if t.get("node_id") != node["id"]:
+    for t in store.list_tasks(limit=-1, statuses=["queued", *machine.ACTIVE], node_id=node["id"]):
+        if _stop_unlicensed(t, keep):
             continue
-        if t["status"] == "dispatched":
+        if t["status"] == "waiting_confirm":
+            # Keep the administrative decision for the audit, but do not deliver it
+            # to a reconnected client after the capability or lock state changed.
+            app = (t.get("params") or {}).get("app")
+            if (keep.get("locked") or ("types" in keep and t["type"] not in keep["types"])
+                    or (app and "apps" in keep and app not in keep["apps"])):
+                _move(t, "cancel", cancel=1, finished_at=time.time(), error="重连时电脑锁屏或授权已变化，已停止")
+        elif t["status"] == "dispatched":
             store.set_status(t["id"], "dispatched", machine.step("dispatched", "requeue"))
-        elif not keep.get("locked") and (node.get("info") or {}).get("locked"):
+        elif t["status"] == "suspended" and not keep.get("locked") and previous.get("locked"):
             _resume(t)
     return {"node": node_view(store.get_node(node["id"]) or node), "catalog": task_types.catalog()}
 
 
 def _active(node: Dict[str, Any]) -> Dict[str, Any]:
     live = store.get_node(node["id"])
-    if not live or live.get("revoked_at"):
+    if not live or live.get("revoked_at") is not None:
         raise DeskError(401, "电脑已移除")
     return live
+
+
+def _stop_unlicensed(task, info):
+    """Member reads require the original station, query kind and an unexpired assignment."""
+    if not task["type"].startswith("member.") or machine.is_final(task["status"]):
+        return False
+    params = task.get("params") or {}
+    kind = task["type"].split(".", 1)[1]
+    scope = f"{kind}:{params.get('kind')}:{params.get('site')}"
+    if type(params.get("expires")) is not int or params["expires"] <= time.time():
+        _move(task, "expire", finished_at=time.time(), error="会员查询已到期")
+    elif task["type"] not in info.get("types", []) or scope not in info.get("member_scopes", []):
+        _move(task, "cancel", cancel=1, finished_at=time.time(), error="电脑已关闭此会员查询范围")
+    else:
+        return False
+    return True
 
 
 @store.atomic
@@ -85,6 +114,8 @@ def _claim(node):
     if time.time() - (live["last_seen"] or 0) > 15:
         store.touch_node(node["id"])
     t = store.next_queued(node["id"], live.get("info") or {})
+    if t and _stop_unlicensed(t, live.get("info") or {}):
+        return None
     if t and store.set_status(t["id"], "queued", machine.step("queued", "dispatch"),
                               node_id=node["id"], dispatched_at=time.time(), error=None):
         return {k: t[k] for k in ("id", "type", "params", "title")}
@@ -124,6 +155,8 @@ def report(node: Dict[str, Any], task_id: str, kind: str, body: Dict[str, Any]) 
     """节点上报：start / step / confirm / suspend。回 ``cancel: true`` 时节点要立刻停。"""
     store.touch_node(node["id"])
     t = _own(node, task_id)
+    if t["type"].startswith("member.") and _stop_unlicensed(t, _active(node).get("info") or {}):
+        return {"cancel": True, "status": store.get_task(task_id)["status"]}
     if machine.is_final(t["status"]):
         return {"cancel": True, "status": t["status"]}
     out: Dict[str, Any] = {"cancel": bool(t.get("cancel"))}
@@ -217,6 +250,8 @@ def _reject(c, decision, by):
 def finish(node: Dict[str, Any], task_id: str, ok: bool, result: Any = None, error: str = "") -> Dict[str, Any]:
     store.touch_node(node["id"])
     t = _own(node, task_id)
+    if t["type"].startswith("member.") and _stop_unlicensed(t, _active(node).get("info") or {}):
+        return {"status": store.get_task(task_id)["status"]}
     if machine.is_final(t["status"]):
         return {"status": t["status"]}
     if len(json.dumps(result, ensure_ascii=False).encode()) > 256_000:

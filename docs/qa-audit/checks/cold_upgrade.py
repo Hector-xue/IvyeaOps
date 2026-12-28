@@ -251,6 +251,31 @@ def main():
     assert upgrade.seal(target) == sealed
     upgrade.activate(target)
     finish(worker("restart"), revoked)
+    # A local overwrite after admission must not become the next authoritative checkpoint.
+    # Simulate a file-level restore only in the disposable fixture, with the writer stopped.
+    held = LAB / "preserved"
+    held.mkdir(mode=0o700)
+    displaced_files = LAB / "displaced"
+    displaced_files.mkdir(mode=0o700)
+    live = (VAULT / upgrade.CURRENT).read_bytes()
+    for db in ("market_history.sqlite3", "mcp_tokens.sqlite3"):
+        for part in target.glob(db + "*"):
+            part.rename(held / part.name)
+        if db == "market_history.sqlite3":
+            for part in src.glob(db + "*"):
+                shutil.copyfile(part, target / part.name)
+                os.chown(target / part.name, B, B)
+        try:
+            upgrade.seal(target)
+        except RuntimeError as exc:
+            assert str(exc) == "history or revocation continuity check failed"
+        else:
+            raise AssertionError("regressed live state was sealed")
+        assert (VAULT / upgrade.CURRENT).read_bytes() == (LAB / upgrade.CURRENT).read_bytes() == live
+        for part in target.glob(db + "*"):
+            part.rename(displaced_files / part.name)
+        for part in held.glob(db + "*"):
+            part.rename(target / part.name)
     assert baseline == upgrade.inventory(src, A)
     sys.path.insert(0, str(BUILD))
     from app.core import backup
@@ -328,6 +353,7 @@ def main():
     result = {"generations": 3, "independent_device_simulation": not mounted, "distinct_filesystems": mounted, "latest_archive_recovered": True,
               "split_publication_recovered": True, "independent_admission_checked": True,
               "preserved": ["deletion", "revocation", "audit", "cancelled", "replay"],
+              "legacy_history_reseal_denied": True, "missing_revocation_reseal_denied": True,
               "revoked_token_rechecked": True, "independent_receipt_control": True,
               "denied": ["held fd", "unpublished", "reused uid", "second start", "stale root"],
               "previous": OLD_ID, "entries": count, "another_cold_copy": True, "receipt_refused": True, "old_process_blocked": True, "interrupted_blocked": True,

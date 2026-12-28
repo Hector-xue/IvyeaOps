@@ -140,9 +140,9 @@ def list_nodes() -> List[Dict[str, Any]]:
 def touch_node(node_id: str, info: Optional[Dict[str, Any]] = None) -> None:
     with _lock, _conn() as c:
         if info is None:
-            c.execute("UPDATE nodes SET last_seen=? WHERE id=?", (time.time(), node_id))
+            c.execute("UPDATE nodes SET last_seen=? WHERE id=? AND revoked_at IS NULL", (time.time(), node_id))
         else:
-            c.execute("UPDATE nodes SET last_seen=?, info=? WHERE id=?",
+            c.execute("UPDATE nodes SET last_seen=?, info=? WHERE id=? AND revoked_at IS NULL",
                       (time.time(), json.dumps(info, ensure_ascii=False), node_id))
 
 
@@ -178,11 +178,14 @@ def get_task(task_id: str) -> Optional[Dict[str, Any]]:
     return _row(r, "params", "result")
 
 
-def list_tasks(limit: int = 50, statuses: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+def list_tasks(limit: int = 50, statuses: Optional[List[str]] = None, *, node_id: str = "") -> List[Dict[str, Any]]:
     q, args = "SELECT * FROM tasks", []
     if statuses:
         q += f" WHERE status IN ({','.join('?' * len(statuses))})"
         args += statuses
+    if node_id:
+        q += (" AND " if statuses else " WHERE ") + "node_id=?"
+        args.append(node_id)
     q += " ORDER BY created_at DESC LIMIT ?"
     with _conn() as c:
         rows = c.execute(q, (*args, int(limit))).fetchall()

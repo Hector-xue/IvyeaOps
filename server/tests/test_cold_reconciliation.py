@@ -209,3 +209,96 @@ def test_interrupted_run_is_not_a_confirmed_failure(tmp_path, old):
     with pytest.raises(RuntimeError, match="任务"):
         writer.check_cold_writers(tmp_path)
     assert schedules.get_run("synthetic")["status"] == "error"
+
+
+@pytest.mark.parametrize("table,field,value", [
+    ("permissions", "enabled", None),
+    ("dispatch", "status", None),
+    ("dispatch", "status", "in_flight"),
+    ("web_refresh", "enabled", None),
+    ("web_refresh", "status", "future"),
+    ("web_accounts", "saved", '{"web_refresh":[{"enabled":0,"status":"future"}]}'),
+    ("web_accounts", "saved", '{"web_refresh":[{"enabled":null,"status":"idle"}]}'),
+])
+def test_incomplete_grant_state_cannot_enter_cold_copy(tmp_path, table, field, value):
+    with state.db(True) as c:
+        c.execute("INSERT INTO permissions(source,enabled) VALUES('source',0)")
+        c.execute("INSERT INTO dispatch(id,status) VALUES('id','done')")
+        c.execute("INSERT INTO web_refresh(scope,site,status) VALUES('performance','','idle')")
+        c.execute("INSERT INTO web_accounts VALUES('source','old','a','{}')")
+    writer.check_cold_members(tmp_path)
+    with state.db(True) as c:
+        c.execute(f"UPDATE {table} SET {field}=?", (value,))
+    with pytest.raises(RuntimeError, match="自动刷新"):
+        writer.check_cold_members(tmp_path)
+
+
+@pytest.mark.parametrize("where", ["", "users/25"])
+@pytest.mark.parametrize("fault", ["disappear", "older", "receipt", "deleted", "old_key", "rewind", "legacy",
+                                   "changed_body", "legacy_body"])
+def test_custody_requires_prior_history_receipts_and_tombstones(tmp_path, where, fault):
+    import shutil
+    prior, latest = tmp_path / "previous", tmp_path / "live"
+    path = prior / where / "market_history.sqlite3"
+    path.parent.mkdir(parents=True)
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript("""
+            CREATE TABLE market_history(id TEXT PRIMARY KEY, report TEXT NOT NULL DEFAULT 'body');
+            INSERT INTO market_history(id) VALUES('legacy'),('edited'),('pruned');
+            CREATE TABLE history_receipts(id TEXT PRIMARY KEY, version TEXT NOT NULL, previous TEXT);
+            INSERT INTO history_receipts VALUES('edited','two','one'),('gone','v',NULL);
+            CREATE TABLE history_legacy_keys(request TEXT PRIMARY KEY, id TEXT NOT NULL);
+            INSERT INTO history_legacy_keys VALUES('original','gone');
+            PRAGMA user_version=2;
+        """)
+    shutil.copytree(prior, latest)
+    active = latest / where / path.name
+    with closing(sqlite3.connect(active)) as db:
+        db.executescript("""
+            DELETE FROM market_history WHERE id='pruned';
+            INSERT INTO history_receipts VALUES('pruned','v',NULL);
+            UPDATE history_receipts SET version='three',previous='two' WHERE id='edited';
+        """)
+        writer.check_history_progress(prior, latest)
+        if fault == "changed_body":
+            db.execute("UPDATE history_receipts SET version='two',previous='one' WHERE id='edited'")
+        if fault != "disappear":
+            db.execute({
+                "older": "PRAGMA user_version=0",
+                "receipt": "DELETE FROM history_receipts WHERE id='edited'",
+                "deleted": "INSERT INTO market_history(id) VALUES('gone')",
+                "old_key": "UPDATE history_legacy_keys SET id='edited'",
+                "rewind": "UPDATE history_receipts SET version='one',previous=NULL WHERE id='edited'",
+                "legacy": "DELETE FROM market_history WHERE id='legacy'",
+                "legacy_body": "UPDATE market_history SET report='old' WHERE id='legacy'",
+                "changed_body": "UPDATE market_history SET report='old' WHERE id='edited'",
+            }[fault])
+            db.commit()
+    if fault == "disappear":
+        active.rename(active.with_suffix(".lost"))
+    with pytest.raises(RuntimeError, match="历史"):
+        writer.check_history_progress(prior, latest)
+
+
+@pytest.mark.parametrize("name,table,field,denied,active", [
+    ("desk", "nodes", "revoked_at", 120, None),
+    ("mcp_tokens", "mcp_tokens", "revoked", 1, 0),
+])
+def test_sealing_cannot_undo_prior_device_or_token_revocation(tmp_path, name, table, field, denied, active):
+    import shutil
+    prior, latest = tmp_path / "previous", tmp_path / "live"
+    prior.mkdir()
+    filename = name + ".sqlite3"
+    with closing(sqlite3.connect(prior / filename)) as db:
+        db.execute(f"CREATE TABLE {table}(id TEXT PRIMARY KEY, token_hash TEXT, {field} REAL)")
+        db.execute(f"INSERT INTO {table} VALUES('before','synthetic',?)", (denied,))
+        db.commit()
+    shutil.copytree(prior, latest)
+    with closing(sqlite3.connect(latest / filename)) as db:
+        db.execute(f"INSERT INTO {table} VALUES('another','new',?)", (active,))
+        db.commit()
+        writer.check_history_progress(prior, latest)
+        db.execute(f"UPDATE {table} SET {field}=? WHERE id='before'", (active,))
+        db.commit()
+        with pytest.raises(RuntimeError, match="撤权"):
+            writer.check_history_progress(prior, latest)
