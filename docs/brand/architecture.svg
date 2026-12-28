@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 446" width="960" height="446" font-family="system-ui, sans-serif" text-anchor="middle" fill="#123426">
+ <title>IvyeaOps deployment overview</title>
+ <rect width="960" height="446" fill="#f7f8f1"/>
+ <g fill="none" stroke="#50774e" stroke-width="3"><path d="M280 80H360M600 80H680M480 128V165H154V210M480 165V210M480 165H800V210"/><path stroke-dasharray="7 6" d="M800 128V164M480 287V363M800 287V363"/></g>
+ <g fill="#e2edda"><rect x="28" y="36" width="252" height="92" rx="16"/><rect x="680" y="36" width="252" height="92" rx="16"/><rect x="28" y="207" width="252" height="92" rx="16"/><rect x="354" y="207" width="252" height="92" rx="16"/><rect x="680" y="207" width="252" height="92" rx="16"/></g>
+ <rect x="354" y="36" width="252" height="92" rx="16" fill="#163e2c"/>
+ <g font-size="28" font-weight="600"><text x="154" y="78">Browser</text><text x="480" y="78" fill="white">FastAPI</text><text x="806" y="78">IvyeaAgent</text><text x="154" y="248">Storage</text><text x="480" y="248">Connectors</text><text x="806" y="248">Tools</text></g>
+ <g font-size="21"><text x="154" y="107">React · Vite</text><text x="480" y="107" fill="#d6ed99">API · Auth · Tasks</text><text x="806" y="107">Skills · Sessions</text><text x="154" y="278">SQLite · Files</text><text x="480" y="278">Reports · Accounts</text><text x="806" y="278">MCP · CLI</text></g>
+ <rect x="28" y="355" width="904" height="65" rx="15" fill="#faf0d7" stroke="#986832" stroke-dasharray="6 5"/><text x="480" y="396" font-size="26">Optional external services · Models · Market data · Seller APIs</text>
+</svg>
