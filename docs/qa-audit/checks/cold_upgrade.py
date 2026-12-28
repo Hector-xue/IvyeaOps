@@ -1,4 +1,4 @@
-"""Unmodified release vs staged writer. Only inside the local guarded runner."""
+"""Unmodified release vs staged writer. Only inside the guarded runner or an isolated hosted fixture."""
 from contextlib import closing
 import json
 import os
@@ -174,11 +174,19 @@ def main():
     assert subprocess.check_output(["git", "rev-parse", "v1.14.1^{commit}"], text=True).strip() == OLD_ID
     for name in ("app/core/backup.py", "app/services/market_research.py"):
         assert (OLD / name).read_bytes() == subprocess.check_output(["git", "show", f"{OLD_ID}:server/{name}"])
-    JAIL.mkdir(mode=0o711)
+    mounted = os.environ.get("IVYEA_QA_CUSTODY_FIXTURE") == "mounted"
+    if mounted:
+        assert set(JAIL.iterdir()) == {VAULT} and not any(VAULT.iterdir())
+        assert VAULT.is_mount() and JAIL.resolve() == JAIL
+    else:
+        JAIL.mkdir(mode=0o711)
+        VAULT.mkdir(mode=0o711)
+        VAULT.chmod(0o711)
     JAIL.chmod(0o711)
-    VAULT.mkdir(mode=0o711)
-    VAULT.chmod(0o711)
-    os.environ["IVYEA_OPS_CUSTODY_DIR"] = str(VAULT)
+    same_disk = JAIL / "local-control"
+    same_disk.mkdir()
+    same_disk.chmod(0o711)
+    os.environ["IVYEA_OPS_CUSTODY_DIR"] = str(same_disk)
     LAB.mkdir()
     LAB.chmod(0o711)
     src, target = LAB / "old", LAB / "active"
@@ -189,9 +197,12 @@ def main():
     finish(worker("seed"))
     for f in [*src.rglob("*"), src]:
         os.chown(f, A, A)
-    # Single-device simulation must fail without an explicit test double.
+    # The same device must be rejected even with the correct ownership and permissions.
     denied(lambda: upgrade.seal(src, upgrade.snapshot(src, A)[0]))
-    upgrade.separate_media = lambda parent, vault: parent == LAB and vault == VAULT
+    os.environ["IVYEA_OPS_CUSTODY_DIR"] = str(VAULT)
+    assert upgrade.separate_media(LAB, VAULT) == mounted
+    if not mounted:
+        upgrade.separate_media = lambda parent, vault: parent == LAB and vault == VAULT
     baseline = upgrade.inventory(src, A)
     proc = worker("hold")
     assert proc.stdout.readline().strip() == "ready"
@@ -314,7 +325,7 @@ def main():
     upgrade.activate(recovered)
     finish(worker("recovered"), revoked)
     upgrade.seal(recovered)
-    result = {"generations": 3, "independent_device_simulation": True, "latest_archive_recovered": True,
+    result = {"generations": 3, "independent_device_simulation": not mounted, "distinct_filesystems": mounted, "latest_archive_recovered": True,
               "split_publication_recovered": True, "independent_admission_checked": True,
               "preserved": ["deletion", "revocation", "audit", "cancelled", "replay"],
               "revoked_token_rechecked": True, "independent_receipt_control": True,

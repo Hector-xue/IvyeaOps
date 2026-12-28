@@ -278,7 +278,8 @@ def test_warehouse_keyword_report_imports_its_actual_bulk_sheet(monkeypatch, tar
         return {"rows": rows, "complete": True, "total": len(rows), "cached": True, "fetched": 1234}
 
     monkeypatch.setattr(WarehouseSource, "ready", lambda self: (True, ""))
-    monkeypatch.setattr(member, "permission", lambda _: {"rev": "local"})
+    grant = {"rev": "local", "node": member.BUILTIN, "enabled": True, "changed": 1.0}
+    monkeypatch.setattr(member, "permission", lambda _: dict(grant))
     monkeypatch.setattr(sprite_terms, "get", local_terms)
     job = _run({"source": member.SPRITE, "mode": "keyword", "query": "yoga mat",
                 "site": "US", "price": 29.99, "target_acos": target})

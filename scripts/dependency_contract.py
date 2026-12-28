@@ -133,6 +133,33 @@ def installed(platform):
     print(platform, "installed runtime matches the lock; missing-dependency controls rejected")
 
 
+def container_components():
+    from importlib import metadata
+    import subprocess
+    import sys
+
+    import imageio_ffmpeg
+    import pip
+
+    check(sys.prefix != sys.base_prefix and Version(pip.__version__) >= Version("26.3.1"), "unverified pip")
+    # Inspect the installed files as well as pip's upstream component declaration.
+    vendor = Path(pip.__file__).resolve().parent / "_vendor"
+    pins = (vendor / "vendor.txt").read_text(encoding="utf-8").splitlines()
+    declared = [s.strip() for s in pins if s.strip().startswith("setuptools==")]
+    index_files = list(vendor.rglob("package_index.py"))
+    try:
+        actual = metadata.version("setuptools")
+    except metadata.PackageNotFoundError:
+        actual = None
+    print("pip", pip.__version__, "vendor declarations", declared,
+          "vendored package_index files", len(index_files), "installed setuptools", actual)
+    check(not index_files, "review vendored setuptools package_index")
+    check(actual is None or Version(actual) >= Version("78.1.1"), "outdated setuptools")
+    media = Path(imageio_ffmpeg.get_ffmpeg_exe()).resolve(strict=True)
+    check(media.is_relative_to(Path(sys.prefix).resolve()), "missing bundled ffmpeg")
+    print("embedded", subprocess.check_output([str(media), "-version"], timeout=10, text=True).splitlines()[0])
+
+
 def wheelhouse(path):
     from email.parser import BytesParser
     from zipfile import ZipFile
@@ -164,9 +191,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--wheels", type=Path)
     parser.add_argument("--installed", choices=("windows", "linux", "macos"))
+    parser.add_argument("--container", action="store_true")
     args = parser.parse_args()
     matrix()
     if args.installed:
         installed(args.installed)
     if args.wheels:
         wheelhouse(args.wheels)
+    if args.container:
+        check(args.installed == "linux", "expected a Linux container")
+        container_components()

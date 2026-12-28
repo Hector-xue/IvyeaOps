@@ -9,7 +9,7 @@ import sys
 KEY = "EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796"
 KEY_STAGE = r"""
 FROM ubuntu:24.04 AS browser-key
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates gpg curl && \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates gpg gpg-agent curl && \
     curl -fsSL https://dl.google.com/linux/linux_signing_key.pub -o /tmp/signer && \
     gpg --batch --import /tmp/signer && gpg --batch --export SIGNER > /google.gpg && test -s /google.gpg
 

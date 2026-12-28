@@ -61,7 +61,7 @@ RUN python -IB -m pip check
 COPY server/app/core/browser_driver.py ./server/app/core/browser_driver.py
 RUN python -c 'import importlib.metadata as md,ivyea_agent,sys; sys.exit(not ("v"+md.version("ivyea-agent")=="v"+ivyea_agent.__version__==sys.argv[1]))' "$IVYEA_AGENT_REF"
 COPY scripts/dependency_contract.py ./scripts/dependency_contract.py
-RUN python scripts/dependency_contract.py --installed linux
+RUN python scripts/dependency_contract.py --installed linux --container
 
 # Copy backend source
 COPY server/ ./server/

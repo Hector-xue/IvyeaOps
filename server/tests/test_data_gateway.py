@@ -2290,13 +2290,14 @@ def test_promotion_end_follows_browser_yesterday(http, monkeypatch):
 
 
 def test_shop_detail_promotions_inventory(http, monkeypatch):
-    from datetime import date, timedelta
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
     from app.services.data_gateway import performance, performance_grid, shop_reports
     from app.services.bi import sync
 
     rev = member.connect_browser(LX, "fake", actor="admin", cap=None, on_demand=False, previous="")
     monkeypatch.setattr(sync, "currency", lambda: "USD")
-    d = (date.today() - timedelta(days=1)).isoformat()
+    d = (datetime.now(ZoneInfo("America/Los_Angeles")).date() - timedelta(days=1)).isoformat()
     labels = {
         "ASIN": ASIN,
         "日期": d,
@@ -2362,13 +2363,14 @@ def test_shop_detail_promotions_inventory(http, monkeypatch):
 
 
 def test_local_ad_review_and_tasks(http, monkeypatch):
-    from datetime import date, timedelta
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
     from app.services.data_gateway import ad_detail_grid, ad_tasks, shop_reports
     from app.services import lingxing_ai, lingxing_service, lingxing_operate, lingxing_data
     from app.services.data_gateway.web_query import ReadUnavailable
 
     rev = member.connect_browser(LX, "fake", actor="admin", cap=None, on_demand=False, previous="")
-    day = date.today() - timedelta(days=1)
+    day = datetime.now(ZoneInfo("America/Los_Angeles")).date() - timedelta(days=1)
     period = [(day - timedelta(days=6)).isoformat(), day.isoformat()]
     root = "/api/data-sources/"
     raw = {

@@ -115,4 +115,17 @@ def test_container_build_tool_is_verified_before_dependency_resolution():
     assert build < install < deps < copy < recipe.index("dependency_contract.py --installed linux")
     assert 'ENV PATH="/opt/ivyea/bin:${PATH}"' in recipe[copy:]
     assert "pip check" in recipe[copy:]
+    assert "dependency_contract.py --installed linux --container" in recipe[copy:]
     assert "3, 12, 16" in recipe[:install]
+
+
+def test_ubuntu_comparison_isolates_signing_tools_and_preserves_the_service():
+    helper = runpy.run_path(str(ROOT / "docs/qa-audit/checks/noble_candidate.py"))
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    variant = helper["generate"](dockerfile)
+    keys, builder, runtime = variant.split("FROM ubuntu:24.04")[1:]
+    assert "gpg gpg-agent" in keys and "--export " + helper["KEY"] in keys
+    assert "python3.12-venv" in builder and "gpg-agent" not in runtime
+    assert "signed-by=/etc/apt/keyrings/browser.gpg" in runtime
+    assert "2.9.14+dfsg-1.3ubuntu3.8" in runtime and "google-chrome-stable" in runtime
+    assert runtime.split("COPY --from=python-build")[1] == dockerfile.split("COPY --from=python-build")[1]

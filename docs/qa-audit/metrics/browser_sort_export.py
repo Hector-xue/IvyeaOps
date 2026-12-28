@@ -178,8 +178,12 @@ def test_sort_and_download(page_and_requests, http, width, observe):  # noqa: F8
     expect(codes).to_have_text([A, B], timeout=15000)
     assert last_request(calls, "table")["sort"] == "amount"
     select(page.locator(".bi-page .dsx-tabs").get_by_text("销售与流量", exact=True))
+    # 两页都有退款率和 Buybox。必须等新页及其 50 条查询生效，避免点中旧明细。
+    expect(page.get_by_text("商品销售与流量", exact=True)).to_be_visible(timeout=15000)
+    expect(search).to_have_count(0)
     expect(headers.filter(has_text="退款率")).to_be_visible(timeout=15000)
     expect(codes).to_have_text([A, B], timeout=15000)
+    assert last_request(calls, "table")["limit"] == "50"
     # 90 天涵盖 D-7，缺少权重时两者都是未知。缩到 7 天，保留降序并恢复真实比率。
     unknown = sort(box, "buy_box", True, [A, B])
     assert [row["buy_box"] for row in unknown] == [None, None]
