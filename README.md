@@ -65,7 +65,7 @@ curl -fL "$base/SHA256SUMS.txt" -o SHA256SUMS.txt &&
 grep '  IvyeaOps-v1\.14\.1\.zip$' SHA256SUMS.txt | sha256sum -c - &&
 unzip IvyeaOps-v1.14.1.zip &&
 cd IvyeaOps &&
-IVYEA_GH_PROXY=none bash scripts/install.sh &&
+IVYEA_GH_PROXY=none IVYEA_GH_PROXY=none bash scripts/install.sh &&
 bash scripts/start.sh
 ```
 
@@ -73,7 +73,9 @@ bash scripts/start.sh
 
 ### 登录与第一次查询
 
-打开 `http://127.0.0.1:8001`，用 `admin` 和安装时的密码登录。Windows x64 首启会在桌面和 `data/IvyeaOps 登录信息.txt` 生成登录信息，请妥善保管。先到 **本机数据仓 → 查数据 → 演示**，看来源和采集时间。再按需要配置模型地址、名称和密钥。跨电脑只读查询可选用 [Windows 助手](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.1/Ivyea-Windows-Local.zip)和[数据仓指南](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.1/Ivyea-Warehouse-Guide.pdf)。直接在工作台授权无需助手。
+打开 `http://127.0.0.1:8001`，用 `admin` 和安装时的密码登录。Windows x64 首次启动后，在解压目录的 `data/IvyeaOps 登录信息.txt` 查初始密码，桌面上也可能有副本。macOS 在 Finder 中对应用选择「显示包内容」，查看 `Contents/Resources/data/IvyeaOps 登录信息.txt`。请妥善保管登录文件，替换应用包前先备份。
+
+先到 **本机数据仓 → 查数据 → 演示**，看来源和采集时间。再按需要配置模型地址、名称和密钥。跨电脑只读查询可选用 [Windows 助手](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.1/Ivyea-Windows-Local.zip)和[数据仓指南](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.1/Ivyea-Warehouse-Guide.pdf)。直接在工作台授权无需助手。
 
 [部署指南](https://ivyea.com/deploy.html) · [Windows 安装](docs/windows-install.md) · [服务器与 HTTPS](docs/INSTALL.md) · [排障](docs/TROUBLESHOOTING.md) · [其他版本](https://github.com/Hector-xue/IvyeaOps/releases)
 

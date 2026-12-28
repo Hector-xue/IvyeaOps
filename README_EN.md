@@ -65,7 +65,7 @@ curl -fL "$base/SHA256SUMS.txt" -o SHA256SUMS.txt &&
 grep '  IvyeaOps-v1\.14\.1\.zip$' SHA256SUMS.txt | sha256sum -c - &&
 unzip IvyeaOps-v1.14.1.zip &&
 cd IvyeaOps &&
-IVYEA_GH_PROXY=none bash scripts/install.sh &&
+IVYEA_GH_PROXY=none IVYEA_GH_PROXY=none bash scripts/install.sh &&
 bash scripts/start.sh
 ```
 
@@ -73,7 +73,9 @@ Set the admin password in the terminal, or press Enter to generate one and save 
 
 ### Sign in and run a query
 
-Open `http://127.0.0.1:8001` and sign in as `admin` with the installation password. On first launch the Windows x64 bundle saves login details on the desktop and in `data/IvyeaOps 登录信息.txt`. Keep both copies private. Try the demo under **Local warehouse → Query** to inspect data sources and collection times. Configure a model endpoint, model name and key when needed. The [Windows helper](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.1/Ivyea-Windows-Local.zip) and [warehouse guide](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.1/Ivyea-Warehouse-Guide.pdf) are for optional read-only queries across computers. You can authorize accounts directly in the workspace.
+Open `http://127.0.0.1:8001` and sign in as `admin` with the installation password. After first launch on Windows x64, check `data/IvyeaOps 登录信息.txt` in the extracted folder. There may also be a desktop copy. On macOS, choose **Show Package Contents** in Finder and look in `Contents/Resources/data/IvyeaOps 登录信息.txt`. Protect these files and back up before replacing the app bundle.
+
+Try the demo under **Local warehouse → Query** to inspect data sources and collection times. Configure a model endpoint, model name and key when needed. The [Windows helper](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.1/Ivyea-Windows-Local.zip) and [warehouse guide](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.1/Ivyea-Warehouse-Guide.pdf) are for optional read-only queries across computers. You can authorize accounts directly in the workspace.
 
 [Deployment guide](https://ivyea.com/deploy.html?lang=en) · [Windows setup](docs/windows-install.md) · [Server and HTTPS](docs/INSTALL.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Other releases](https://github.com/Hector-xue/IvyeaOps/releases)
 
