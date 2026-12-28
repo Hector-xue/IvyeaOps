@@ -1,0 +1,77 @@
+name: Phase 8B offline long tables and native deltas
+on:
+  push:
+    branches: [qa/phase8b-20261228]
+    paths: ['.github/workflows/phase8b-capacity.yml', 'docs/qa-audit/checks/sprite_capacity.py']
+permissions:
+  contents: read
+env:
+  IVYEA_AGENT_REF: f26a956658c9fb43c89d1987c8bb9eed076203f7
+  IVYEA_AGENT_AUTO_START: '0'
+  IVYEA_AGENT_URL: http://127.0.0.1:9
+  PYTHONUTF8: '1'
+jobs:
+  tables:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Install the same dependencies for both revisions
+        run: |
+          python -m pip install -r server/requirements.txt -r docs/qa-audit/checks/requirements.txt "git+https://github.com/Hector-xue/ivyea-agent.git@$IVYEA_AGENT_REF"
+          python -m pip check
+          python -IB - <<'PY'
+          import importlib.metadata as m, json, os
+          p=m.distribution("ivyea-agent")
+          assert p.version=="1.17.2" and json.loads(p.read_text("direct_url.json"))["vcs_info"]["commit_id"]==os.environ["IVYEA_AGENT_REF"]
+          PY
+          google-chrome --version
+          mkdir "$RUNNER_TEMP/before"
+          git archive 629380724eda97664e810d5ef4d26de3ddda5708 server | tar xf - -C "$RUNNER_TEMP/before"
+      - name: Compare reverse keywords
+        run: |
+          python -IB docs/qa-audit/checks/sprite_capacity.py "$RUNNER_TEMP/before" reverse "$RUNNER_TEMP/old-r"
+          python -IB docs/qa-audit/checks/sprite_capacity.py . reverse "$RUNNER_TEMP/new-r"
+          cmp "$RUNNER_TEMP/old-r" "$RUNNER_TEMP/new-r"
+      - name: Compare category ranks
+        if: always()
+        run: |
+          python -IB docs/qa-audit/checks/sprite_capacity.py "$RUNNER_TEMP/before" rank "$RUNNER_TEMP/old-c"
+          python -IB docs/qa-audit/checks/sprite_capacity.py . rank "$RUNNER_TEMP/new-c"
+          cmp "$RUNNER_TEMP/old-c" "$RUNNER_TEMP/new-c"
+  portable:
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-26, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Verify paired installation
+        shell: bash
+        run: |
+          python -m pip install -r server/requirements.txt -r docs/qa-audit/checks/requirements.txt "git+https://github.com/Hector-xue/ivyea-agent.git@$IVYEA_AGENT_REF"
+          python -m pip check
+          python -IB - <<'PY'
+          import importlib.metadata as m, json, os
+          p=m.distribution("ivyea-agent")
+          assert p.version=="1.17.2" and json.loads(p.read_text("direct_url.json"))["vcs_info"]["commit_id"]==os.environ["IVYEA_AGENT_REF"]
+          PY
+          python -IB docs/qa-audit/checks/image_surface.py
+      - name: Run changed cross-platform checks and verify no skips
+        working-directory: server
+        shell: bash
+        run: |
+          python -m pytest -q --timeout=120 --tb=short --junitxml=portable.xml tests/test_bi_two_periods.py tests/test_ops_tool_discovery.py tests/test_desk.py tests/test_migration_audit.py tests/test_data_gateway.py -k 'two_periods or tool_discovery or test_desk or migration_audit or paired_batch'
+          python ../docs/qa-audit/checks/gate.py junit portable.xml
