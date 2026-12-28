@@ -2974,3 +2974,95 @@ def test_profit_cards_include_unassigned_costs_once_per_shop_and_currency():
     assert other["sales"] is None and other["profit"] == -1
     assert profit["summary"] == {"asins": 1, "losing": 0, "stores": 3}
     assert profit["without_asin"] == 4 and profit["rows"][0]["profit"] == 20
+
+
+@pytest.mark.parametrize("phase", ["queued", "running", "locked", "replaced"])
+def test_paired_task_stop_rechecked_before_poll_and_finish(env, http, phase):
+    from app.services.data_gateway import refresh
+
+    member.configure(WEB, enabled=True, node=env.node["id"], cap=None, approved=True, actor="admin", on_demand=True)
+    key = {"scope": "paired_asin", "site": "US", "revision": member.permission(WEB)["rev"]}
+    submit = {**key, "action": "paired_batch", "items": [ASIN]}
+    assert http.post("/api/data-sources/refresh", json=submit).json()["status"] == "queued"
+
+    async def run():
+        runner = asyncio.create_task(refresh.run(refresh._claim(WEB, time.time())))
+        for _ in range(100):
+            tasks = queue.list_tasks(limit=1)
+            if tasks:
+                break
+            await asyncio.sleep(.01)
+        task, = tasks
+        if phase != "queued":
+            claimed = desk._claim(env.node)
+            assert set(claimed["params"]) == {"site", "kind", "query", "expires"}
+            desk.report(env.node, task["id"], "start", {})
+        if phase == "locked":
+            for locked in (True, False):
+                desk.hello(env.node, {"types": ["member.sellersprite"], "member_scopes": ["sellersprite:asin:US"],
+                                      "locked": locked})
+        else:
+            refresh.change(**key, action="stop")
+            if phase == "replaced":
+                refresh.change(**submit, actor="admin")
+        if phase == "queued":
+            assert desk._claim(env.node) is None
+        else:
+            done(env, task)
+        assert desk.detail(task["id"])["status"] == "cancelled"
+        assert desk.detail(task["id"])["result"] is None
+        await asyncio.wait_for(runner, 3)
+        assert not store.get(cache.address(WEB, key["revision"], routing.ASIN, ASIN, "US")[0])
+        assert member.permission(WEB)["enabled"]
+
+    asyncio.run(run())
+
+
+def test_paired_stop_after_reservation_prevents_enqueue(env, http, monkeypatch):
+    from app.services.data_gateway import refresh
+
+    member.configure(WEB, enabled=True, node=env.node["id"], cap=None, approved=True, actor="admin", on_demand=True)
+    key = {"scope": "paired_asin", "site": "US", "revision": member.permission(WEB)["rev"]}
+    body = {**key, "action": "paired_batch", "items": [ASIN]}
+    assert http.post("/api/data-sources/refresh", json=body).json()["status"] == "queued"
+    reserve = member._reserve
+
+    def interrupt(*args):
+        claim_id = reserve(*args)
+        refresh.change(**key, action="stop")
+        return claim_id
+
+    monkeypatch.setattr(member, "_reserve", interrupt)
+    asyncio.run(refresh.run(refresh._claim(WEB, time.time())))
+    assert refresh.get("paired_asin", "US")["status"] == "stopped"
+    assert not queue.list_tasks(limit=1)
+    assert member.permission(WEB)["enabled"]
+
+
+def test_paired_assignment_expires_with_batch_and_requires_dispatch(env, http, monkeypatch):
+    from app.services.data_gateway import refresh, sprite_batch, state
+
+    member.configure(WEB, enabled=True, node=env.node["id"], cap=None, approved=True, actor="admin", on_demand=True)
+    rev = member.permission(WEB)["rev"]
+    body = {"scope": "paired_asin", "site": "US", "revision": rev, "action": "paired_batch", "items": [ASIN]}
+    monkeypatch.setattr(sprite_batch, "LIFETIME", 30)
+    assert http.post("/api/data-sources/refresh", json=body).json()["status"] == "queued"
+
+    async def run():
+        job = refresh._claim(WEB, time.time())
+        runner = asyncio.create_task(refresh.run(job))
+        for _ in range(100):
+            tasks = queue.list_tasks(limit=1)
+            if tasks:
+                break
+            await asyncio.sleep(.01)
+        task, = tasks
+        assert task["params"]["expires"] == int(job["batch"]["start"] + 30)
+        with state.db(True) as c:
+            c.execute("UPDATE dispatch SET status='cancelled' WHERE task=?", (task["id"],))
+        assert desk._claim(env.node) is None
+        assert desk.detail(task["id"])["status"] == "cancelled"
+        await asyncio.wait_for(runner, 3)
+        assert not store.get(cache.address(WEB, rev, routing.ASIN, ASIN, "US")[0])
+
+    asyncio.run(run())

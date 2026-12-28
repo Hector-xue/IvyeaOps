@@ -2671,6 +2671,7 @@
    "site",
    "revision",
    "action",
+   "items",
    "clock",
    "zone"
   ],

@@ -217,7 +217,7 @@ def _configure(source, enabled, node, cap, approved, actor, on_demand, encrypted
     return rev
 
 
-def _start(source, cfg, kind, query, site, actor, shop=""):
+def _start(source, cfg, kind, query, site, actor, shop="", *, paired_job=None):
     task_type = registered(source)
     now = time.time()
     if cfg["node"] == BUILTIN:
@@ -233,9 +233,11 @@ def _start(source, cfg, kind, query, site, actor, shop=""):
         params = {"query": query, "site": site, "kind": kind, "expires": int(now + TIMEOUT)}
         if source == routing.LX:
             params["shop"] = store_item.validate(shop)
-        task = desk.create(
-            task_type, params, node_id=node["id"], by=actor, title=f"{ALL[source]} · {site} · {query[:60]}"
-        )
+        title = f"{ALL[source]} · {site} · {query[:60]}"
+        if paired_job is not None:
+            from . import sprite_batch
+            return claim, sprite_batch.enqueue(paired_job, claim, params, title)
+        task = desk.create(task_type, params, node_id=node["id"], by=actor, title=title)
         with _db(True) as c:
             n = c.execute(
                 "UPDATE dispatch SET task=? WHERE id=? AND status='running'", (task["id"], claim)
@@ -246,7 +248,7 @@ def _start(source, cfg, kind, query, site, actor, shop=""):
     except Exception:
         if task:
             desk.cancel(task["id"], "system")
-        _end(source, cfg, claim, "派发失败，请核对节点")
+        _end(source, cfg, claim, "派发失败，请核对节点", revoke=paired_job is None)
         raise ServiceError(409, "会员任务未能派发") from None
 
 
@@ -488,14 +490,14 @@ async def listing_page(grant, read, *, timeout=TIMEOUT):
     return await _browser(routing.LX, grant, claim, read, timeout)
 
 
-async def fetch(source, cfg, kind, query, site, actor, shop="", *, lookup=None, paired_check=None):
+async def fetch(source, cfg, kind, query, site, actor, shop="", *, lookup=None, paired_check=None, paired_job=None):
     if site not in SITES or kind not in {"asin", "keyword"} or re.search(r"@|https?://|[,，;]", query, re.I):
         raise ServiceError(422, "网页一次只支持一个 ASIN 或关键词")
     if source == routing.LX:
         store_item.validate(shop)
     if paired_check:
         paired_check()
-    claim, tid = _start(source, cfg, kind, query, site, actor, shop)
+    claim, tid = _start(source, cfg, kind, query, site, actor, shop, paired_job=paired_job)
     if tid is None:
         def read(session, check):
             reader = lookup or site_browser.lookup
@@ -515,6 +517,8 @@ async def fetch(source, cfg, kind, query, site, actor, shop="", *, lookup=None, 
                 data = sanitize(source, kind, query, site, task["result"], shop)
                 error = ""
                 break
+            if paired_check and task["status"] in {"cancelled", "expired"}:
+                raise web_query.ReadUnavailable(409, "配对任务已取消或到期，已停止批次", "batch")
             if task["status"] in {"failed", "expired", "cancelled", "suspended"}:
                 raise ServiceError(409, task.get("error") or "电脑任务已停止")
             await asyncio.sleep(0.5)

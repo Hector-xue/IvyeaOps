@@ -92,6 +92,18 @@ def _active(node: Dict[str, Any]) -> Dict[str, Any]:
     return live
 
 
+def _batch_active(task):
+    # Batch identity is server-only. Legacy single-item assignments have no batch.
+    if "_batch_run" not in task["params"]:
+        return True
+    from app.services.data_gateway import sprite_batch
+    return sprite_batch.active_task(task)
+
+
+def _public_params(task):
+    return {k: v for k, v in (task.get("params") or {}).items() if k != "_batch_run"}
+
+
 def _stop_unlicensed(task, info):
     """Member reads require the original station, query kind and an unexpired assignment."""
     if not task["type"].startswith("member.") or machine.is_final(task["status"]):
@@ -101,8 +113,9 @@ def _stop_unlicensed(task, info):
     scope = f"{kind}:{params.get('kind')}:{params.get('site')}"
     if type(params.get("expires")) is not int or params["expires"] <= time.time():
         _move(task, "expire", finished_at=time.time(), error="会员查询已到期")
-    elif task["type"] not in info.get("types", []) or scope not in info.get("member_scopes", []):
-        _move(task, "cancel", cancel=1, finished_at=time.time(), error="电脑已关闭此会员查询范围")
+    elif (info.get("locked") or task["type"] not in info.get("types", [])
+          or scope not in info.get("member_scopes", []) or not _batch_active(task)):
+        _move(task, "cancel", cancel=1, finished_at=time.time(), error="电脑锁屏、批次已停止或会员查询范围已关闭")
     else:
         return False
     return True
@@ -118,7 +131,7 @@ def _claim(node):
         return None
     if t and store.set_status(t["id"], "queued", machine.step("queued", "dispatch"),
                               node_id=node["id"], dispatched_at=time.time(), error=None):
-        return {k: t[k] for k in ("id", "type", "params", "title")}
+        return {"id": t["id"], "type": t["type"], "params": _public_params(t), "title": t["title"]}
     return None
 
 
@@ -266,13 +279,18 @@ def finish(node: Dict[str, Any], task_id: str, ok: bool, result: Any = None, err
 # ── 管理端 ──────────────────────────────────────────────────────────────────
 
 @store.atomic
-def create(type_key: str, params: Dict[str, Any], *, node_id: str = "", title: str = "", by: str = "") -> Dict[str, Any]:
+def create(type_key: str, params: Dict[str, Any], *, node_id: str = "", title: str = "", by: str = "",
+           batch_run: str = "") -> Dict[str, Any]:
     try:
         clean = task_types.clean(type_key, params)
     except task_types.TaskTypeError as exc:
         raise DeskError(400, str(exc)) from None
     if node_id and not any(n["id"] == node_id for n in store.list_nodes()):
         raise DeskError(404, "没有这台电脑")
+    if batch_run:
+        if type_key != "member.sellersprite" or not re.fullmatch(r"[a-f0-9]{20}", batch_run):
+            raise DeskError(400, "配对批次标识无效")
+        clean["_batch_run"] = batch_run
     t = task_types.TYPES[type_key]
     task_id = store.add_task(type_key, clean, node_id=node_id, title=title or _title(t, clean), created_by=by)
     return task_view(store.get_task(task_id))
@@ -367,7 +385,7 @@ def task_view(t: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         return {}
     keys = ("id", "node_id", "type", "params", "status", "title", "created_by", "created_at", "updated_at",
             "dispatched_at", "started_at", "finished_at", "result", "error")
-    return {k: t.get(k) for k in keys}
+    return {**{k: t.get(k) for k in keys}, "params": _public_params(t)}
 
 
 def tasks(limit: int = 50) -> List[Dict[str, Any]]:
