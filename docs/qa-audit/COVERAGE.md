@@ -1,5 +1,14 @@
 # 变更与覆盖
 
+## 2026-12-28 第九阶段
+
+[决策与边界](../decisions/0133-release-evidence.md)。本轮只计本轮有证据的链路，详见 [QA 报告](https://github.com/Hector-xue/IvyeaOps/blob/qa/quality-audit-20261225/docs/qa-audit/phase9/FINAL_RELEASE_REVIEW.md)。
+
+- AGENT-09 由 test_adapter_codex_terminal、test_business_mcp 及隔离任务台实测覆盖。验证状态探测、慢启动、只读声明、分页、终稿与重开。合成题与匿名样本分列。
+- ADS-09 由 test_ad_evidence、test_agent_report_inputs、test_web_operations、test_keyword_strategy 覆盖。跨页变化、无证金额与归因、失效工单分开判定。合成窗口不证明供应商结清。
+- HIST-OLD-03 和 AUD-01 见 test_cold_reconciliation、test_data_generation、test_backup_restore 及 cold_upgrade.py。已拦截部分回退和撤权后操作。独立介质和同权旧端覆盖仍需实证。
+- PAIR-09 在 test_policy.py 校验版本相同但来源漂移等负控。正式发布仍要求稳定标签、实装校验和通过的依赖与镜像扫描。未签发发行物。
+
 ## 2026-12-28 第八阶段 C
 
 - [按轮授权](../decisions/0132-scoped-business-mcp.md)见 test_business_mcp、test_business_samples、test_shared_layer、test_adapter_codex_terminal、test_console_bridge、test_schedules 和 test_skill_terminal_receipts。真实无登录 CLI 互操作见 checks/codex_transport.py，合成界面见 checks/console_ui.py。两者都不测试模型推理。独立经营题见 [自主验收题](./GLOBAL_AGENT_CASES.md)。
