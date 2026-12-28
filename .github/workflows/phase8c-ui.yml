@@ -1,0 +1,65 @@
+name: Phase 8C browser and history
+on:
+  push:
+    branches: [qa/phase8c-20261228]
+    paths: ['server/**', 'client/**', '.github/workflows/phase8c-ui.yml', 'docs/qa-audit/checks/paired_ui.py', 'docs/qa-audit/checks/console_ui.py']
+permissions:
+  contents: read
+env:
+  IVYEA_AGENT_REF: f26a956658c9fb43c89d1987c8bb9eed076203f7
+  IVYEA_AGENT_AUTO_START: '0'
+  IVYEA_AGENT_URL: http://127.0.0.1:9
+  PYTHONUTF8: '1'
+jobs:
+  metrics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Browser and isolated application build
+        run: |
+          python -m pip install -r server/requirements.txt -r docs/qa-audit/checks/requirements.txt "git+https://github.com/Hector-xue/ivyea-agent.git@$IVYEA_AGENT_REF"
+          python -m pip check
+          python -IB - <<'PY'
+          import importlib.metadata as m, json, os
+          p=m.distribution("ivyea-agent")
+          assert p.version=="1.17.2" and json.loads(p.read_text("direct_url.json"))["vcs_info"]["commit_id"]==os.environ["IVYEA_AGENT_REF"]
+          PY
+          sudo apt-get update -qq
+          sudo apt-get install -y fonts-noto-cjk fonts-noto-cjk-extra
+          cd client
+          npm ci --no-audit
+          npm run build
+          node_modules/.bin/vite build --config vite.harness.config.ts --outDir "$RUNNER_TEMP/bundle"
+      - name: Run metric, scope, browser and export checks
+        run: bash docs/qa-audit/checks/run.sh metrics "$RUNNER_TEMP/metrics"
+      - name: Campaign versus keyword dates and currency
+        if: always()
+        run: |
+          rc=0
+          python docs/qa-audit/checks/agent_ui.py --bundle "$RUNNER_TEMP/bundle" --output "$RUNNER_TEMP/agent-ui" > "$RUNNER_TEMP/agent-log" 2>&1 || rc=$?
+          grep -E '^PASS |agent_ui.py.*, line |^\w*Error:' "$RUNNER_TEMP/agent-log" | tail -22
+          exit "$rc"
+      - name: Pairing control in the React application
+        if: always()
+        run: python docs/qa-audit/checks/paired_ui.py --bundle "$RUNNER_TEMP/bundle" --output "$RUNNER_TEMP/paired-ui"
+      - name: Workbench, console and history on desktop and mobile
+        if: always()
+        run: python docs/qa-audit/checks/console_ui.py --bundle "$RUNNER_TEMP/bundle" --output "$RUNNER_TEMP/console-ui"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: synthetic-business-screens
+          retention-days: 5
+          path: |
+            ${{ runner.temp }}/metrics/**/*.png
+            ${{ runner.temp }}/metrics/**/*.xml
+            ${{ runner.temp }}/agent-ui/**/*.png
+            ${{ runner.temp }}/paired-ui/**/*.png
+            ${{ runner.temp }}/console-ui/**/*.png

@@ -208,6 +208,25 @@ export function stepFromEvent(ev: IvyeaStepEvent): ConsoleStep {
   if (ev.name === "mcp_call_tool" || ev.phase === "mcp") {
     const server = ev.server || String(args.server || "");
     const toolName = ev.tool || String(args.tool || "");
+    // 活动栏的第一列只容纳四个汉字。服务名固定，用户需要先看到查了什么、查哪一段。
+    if (/^ivyea-ops(?:-task\d*)?$/.test(server) && toolName) {
+      const labels: Record<string, string> = {
+        bi_query: "经营查询", bi_margin_diagnosis: "毛利诊断", bi_status: "数据状态",
+        store_profit: "利润查询", store_inventory: "库存查询", keyword_strategy: "关键词策略",
+        lingxing_read: "领星取数", lingxing_datasets: "数据目录", lingxing_dashboard: "领星看板",
+        ivyea_ops_read_result: "读取结果", ivyea_ops_task: "领取任务",
+        ivyea_datasource_call: "来源查询", ivyea_datasource_tools: "来源工具",
+      };
+      const fields = (args.arguments || args) as Record<string, unknown>;
+      const range = [fields.start, fields.end].filter(v => typeof v === "string" && v).join(" 至 ");
+      const info = opsToolIndex[toolName];
+      const label = Object.prototype.hasOwnProperty.call(labels, toolName) ? labels[toolName] : undefined;
+      return {
+        ...base, phase: "mcp", icon: PHASE_ICONS.mcp, server,
+        title: label || info?.title || "共享工具",
+        detail: [toolName, range, summarizeArgs(fields, ["server"]), server].filter(Boolean).join(" · "),
+      };
+    }
     return {
       ...base,
       phase: "mcp",

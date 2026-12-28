@@ -128,6 +128,16 @@ def verify(engine, out):
                     assert any(step["name"] == "bi_query" and step["status"] == "ok" for step in history["steps"])
                     page.goto(origin + "/console?session=" + sid)
                     expect(page.locator("body")).to_contain_text(text)
+                    line = page.locator(".af-line").filter(has_text="经营查询").first
+                    expect(line).to_be_visible()
+                    expect(line).to_contain_text("bi_query")
+                    assert line.locator(".af-kind").evaluate("el => el.scrollWidth <= el.clientWidth+1")
+                    assert line.locator(".af-text").evaluate("el => el.clientWidth > 75")
+                    line.click()
+                    arguments = page.locator(".af-args").first
+                    expect(arguments).to_contain_text("2026-11-08")
+                    expect(arguments).to_contain_text("2026-11-14")
+                    expect(arguments).to_contain_text("41")
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
                     print("PASS console transport and history", width, flush=True)
                 finally:
