@@ -17,11 +17,11 @@ def periods(monkeypatch, tmp_path):
     warehouse.save_stores([{"sid": sid, "name": str(sid), "country": "US"} for sid in (1, 2)])
     for n in range(1, 5):
         day = f"2025-03-{n:02}"
-        row = dict(asin="B00000001A", parent_asin="P9" if n < 4 else "P1",
-                   item_name="Z" if n < 4 else "A", image="old" if n < 4 else "new",
-                   amount=10*n, volume=n, order_items=1, sessions_total=10,
-                   clicks=2*n, impressions=100, spend=n, ad_order_quantity=1,
-                   predict_gross_profit=5-n, return_count=int(n == 4), return_goods_count=0)
+        row = {"asin": "B00000001A", "parent_asin": "P9" if n < 4 else "P1",
+                   "item_name": "Z" if n < 4 else "A", "image": "old" if n < 4 else "new",
+                   "amount": 10*n, "volume": n, "order_items": 1, "sessions_total": 10,
+                   "clicks": 2*n, "impressions": 100, "spend": n, "ad_order_quantity": 1,
+                   "predict_gross_profit": 5-n, "return_count": int(n == 4), "return_goods_count": 0}
         for _ in range(2):
             warehouse.replace_day(1, day, "USD", [row])
     return ("asin", "2025-03-03", "2025-03-04", [1])
@@ -50,8 +50,8 @@ def test_export_distinguishes_ad_click_conversion_from_sessions(periods):
 def test_agent_can_distinguish_growth_from_declining_profit_without_a_second_scope(periods):
     view, start, end, _ = periods
     def ask(ids):
-        result = asyncio.run(ops.call_tool("bi_query", dict(source="api", sids=ids, view=view,
-                              start=start, end=end), principal={"role": "admin", "id": "admin"}))
+        result = asyncio.run(ops.call_tool("bi_query", {"source": "api", "sids": ids, "view": view,
+                              "start": start, "end": end}, principal={"role": "admin", "id": "admin"}))
         assert result["ok"]
         return result["result"]
     out = ask("1")
@@ -69,4 +69,4 @@ def test_agent_can_distinguish_growth_from_declining_profit_without_a_second_sco
 
 @pytest.mark.parametrize("clicks,orders,expected", [(0, 1, None), (None, 1, None), (1, None, None), (5, 0, 0)])
 def test_ad_cvr_preserves_missing_zero_and_invalid_denominators(clicks, orders, expected):
-    assert query.derive(dict(clicks=clicks, ad_order_quantity=orders))["ad_cvr"] == expected
+    assert query.derive({"clicks": clicks, "ad_order_quantity": orders})["ad_cvr"] == expected
