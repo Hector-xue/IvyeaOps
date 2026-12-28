@@ -26,7 +26,7 @@ def seed(wh):
             row.update(asin=name, parent_asin="B00000000P", amount=sales, net_amount=sales,
                        volume=units, order_items=units-1, spend=cost, ads_sp_cost=cost,
                        ad_sales_amount=ad_sales, ad_order_quantity=2, clicks=20, impressions=400,
-                       sessions_total=50, page_views_total=70, buy_box_percentage=95,
+                       sessions_total=50, page_views_total=70, buy_box_percentage=.95,
                        predict_gross_profit=gross, gross_profit=settled, return_count=refunds,
                        return_goods_count=returns, afn_fulfillable_quantity=stock)
             rows.append(row)
@@ -44,7 +44,7 @@ CASES = [
 ]
 
 
-async def exercise(root):
+async def exercise(root, password):
     from app.main import app
     from app.services import ivyea_ops_tools as tools
     from app.core import security, hub_settings
@@ -63,7 +63,7 @@ async def exercise(root):
             await asyncio.sleep(.1)
         assert server.started
         async with httpx.AsyncClient(base_url=origin, headers={"Origin": origin}, trust_env=False) as c:
-            res = await c.post("/api/auth/login", json={"username": "admin", "password": os.environ["ADMIN_PASSWORD"]})
+            res = await c.post("/api/auth/login", json={"username": "admin", "password": password})
             assert res.is_success, res.status_code
             cookie = c.cookies.get(settings.session_cookie_name)
             user = security.require_user_info(cookie)
@@ -131,4 +131,4 @@ if __name__ == "__main__":
                           ADMIN_PASSWORD=secrets.token_hex(20), IVYEA_OPS_SECRET=secrets.token_hex(32),
                           IVYEA_OPS_COOKIE_NAME="blind_qa", IVYEA_OPS_COOKIE_SECURE="false",
                           IVYEA_OPS_ALLOWED_ORIGINS="http://127.0.0.1:18833", IVYEA_OPS_LOG_FILE="0")
-        asyncio.run(exercise(Path(folder)))
+        asyncio.run(exercise(Path(folder), os.environ["ADMIN_PASSWORD"]))
