@@ -13,7 +13,7 @@ import uvicorn
 
 async def check(root):
     from app.core.config import settings
-    from app.core import security, hub_settings
+    from app.core import security, hub_settings, audit
     from app.services.agent_backends import ops_port, registry, codex
     from app.services.bi import warehouse
     from app.services.shared_layer import business
@@ -21,6 +21,8 @@ async def check(root):
     from business_model import seed
 
     assert settings.data_dir == root / "data"
+    audit.init_db()
+    (root / 'cli').mkdir(mode=0o700)
     hub_settings.save({"global_agent": "codex", "bi_currency": "USD"})
     seed(warehouse)
     engine = registry.current()
