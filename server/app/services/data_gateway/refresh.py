@@ -13,7 +13,7 @@ from app.core.errors import ServiceError
 from app.services import warehouse
 from . import market_board, member, performance, products, routing, service, shop_reports, sprite_research, state, views
 from .web_query import ReadUnavailable
-from . import sprite_batch
+from . import sprite_batch, sprite_dispatch
 
 logger = logging.getLogger(__name__)
 SOURCES = (member.SPRITE, routing.LX)
@@ -79,7 +79,7 @@ def change(scope, site, revision, action, clock="08:00", zone="UTC", query="", c
     if scope in sprite_batch.METHODS:
         if query or category_path:
             raise ServiceError(422, "配对批次只接收所列单品或单词")
-        sprite_batch.change(scope, site, revision, action, items, actor)
+        sprite_dispatch.change(scope, site, revision, action, items, actor)
         return get(scope, site)
     if items is not None or action == "paired_batch":
         raise ServiceError(422, "请明确选择配对电脑批次")
@@ -264,7 +264,7 @@ def targets(job):
     from app.services.watchlist import asins, keywords
 
     if job["scope"] in sprite_batch.METHODS:
-        return sprite_batch.targets(job)
+        return sprite_dispatch.targets(job)
     if job["scope"] in ("listing", performance.SCOPE, *shop_reports.SYNC_KINDS):
         return [None]
     if job["scope"] == "market":
@@ -298,7 +298,7 @@ async def run(job):
                 with state.db() as c:
                     cfg = member._status(c, source)
                     if paired:
-                        sprite_batch.current(c, job)
+                        sprite_batch.current(c, job, member.desk.nodes)
                     active = c.execute("""SELECT 1 FROM dispatch WHERE source=? AND status='running'
                                           AND started>=?""", (source, time.time()-member.duration(source)-20)).fetchone()
                 if not warehouse.enabled() or not cfg["enabled"] or cfg["rev"] != job["rev"]:
@@ -334,7 +334,7 @@ async def run(job):
                     data = await products.sync(job["rev"], "warehouse-refresh")
                     detail = f"已更新 {data['imported']} 条商品，跳过 {data['skipped']} 条"
                 elif paired:
-                    detail = await sprite_batch.read(job, query)
+                    detail = await sprite_dispatch.read(job, query)
                 elif job["scope"] == "market":
                     message = await market_board.read(job, query)
                     if not failed:

@@ -60,3 +60,26 @@ def db(write=False):
         if write:
             c.execute("BEGIN IMMEDIATE")
         yield c
+
+
+BUILTIN = "workbench-browser"
+SPRITE = "web:sellersprite"
+
+
+def permission_row(c, source):
+    row = c.execute("SELECT * FROM permissions WHERE source=?", (source,)).fetchone()
+    if not row:
+        return {
+            "source": source,
+            "enabled": False,
+            "node": "",
+            "cap": None,
+            "reason": "",
+            "changed": 0,
+            "next": 0,
+            "rev": "",
+            "actor": "",
+            "on_demand": False,
+        }
+    manual = c.execute("SELECT 1 FROM workbench WHERE source=? AND rev=?", (source, row["rev"])).fetchone()
+    return {**dict(row), "cap": None, "enabled": bool(row["enabled"]), "on_demand": bool(row["enabled"] and manual)}

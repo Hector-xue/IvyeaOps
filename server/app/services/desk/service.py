@@ -97,7 +97,7 @@ def _batch_active(task):
     if "_batch_run" not in task["params"]:
         return True
     from app.services.data_gateway import sprite_batch
-    return sprite_batch.active_task(task)
+    return sprite_batch.active_task(task, nodes)
 
 
 def _public_params(task):

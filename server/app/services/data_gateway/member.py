@@ -18,7 +18,7 @@ from app.core.errors import ServiceError
 from app.core import secrets as credentials
 from app.services.desk import service as desk
 from . import accounts, routing, shop as store_item, site_browser, sprite_fields, web_query
-from .state import db as _db, path as _path
+from .state import BUILTIN, SPRITE, permission_row as _get, db as _db, path as _path
 
 logger = logging.getLogger(__name__)
 LABELS = {"web:sellersprite": "卖家精灵网页", "web:helium10": "Helium 10 网页"}
@@ -32,8 +32,6 @@ TERMS_TIMEOUT = 1800
 # 广告明细逐店逐页核对，耗时随店铺数与投放量增长。
 AD_DETAIL_TIMEOUT = 900
 PATH = "/warehouse?tab=connect"
-BUILTIN = "workbench-browser"
-SPRITE = "web:sellersprite"
 ALL = {**LABELS, routing.LX: "领星网页"}
 
 
@@ -41,25 +39,6 @@ def registered(source):
     if source not in ALL:
         raise ServiceError(422, "未登记的会员来源")
     return "member." + source.split(":")[1]
-
-
-def _get(c, source):
-    row = c.execute("SELECT * FROM permissions WHERE source=?", (source,)).fetchone()
-    if not row:
-        return {
-            "source": source,
-            "enabled": False,
-            "node": "",
-            "cap": None,
-            "reason": "",
-            "changed": 0,
-            "next": 0,
-            "rev": "",
-            "actor": "",
-            "on_demand": False,
-        }
-    manual = c.execute("SELECT 1 FROM workbench WHERE source=? AND rev=?", (source, row["rev"])).fetchone()
-    return {**dict(row), "cap": None, "enabled": bool(row["enabled"]), "on_demand": bool(row["enabled"] and manual)}
 
 
 def _grant_state(c, cfg):
@@ -217,7 +196,7 @@ def _configure(source, enabled, node, cap, approved, actor, on_demand, encrypted
     return rev
 
 
-def _start(source, cfg, kind, query, site, actor, shop="", *, paired_job=None):
+def _start(source, cfg, kind, query, site, actor, shop="", *, paired_enqueue=None):
     task_type = registered(source)
     now = time.time()
     if cfg["node"] == BUILTIN:
@@ -234,9 +213,8 @@ def _start(source, cfg, kind, query, site, actor, shop="", *, paired_job=None):
         if source == routing.LX:
             params["shop"] = store_item.validate(shop)
         title = f"{ALL[source]} · {site} · {query[:60]}"
-        if paired_job is not None:
-            from . import sprite_batch
-            return claim, sprite_batch.enqueue(paired_job, claim, params, title)
+        if paired_enqueue is not None:
+            return claim, paired_enqueue(claim, params, title)
         task = desk.create(task_type, params, node_id=node["id"], by=actor, title=title)
         with _db(True) as c:
             n = c.execute(
@@ -248,7 +226,7 @@ def _start(source, cfg, kind, query, site, actor, shop="", *, paired_job=None):
     except Exception:
         if task:
             desk.cancel(task["id"], "system")
-        _end(source, cfg, claim, "派发失败，请核对节点", revoke=paired_job is None)
+        _end(source, cfg, claim, "派发失败，请核对节点", revoke=paired_enqueue is None)
         raise ServiceError(409, "会员任务未能派发") from None
 
 
@@ -490,14 +468,14 @@ async def listing_page(grant, read, *, timeout=TIMEOUT):
     return await _browser(routing.LX, grant, claim, read, timeout)
 
 
-async def fetch(source, cfg, kind, query, site, actor, shop="", *, lookup=None, paired_check=None, paired_job=None):
+async def fetch(source, cfg, kind, query, site, actor, shop="", *, lookup=None, paired_check=None, paired_enqueue=None):
     if site not in SITES or kind not in {"asin", "keyword"} or re.search(r"@|https?://|[,，;]", query, re.I):
         raise ServiceError(422, "网页一次只支持一个 ASIN 或关键词")
     if source == routing.LX:
         store_item.validate(shop)
     if paired_check:
         paired_check()
-    claim, tid = _start(source, cfg, kind, query, site, actor, shop, paired_job=paired_job)
+    claim, tid = _start(source, cfg, kind, query, site, actor, shop, paired_enqueue=paired_enqueue)
     if tid is None:
         def read(session, check):
             reader = lookup or site_browser.lookup
