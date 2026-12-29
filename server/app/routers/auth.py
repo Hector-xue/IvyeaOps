@@ -10,8 +10,11 @@ from pydantic import BaseModel
 from app.core.config import settings
 from app.core.security import (
     ADMIN_ID,
+    admin_credential_version,
     hash_password,
     issue_session,
+    revoke_session,
+    signed_browser_session,
     require_admin,
     require_user,
     require_user_info,
@@ -70,6 +73,14 @@ def _set_cookie(response: Response, token: str) -> None:
     )
 
 
+def _admin_credentials():
+    from app.core import hub_settings as _hs
+    try:
+        return _hs.admin_credentials()
+    except (ValueError, OSError, TypeError) as exc:
+        raise HTTPException(503, "暂时无法核验管理员凭据") from exc
+
+
 class LoginBody(BaseModel):
     username: str            # admin username OR a registered user's email
     password: str
@@ -84,16 +95,17 @@ class LoginOk(BaseModel):
 
 @router.post("/login", response_model=LoginOk)
 def login(body: LoginBody, response: Response, request: Request) -> LoginOk:
-    from app.core import hub_settings as _hs
     key = _client_key(request)
     _login_guard(key)
+    previous = signed_browser_session(request.cookies.get(settings.session_cookie_name, ""))
     account = body.username.strip()
 
     # Admin path (env / hub_settings password).
-    effective_hash = _hs.get("password_hash") or settings.admin_password_hash
+    effective_hash, epoch = _admin_credentials() if account == settings.admin_user else ("", "")
     if account == settings.admin_user and verify_password(body.password, effective_hash):
         _login_ok(key)
-        _set_cookie(response, issue_session(ADMIN_ID, "admin"))
+        _set_cookie(response, issue_session(ADMIN_ID, "admin", previous=previous,
+                                            verified_version=admin_credential_version(effective_hash, epoch)))
         return LoginOk(username=settings.admin_user, role="admin")
 
     # Registered-user path (email + password, must be active).
@@ -103,7 +115,8 @@ def login(body: LoginBody, response: Response, request: Request) -> LoginOk:
         _login_fail(key)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(e))
     _login_ok(key)
-    _set_cookie(response, issue_session(u["id"], u.get("role", "user")))
+    _set_cookie(response, issue_session(u["id"], u.get("role", "user"), previous=previous,
+                                        verified_version=u.credential_version))
     return LoginOk(
         username=u["email"],
         role=u.get("role", "user"),
@@ -127,7 +140,8 @@ def register(body: RegisterBody) -> dict:
 
 
 @router.post("/logout")
-def logout(response: Response) -> dict:
+def logout(request: Request, response: Response) -> dict:
+    revoke_session(signed_browser_session(request.cookies.get(settings.session_cookie_name, "")))
     response.delete_cookie(
         key=settings.session_cookie_name,
         path="/",
@@ -153,13 +167,17 @@ class ChangePasswordBody(BaseModel):
 
 @router.post("/change-password")
 def change_password(body: ChangePasswordBody, _user: str = Depends(require_admin)) -> dict:
-    if not verify_password(body.old_password, settings.admin_password_hash):
+    effective, epoch = _admin_credentials()
+    if not verify_password(body.old_password, effective):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="旧密码错误")
     if len(body.new_password) < 8:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="新密码至少8位")
     new_hash = hash_password(body.new_password)
     from app.core import hub_settings as _hs
-    _hs.save({"password_hash": new_hash})
+    try:
+        _hs.save({"password_hash": new_hash}, expected_password_hash=effective, expected_epoch=epoch)
+    except ValueError as exc:
+        raise HTTPException(409, "管理员凭据已更改，请重新登录") from exc
     settings.admin_password_hash = new_hash
     return {"ok": True}
 

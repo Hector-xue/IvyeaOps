@@ -201,6 +201,7 @@ def test_cancel_kills_the_turn_and_keeps_partial_text(monkeypatch):
     fr = _frames(got)
     assert fr[-1][0] == "cancelled" and fr[-1][1]["text"] == "半截"
     assert fr[-2][0] == "step" and fr[-2][1]["status"] == "error"     # 转圈的那一步收掉
+    assert fr[-2][1]["outcome"] == "cancelled"
     assert not turns.running(prep.session_id) and turns.cancel(prep.session_id) is False
     assert store.detail(prep.session_id)["messages"][-1]["content"] == "半截"
 
@@ -667,3 +668,182 @@ def test_console_brief_follows_the_session_owner(monkeypatch):
     monkeypatch.setattr(registry, "detect", lambda i, **kw: Detection(id=i, label=labels[i], ready=True))
     bare = global_agent.console_brief("")
     assert (bare["chip"], bare["display"]) == ("Claude Code", "Claude Code")   # 不知道模型就写名字
+
+
+@pytest.mark.parametrize("result,expected", [
+    ({"is_error": True, "content": "private"}, "error"),
+    ({"is_error": False, "content": "[工具返回错误]\n{\"ok\":false}"}, "error"),
+    ({"is_error": False, "content": '{"results":[]}'}, "ok"),
+    (None, "unknown"),
+])
+def test_one_shot_tool_state_is_persisted(monkeypatch, result, expected):
+    class Task:
+        id = "codex"
+        async def run_task(self, req):
+            events = [{"type": "tool_use", "name": "mcp_call_tool", "id": "c1", "input": {}}]
+            if result is not None:
+                events.append({"type": "tool_result", "tool_use_id": "c1", **result})
+            return TaskResult(text="回答", events=events)
+
+    _install(monkeypatch, Task(), current="codex")
+    prep = turns.prepare({"message": "核实"}, "owner")
+    frames = _frames(asyncio.run(_collect(prep)))
+    last = [d for n, d in frames if n == "step"][-1]
+    assert last["status"] == expected and last["id"] == "c1"
+    assert store.detail(prep.session_id)["steps"] == [last]
+    with store._conn() as conn:
+        row = conn.execute("SELECT failed, answer FROM ext_turns WHERE session_id=?", (prep.session_id,)).fetchone()
+    assert bool(row["failed"]) == (expected != "ok")
+    assert row["answer"] == "回答"
+
+
+def test_stream_tool_failure_precedes_done(monkeypatch):
+    be = _StreamBackend([{"kind": "tool_start", "name": "ivyea_ops_call_tool", "id": "x"},
+                         {"kind": "tool_end", "id": "x", "ok": True, "content": '{"ok":false,"error":"partial"}'},
+                         {"kind": "done", "text": "部分数据"}])
+    _install(monkeypatch, be)
+    prep = turns.prepare({"message": "查数据"}, "owner")
+    frames = _frames(asyncio.run(_collect(prep)))
+    assert frames[-1][1]["text"] == "部分数据"
+    assert store.detail(prep.session_id)["steps"][0]["status"] == "partial"
+
+
+def test_long_failed_answer_carries_warning_in_next_prompt(monkeypatch):
+    be = _StreamBackend([{"kind": "tool_start", "name": "kb", "id": "x"},
+                         {"kind": "done", "text": "原文" * 3000}])
+    _install(monkeypatch, be)
+    prep = turns.prepare({"message": "查数据"}, "owner")
+    asyncio.run(_collect(prep))
+    assert "核对回执" in F.history_prompt(store.history(prep.session_id), "继续")
+    assert store.detail(prep.session_id)["messages"][-1]["content"] == "原文" * 3000
+
+
+def test_non_streaming_external_turn_keeps_engine_and_rejects_other_owner(monkeypatch, tmp_path):
+    from app.core.errors import ServiceError
+    from app.routers import ivyea_agent as router
+    from app.services import agent_console as ac
+    from app.core import security
+
+    backend = _StreamBackend([{"kind": "done", "text": "答复"}])
+    _route_env(monkeypatch, tmp_path, backend)
+    monkeypatch.setattr(security, "is_admin", lambda: False)
+    monkeypatch.setattr(router.svc, "chat", lambda *a: pytest.fail("不应转给原生服务"))
+    first = router.chat(ac.ChatBody(message="分析"), None, ALICE["email"])
+    assert first["ok"] and first["text"] == "答复"
+    sid = first["session_id"]
+    assert sid.startswith("ext-") and len(backend.reqs) == 1
+    monkeypatch.setattr(turns.registry, "current_id", lambda: "ivyea")
+    second = ac.ChatBody(message="继续", session_id=sid)
+    with pytest.raises(ServiceError) as exc:
+        router.chat(second, None, BOB["email"])
+    assert exc.value.status_code == 403
+    assert router.chat(second, None, ALICE["email"])["ok"]
+    assert len(backend.reqs) == 2 and store.detail(sid)["turns"]["total"] == 2
+
+
+def test_external_nonpersistent_and_tool_free_turns(monkeypatch, tmp_path):
+    from app.routers import ivyea_agent as router
+    from app.services import agent_console as ac
+    from app.services.agent_backends.tuning import Options
+
+    class Backend:
+        def tuning(self, *a, **kw):
+            return Options(("low",), "test", {"test": ("low",)})
+
+        async def run_task(self, req):
+            assert req.model == "test" and not req.persist
+            return TaskResult("工具轮")
+
+        async def generate(self, req):
+            assert not req.retrieval and not req.persist
+            assert req.reasoning_effort == ("low" if req.model else "")
+            yield "纯文本"
+
+    _route_env(monkeypatch, tmp_path, Backend())
+    monkeypatch.setattr(router.svc, "chat", lambda *a: pytest.fail("不应转给原生服务"))
+    for use_tools in (True, False):
+        body = ac.ChatBody(message="分析", model="test", reasoning_effort="low",
+                           use_tools=use_tools, persist=False, inject_retrieval=False)
+        reply = router.chat(body, None, ALICE["email"])
+        assert reply["text"] == ("工具轮" if use_tools else "纯文本")
+    body = ac.ChatBody(message="建议", use_tools=False, persist=False, inject_retrieval=False)
+    assert router.chat(body, None, ALICE["email"]) == {"ok": True, "text": "纯文本"}
+    assert not store.listing(ALICE["email"], False)
+
+
+@pytest.mark.parametrize("server,tid,result,settled", [
+    ("ivyea-ops", "a", {"ok": True, "result": "x" * 3000}, True),
+    ("ivyea-ops", "other", {"ok": True}, False),
+    ("unrelated", "a", {"ok": True}, False),
+    ("ivyea-ops", "a", {"ok": False, "error": "task_not_found"}, False),
+    ("ivyea-ops", "a", {"ok": True, "pending": True, "task_id": "a"}, False),
+    ("ivyea-ops", "a", {"ok": True, "task_id": "other"}, False),
+    ("ivyea-ops", "a", {"data": "malformed"}, False),
+    ("ivyea-ops", "a", {"ok": True}, False),
+    ("ivyea-ops", "a", {"ok": True, "state": "partial", "result": "x" * 3000}, False),
+])
+def test_pending_requires_matching_task_receipt(monkeypatch, tmp_path, server, tid, result, settled):
+    import json
+    from app.routers import ivyea_agent as router
+    from app.services.agent_backends import codex
+
+    class Backend:
+        async def run_task(self, req):
+            ev = codex._Events()
+            for key, source, name, args, data in (
+                ("q1", "ivyea-ops", "bi_query", {}, {"ok": True, "pending": True, "task_id": "a"}),
+                ("q2", "ivyea-ops", "ivyea_ops_task", {"task_id": "a"},
+                 {"ok": True, "pending": True, "task_id": "a"}),
+                ("q3", server, "ivyea_ops_task", {"task_id": tid}, result),
+            ):
+                ev.feed(json.dumps({"type": "item.completed", "item": {
+                    "id": key, "type": "mcp_tool_call", "server": source, "tool": name, "arguments": args,
+                    "status": "completed", "result": {"content": [{"type": "text", "text": json.dumps(data)}]},
+                }}))
+            return TaskResult(text="巡检结束", events=ev.events)
+
+    _route_env(monkeypatch, tmp_path, Backend())
+    result_frame = router.chat(router.ChatBody(message="查数据"), None, ALICE["email"])
+    assert result_frame["ok"] is settled
+    sid = result_frame["session_id"]
+    assert ("核对回执" in store.history(sid)[-1]["content"]) == (not settled)
+    steps = store.detail(sid)["steps"]
+    assert [s["status"] for s in steps[:2]] == (["ok", "ok"] if settled else ["pending", "pending"])
+
+
+def test_large_poll_receipts_match_on_both_claude_paths():
+    import json
+    from app.services.agent_backends.claude import _StreamJson
+    frames = F.TurnFrames("s", "Claude")
+    frames.feed({"kind": "tool_start", "id": "a", "name": "mcp__ops__bi_query"})
+    frames.feed({"kind": "tool_end", "id": "a", "ok": True, "content": {
+        "ok": True, "pending": True, "task_id": "job"}})
+    frames.feed({"kind": "tool_start", "id": "b", "name": "mcp__ops__ivyea_ops_task",
+                 "input": {"task_id": "job"}})
+    result = json.dumps({"result": "detail" * 500, "ok": True, "tool": {"name": "bi_query"}})
+    event = {"type": "user", "message": {"content": [
+        {"type": "tool_result", "tool_use_id": "b", "content": [{"type": "text", "text": result}]}]}}
+    stream = _StreamJson()
+    stream.feed(json.dumps(event))
+    [end] = chat_events(event)
+    assert stream.events[0]["content"] == end["content"] and "detail" not in end["content"]
+    assert [d["status"] for _, d in frames.feed(end)] == ["ok", "ok"]
+
+def test_replay_marks_omissions_and_carries_limited_query_scope():
+    sid = "ext-test-replay"
+    store.ensure_session(sid, "test", ".", "alice")
+    old = store.begin_turn(sid, "oldest")
+    store.finish_turn(sid, old, "old", [])
+    n = store.begin_turn(sid, "比较" + "甲" * 4200 + "仅美国站")
+    query = {"id": "abc", "server": "ivyea-ops-task", "name": "bi_query", "status": "ok",
+             "args": {"start": "2026-12-01", "source": "web", "sids": "1,2", "token": "private",
+                      "q": "exclude"}}
+    steps = [query, {**query, "server": "other", "args": {"source": "foreign"}},
+             {**query, "status": "error", "args": {"source": "failed"}}]
+    answer = "结论" + "乙" * 6000 + "缺少退款凭证"
+    store.finish_turn(sid, n, answer, steps)
+    replay = F.history_prompt(store.history(sid, 1, include_sources=True), "改为英国站")
+    assert all(x in replay for x in ("较早轮次已省略", "比较", "仅美国站", "中间省略", "缺少退款凭证",
+                                     "bi_query", "2026-12-01", "web", "1,2", "改为英国站"))
+    assert all(x not in replay for x in ("oldest", "private", "exclude", "foreign", "failed", answer))
+    assert store.detail(sid)["messages"][-1]["content"] == answer

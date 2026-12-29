@@ -4,19 +4,17 @@ import { lazyRetry } from "../../lib/lazyRetry";
 import { Link, useNavigate, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import KeywordMonitor from "./home/KeywordMonitor";
 import AsinMonitor from "./home/AsinMonitor";
-import WarehouseRefresh from "./home/WarehouseRefresh";
 import AlertStrip from "./home/AlertStrip";
-import CategoryWatch from "./home/CategoryWatch";
 import MarketTraffic from "./home/MarketTraffic";
-import { campaignScopes, type CampaignDays } from "../../api/dataSources";
-import StoreSource, { useStoreSource } from "./home/StoreSource";
+import { historyLabel, campaignScopes, type CampaignDays } from "../../api/dataSources";
+import StoreSource, { useStoreSource, StoreSourceError } from "./home/StoreSource";
 import { LingXingProvider, useLingXing } from "./home/lingxingContext";
 import WebCampaign from "./commerce/WebCampaign";
 import { getDataSource, setDataSource, useWebsiteChoice, dataSourceMeta, useDataSources, type DataSourceId } from "../../lib/dataSource";
 import DataSourcePicker from "../../components/DataSourcePicker";
 import AppDialog from "../../components/AppDialog";
 import MarketplacePicker from "../../components/MarketplacePicker";
-import { Button, Card, EmptyState, MetaItem, PageHeader, Segmented, Select, Skeleton } from "../../components/ds";
+import { Button, Card, EmptyState, MetaItem, Notice, PageHeader, Segmented, Select, Skeleton } from "../../components/ds";
 import { ToastProvider } from "../../components/toast";
 import { useAuth } from "../../App";
 
@@ -164,7 +162,7 @@ function useOpsState() {
  *  哪一环没接上就只说那一环；完整三项放悬浮提示里。 */
 function OpsMeta() {
   const o = useOpsState();
-  if (o.warehouse) return <MetaItem tone={o.warehouse.ready?"good":"idle"}>领星 · {o.warehouse.ready?"已连接":"待登录"}</MetaItem>;
+  if (o.warehouse) return <MetaItem tone="idle">领星 · {o.warehouse.historyOnly?historyLabel(o.warehouse.historyReason):o.warehouse.ready?"本机授权已开启 · 网站会话待验证":"待登录"}</MetaItem>;
   if (!o.status) return null;
   return <MetaItem tone={o.tone} title={o.detail}>领星 · {o.state}</MetaItem>;
 }
@@ -203,7 +201,7 @@ function TicketBadge() {
   return null;
 }
 
-function OpsTabBody({ tab, adsSeg, setAdsSeg, onOpenConfig, focusTicket, onFocusConsumed, onGoTickets }: {
+function OpsTabBody({ tab, adsSeg:requestedSeg, setAdsSeg, onOpenConfig, focusTicket, onFocusConsumed, onGoTickets }: {
   tab: HomeTab;
   adsSeg: AdsSeg;
   setAdsSeg: (s: AdsSeg) => void;
@@ -217,10 +215,12 @@ function OpsTabBody({ tab, adsSeg, setAdsSeg, onOpenConfig, focusTicket, onFocus
 
   const [report,setReport] = useState<"settlement"|"campaign">("campaign");
   const [days,setDays] = useState<CampaignDays>(7);
+  // 旧书签可能指向投放或建议。离线时只挂载同一来源的历史看板。
+  const adsSeg = warehouse?.historyOnly ? "board" : requestedSeg;
   const adScope = warehouse && report==="settlement" ? "settlement" : campaignScopes[days];
   const seg = <>
-    <Segmented<AdsSeg> value={adsSeg} onChange={setAdsSeg}
-      options={[{value:"board",label:"看板"},{value:"suggest",label:"优化建议"},{value:"launch",label:"起步与规则"}]}/>
+    {!warehouse?.historyOnly && <Segmented<AdsSeg> value={adsSeg} onChange={setAdsSeg}
+      options={[{value:"board",label:"看板"},{value:"suggest",label:"优化建议"},{value:"launch",label:"起步与规则"}]}/>}
     {warehouse && adsSeg!=="launch" && <Segmented<"settlement"|"campaign"> value={report} onChange={setReport}
       options={[{value:"campaign",label:"全部活动"},{value:"settlement",label:"商品广告"}]} />}
     {((warehouse && adsSeg!=="launch" && report==="campaign") || (!warehouse && adsSeg==="board")) &&
@@ -228,7 +228,9 @@ function OpsTabBody({ tab, adsSeg, setAdsSeg, onOpenConfig, focusTicket, onFocus
         {value:"1",label:"昨天"},{value:"7",label:"近 7 天"},{value:"14",label:"近 14 天"},{value:"30",label:"近 30 天"},
       ]} />}
   </>;
-  if (warehouse && !warehouse.ready && tab !== "tickets") return <>{warehouse.login}</>;
+  if (warehouse && !warehouse.ready) return <>{warehouse.login}</>;
+  const history = warehouse?.historyOnly && <Notice tone="warn">{historyLabel(warehouse.historyReason)}。同步、分析建议和广告操作已暂停。</Notice>;
+  if (warehouse?.historyOnly && tab==="tickets") return <>{history}<Card><EmptyState icon="lingxing" title="工单已暂停" desc="可在广告看板查看本机已有的活动和投放明细。"/></Card></>;
   if (warehouse && tab === "ads" && adsSeg === "launch" && !new URLSearchParams(location.search).has("flow"))
     return <>{seg}<WebCampaign key={warehouse.revision} version={warehouse.version}/></>;
   if (tab === "ads" && adsSeg === "launch") return <Suspense fallback={<PanelFallback what="广告工具" />}>
@@ -254,13 +256,14 @@ function OpsTabBody({ tab, adsSeg, setAdsSeg, onOpenConfig, focusTicket, onFocus
   }
 
   return (
-    <Suspense key={warehouse?.revision} fallback={<PanelFallback what="面板" />}>
+    <Suspense key={warehouse && warehouse.revision+":"+!!warehouse.historyOnly} fallback={<PanelFallback what="面板" />}>
+      {history}
       {tab === "ads" && (adsSeg === "board" ? <AdsBoard key={warehouse ? warehouse.revision : "api"} lead={seg} scope={adScope} days={days} />
         : <LingXingSuggest key={warehouse ? warehouse.revision : "api"} scope={adScope} lead={seg} storeSid={storeSid} onGoTickets={onGoTickets} />)}
       {tab === "profit" && <ProfitBoard />}
       {tab === "inventory" && <InventoryBoard />}
       {tab === "promo" && <PromoCalendar />}
-      {warehouse && tab!=="tickets" && (tab!=="ads" || adsSeg==="board") &&
+      {warehouse && tab!=="tickets" && tab!=="promo" && (tab!=="ads" || adsSeg==="board") &&
         <StoreReports tab={tab==="inventory"?"fba":tab} warehouse={warehouse}/>}
       {tab === "tickets" && (
         <LingXingOperate focusTicket={focusTicket} onFocusConsumed={onFocusConsumed} />
@@ -314,9 +317,20 @@ function LingXingToolsDialog({ panel, setPanel, onClose }: {
  * 把整串 query 原样搬到正确的那一页 —— 直接 Navigate 会把 panel/focus 等参数丢掉。
  */
 function useWrongSideRedirect(side: TabGroup): string | null {
-  const { search } = useLocation();
+  const { search, hash } = useLocation();
   const params = new URLSearchParams(search);
   const tab = normalizeTab(params.get("tab"));
+  // 在店铺组件挂载前迁移旧书签，避免触发店铺读取或改写上次选中的标签。
+  if (tab === "history") {
+    const tool = TOOL_PANELS.some(([key]) => key === params.get("panel"));
+    const section = params.get("section");
+    params.delete("section");
+    params.delete("tab");
+    if (tool) params.set("tab", "ads");
+    else if (section) params.set("tab", section);
+    const query = params.toString();
+    return (tool ? "/store" : "/bi") + (query ? "?" + query : "") + hash;
+  }
   const belongs = sideOf(tab);
   if (!belongs || belongs === side) return null;
   return (belongs === "ops" ? "/store" : "/dashboard") + search;
@@ -349,15 +363,16 @@ export function Store() {
   return <ToastProvider><StoreLanding /></ToastProvider>;
 }
 
-// 默认沿用已启用的 API。未配置时直接显示网页登录，不启动 API 探测、店铺列表和后台轮询。
+// 先核对当前用户选择，再加载对应店铺和后台轮询。
 function StoreLanding() {
-  const {loading,web,initial}=useStoreSource();
+  const {loading,web,failed,retry}=useStoreSource();
+  if(failed)return <StoreSourceError retry={retry}/>;
   if (loading) return <PanelFallback what="店铺账号" />;
   if (!web) {
     return <LingXingProvider><Cockpit isAdmin side="ops" /></LingXingProvider>;
   }
   return <Suspense fallback={<PanelFallback what="店铺账号" />}>
-    <WarehouseStore initial={initial}><Cockpit isAdmin side="ops" /></WarehouseStore>
+    <WarehouseStore><Cockpit isAdmin side="ops" /></WarehouseStore>
   </Suspense>;
 }
 
@@ -508,7 +523,7 @@ function Cockpit({ isAdmin, side }: {
           // 四个标签都在同一个滚动区里。外壳 .home-cockpit 是 overflow:hidden（为了让经营侧的
           // 广告看板自己管滚动），以前只有「大盘」包了这一层，关键词 / 竞品 / 自有 ASIN 超出一屏
           // 的部分直接被裁掉、滚不动。
-          <div className="home-merged-scroll scroll-thin">
+          <div className="home-merged-scroll scroll-thin" key={`${marketplace}:${dataSource}`}>
             {tab === "keyword" && <KeywordMonitor marketplace={marketplace} dataSource={dataSource} />}
             {tab === "competitor" && (
               <AsinMonitor kind="competitor" marketplace={marketplace} dataSource={dataSource} onChanged={() => setAlertReloadKey((k) => k + 1)} />
@@ -516,19 +531,15 @@ function Cockpit({ isAdmin, side }: {
             {tab === "own" && (
               <AsinMonitor kind="own" marketplace={marketplace} dataSource={dataSource} onChanged={() => setAlertReloadKey((k) => k + 1)} />
             )}
-            {tab === "market" && dataSourceMeta(dataSource, "home").direct &&
-              <WarehouseRefresh scope="market" site={marketplace}/>}
             {tab === "market" && dataSource.startsWith("web:") && !dataSourceMeta(dataSource, "home").direct && (
               <Card><EmptyState icon="report" title="网页来源提供单品和关键词"
                 desc="选择「关键词」「竞品」或「自有 ASIN」查询。大盘需要另一类市场数据。"/></Card>
             )}
-            {tab === "market" && !dataSource.startsWith("web:") && (
+            {tab === "market" && (!dataSource.startsWith("web:") || dataSourceMeta(dataSource, "home").direct) && (
               // 两个组件各自是 .pulse-page（自带 height:100% 的滚动区）。叠在一起要由
               // 外层统一滚，否则就是一页里两个各滚各的框。
               <div className="dsx-stack">
                 <MarketTraffic marketplace={marketplace} dataSource={dataSource} />
-                {/* 原「类目大盘」：一次性的类目快照（头部卖家、价格带），接在趋势下面。 */}
-                <CategoryWatch marketplace={marketplace} dataSource={dataSource} />
               </div>
             )}
           </div>

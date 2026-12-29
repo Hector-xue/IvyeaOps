@@ -630,6 +630,58 @@ def delete_file(path: str, user: str) -> dict[str, Any]:
     return _handle(bf.delete_file, path)
 
 
+def recent_uploads(limit: int) -> dict[str, Any]:
+    """合并旧上传与在当前内核确实已入库的用户卡，拒绝将草稿或已替换的卡当成有效记录。"""
+    from datetime import datetime
+
+    legacy = _handle(bc.list_uploads, limit)
+    if not _ivyea_front_door():
+        return legacy
+    try:
+        # 一次请求取上传历史及活动卡。仅有上传历史可能仍在等确认。
+        data = ia.knowledge_files(limit=200)
+    except ia.IvyeaAgentError:
+        logger.debug("内核上传历史暂不可用，保留本地记录", exc_info=True)
+        return legacy
+    if not isinstance(data, dict) or not data.get("ok"):
+        return legacy
+    history, cards = data.get("history"), data.get("cards")
+    if not isinstance(history, list) or not isinstance(cards, list):
+        return legacy
+    sources = {c["id"]: c.get("source_url") for c in cards
+               if isinstance(c, dict) and isinstance(c.get("id"), str)}
+    items = []
+    seen = set()
+    for upload in history:
+        if not isinstance(upload, dict):
+            continue
+        cid, uid = upload.get("card_id"), upload.get("id")
+        url = upload.get("source_url")
+        if (not isinstance(cid, str) or not cid.startswith("user.") or "/" in cid or len(cid) > 240
+                or not isinstance(uid, str) or not uid or uid in seen
+                or not isinstance(url, str) or not url.startswith(f"ivyea-upload://{uid}/")
+                or sources.get(cid) != url):
+            continue
+        seen.add(uid)
+        items.append({"id": uid, "source_file": upload.get("filename") or "", "saved_path": cid,
+                      "category": "user", "size": upload.get("size") or 0,
+                      "created_at": upload.get("created_at") or "", "warnings": upload.get("warnings") or [],
+                      "import_status": "ok", "available": True})
+    if not items:
+        return legacy
+
+    def stamp(item: dict[str, Any]) -> float:
+        # 内核写本地时间，旧库写带时区的 ISO 日期。
+        try:
+            return datetime.fromisoformat(str(item["created_at"]).replace("Z", "+00:00")).timestamp()
+        except (KeyError, ValueError, OverflowError, OSError):
+            return 0.0
+
+    items.extend(legacy["uploads"])
+    items.sort(key=stamp, reverse=True)
+    return {"uploads": items[:limit]}
+
+
 def import_brain() -> dict[str, Any]:
     """重建检索索引。前门是 IvyeaAgent 的 retrieval sync。"""
     status, raw = bc.reindex_after_save()

@@ -884,9 +884,9 @@ body::after{
 .login-box label{display:block;font-size:var(--fs-9);color:var(--t3);letter-spacing:.08em;text-transform:uppercase;margin-bottom:5px;margin-top:12px}
 .login-box label:first-of-type{margin-top:0}
 .login-box .err{margin-top:12px;font-size:var(--fs-10);color:var(--red);border:1px solid rgba(248,113,113,.3);background:rgba(248,113,113,.06);padding:6px 9px;border-radius:var(--r)}
-.login-box button{width:100%;margin-top:18px;padding:8px;background:transparent;border:1px solid var(--acc);color:var(--acc);font-family:var(--font);font-size:var(--fs-11);cursor:pointer;border-radius:var(--r);letter-spacing:.08em;transition:background .1s}
-.login-box button:hover{background:color-mix(in srgb, var(--acc) 10%, transparent)}
-.login-box button:disabled{opacity:.5;cursor:not-allowed}
+.login-box button[type=submit]{width:100%;margin-top:18px;padding:8px;background:transparent;border:1px solid var(--acc);color:var(--acc);font-family:var(--font);font-size:var(--fs-11);cursor:pointer;border-radius:var(--r);letter-spacing:.08em;transition:background .1s}
+.login-box button[type=submit]:hover{background:color-mix(in srgb, var(--acc) 10%, transparent)}
+.login-box button[type=submit]:disabled{opacity:.5;cursor:not-allowed}
 
 /* --- AD AUDIT color cells / action badges / priority tags --- */
 /* Cell status (used on protected keyword status + inline pills) */
@@ -3094,69 +3094,50 @@ body::after{
 .image-translate-page{overflow-x:clip}
 .image-translate-primary-action{white-space:normal;line-height:1.45}
 
-@media (max-width: 720px){
-  .image-translate-page{
-    height:100% !important;
-    padding:12px !important;
-    overflow-y:auto;
-    overflow-x:hidden;
-    -webkit-overflow-scrolling:touch;
-  }
-  .image-translate-layout{
-    flex:0 0 auto !important;
-    display:grid !important;
-    grid-template-columns:minmax(0,1fr) !important;
-    gap:12px !important;
-    min-height:auto !important;
-    width:100%;
-  }
-  .image-translate-panel{
-    min-height:0 !important;
-    width:100%;
-  }
-  .image-translate-workspace{
-    height:58vh;
-    min-height:360px !important;
-  }
-  .image-translate-controls{
-    min-height:420px !important;
-  }
-  .image-translate-scroll{
-    min-height:0;
-  }
-  .image-translate-panel-head{
-    gap:8px;
-    align-items:flex-start !important;
-  }
-  .image-translate-panel-head .tbtn{
-    flex-shrink:0;
-  }
-  .image-translate-folder-bar{
-    max-height:118px;
-    overflow-y:auto;
-    align-content:flex-start;
-  }
-  .image-translate-drag-hint{
-    display:none;
-  }
-}
+.itx-next { display:none; }
+.itx-selected { display:flex; gap:6px; flex-wrap:wrap; }
+.itx .itx-panel > .itx-head, .itx .itx-folders { flex:none; }
+.itx .itx-panel > .itx-scroll { min-height:0; }
+.itx .itx-ctrl > * { flex:none; }
 
-@media (max-width: 420px){
-  .image-translate-page{
-    padding:10px !important;
-    gap:10px !important;
+@media (max-width: 900px) {
+  /* 只让图库在面板内滚动。页头留在外层正文流，不跟负边距一起被裁掉。 */
+  .content .image-translate-page.itx {
+    height:auto; min-height:100%; padding:0 0 96px; overflow:visible;
   }
-  .image-translate-workspace{
-    height:60vh;
-    min-height:340px !important;
+  .content .image-translate-page.itx > .dsx-head { margin-top:0; flex:none; }
+  .itx .imgsrc-note { text-wrap:pretty; padding-bottom:10px; }
+  .itx .imgsrc-note > span { text-wrap:balance; }
+  .image-translate-page .image-translate-layout {
+    flex:none; grid-template-columns:minmax(0,1fr); gap:14px; min-height:0;
   }
-  .image-translate-controls{
-    min-height:400px !important;
+  .itx .image-translate-workspace { max-height:clamp(340px,58dvh,560px); }
+  .itx .image-translate-workspace > .itx-scroll { flex:0 1 auto; }
+  .itx .itx-head { gap:8px; padding:14px 14px 12px; align-items:center; }
+  .itx .itx-head > .dsx-btn, .itx .itx-head > .dsx-pill { flex:none; }
+  .itx .itx-scroll { padding:14px; }
+  .itx .itx-folders {
+    padding:0 14px 12px; max-height:100px; overflow-y:auto; align-content:flex-start;
   }
-  .image-translate-primary-action{
-    padding:9px 8px !important;
-    font-size:var(--fs-12) !important;
+  .itx .itx-folder { min-width:0; max-width:100%; overflow:hidden; }
+  .itx .itx-hint { display:none; }
+  .itx-next {
+    flex:none; display:flex; align-items:center; justify-content:center; gap:6px;
+    min-height:42px; border:0; border-top:1px solid var(--x-line); background:var(--x-card);
+    color:var(--x-brand); cursor:pointer; font:inherit; font-size:14px; font-weight:600;
   }
+  .itx .image-translate-controls { scroll-margin-top:12px; }
+  .itx .itx-scroll.itx-ctrl { flex:none; overflow:visible; }
+  .itx .itx-selected { flex-wrap:nowrap; overflow-x:auto; padding-bottom:3px; }
+  .itx .itx-selected img { flex:none; }
+  .itx .itx-go { height:auto !important; min-height:44px; flex-wrap:wrap; padding:10px; gap:4px; }
+  .itx .itx-go-n { margin-left:0; }
+  .itx .itx-lang { min-height:36px; }
+}
+@media (max-width: 420px) {
+  .itx .itx-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .itx .itx-folder, .itx .itx-newfolder { padding-inline:8px; }
+  .itx .itx-tile-tag { max-width:calc(100% - 42px); overflow:hidden; white-space:nowrap; }
 }
 
 /* ─── 通用 toast（components/toast.tsx，右下角堆叠） ─── */
@@ -3779,12 +3760,20 @@ button.af-line:hover{background:var(--bg2)}
   .cc-bar .cc-bar-left .cc-chip,.cc-bar .cc-bar-right .cc-chip{padding-inline:4px}
   .cc-bar:has(.cc-effort) .cc-bar-right{flex:1 0 100%;justify-content:flex-end;gap:4px}
   .cc-bar .cc-bar-left{justify-content:space-between;flex:1 0 100%}
-  .cc-bar .cc-bar-left :is(.cc-chip-ws,.cc-chip-mode) .cc-chip-label{display:inline-block;max-width:5em;overflow:hidden;text-overflow:ellipsis}
+  .cc-bar .cc-bar-left :is(.cc-chip-ws,.cc-chip-mode) .cc-chip-label{display:inline-block;max-width:5em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .cc-bar .cc-bar-left .cc-chip-mode{flex:none}
+  .cc-bar .cc-bar-left .cc-chip-ws{min-width:0}
+  .cc-bar .cc-bar-left:has(.cc-chip-preset) .cc-chip-ws .cc-chip-label{display:none}
   .cc-bar .cc-bar-right .cc-effort{font-size:12px}
   .cc-bar .cc-bar-right .cc-chip-model{gap:3px}
 }
-@container turnbar (max-width: 300px) {
+@container turnbar (max-width: 350px) {
   .cc-bar .cc-bar-left .cc-chip-ws .cc-chip-label{display:none}
+}
+@container turnbar (max-width: 270px) {
+  .cc-bar .cc-bar-left .cc-chip-goal .cc-chip-label{display:none}
+}
+@container turnbar (max-width: 300px) {
   .cc-bar .cc-bar-right .cc-chip-model .cc-chip-label{display:none}
 }
 .cc-bar-spacer{flex:1 1 auto;min-width:8px}
@@ -5892,3 +5881,10 @@ html:is([data-skin="quiet"],[data-skin="lucent"],[data-skin="flat"]) .sb-workspa
 /* 旧格式报告（市场调研 / 打法推荐）工具条左边的收起按钮：说明紧跟它，操作按钮仍靠右 */
 .market-report-toolbar > .sel-back { margin-right: 10px; }
 .market-report-toolbar > .sel-back + .market-report-meta { margin-right: auto; }
+
+body :is(.ivyea-agent-fab,.fab-acc-item)[data-yield-control] {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+  transition: none !important;
+}

@@ -177,6 +177,7 @@ async function run() {
     //    手机上拖球本身
     await touchDrag(send, center(mball2), 0, 200);
     const mball3 = await evaluate(send, rect(".ivyea-agent-fab"));
+    assert.ok(mball3, "拖动后对话按钮仍挂载于 " + await evaluate(send, "location.pathname"));
     assert.ok(mball3.y > mball2.y + 150, `手机上拖球没拖动：${JSON.stringify([mball2, mball3])}`);
     //    手机：贴顶小标在上挨着顶，贴底小标在下挨着底
     await touchDrag(send, center(mball3), 0, -2000);

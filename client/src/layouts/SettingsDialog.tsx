@@ -1,10 +1,13 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useAuth } from "../App";
 import { lazyRetry } from "../lib/lazyRetry";
 import AppDialog from "../components/AppDialog";
 import { HS_FOLD_OPEN_EVENT } from "../lib/settingsNav";
 
 // 设置页很大（连接中心 + 健康检查、MCP、通知…），懒加载，别拖累首屏包。
 const HubSettings = lazyRetry(() => import("../pages/workbench/HubSettings"));
+
+const Appearance = lazyRetry(() => import("../pages/workbench/HubSettings").then(m=>({default:m.AppearanceSection})));
 
 type Item = { id: string; title: string };
 
@@ -124,6 +127,14 @@ export default function SettingsDialog({ section, onClose }: { section?: string;
     };
   }, [items.length]);
 
+  const {role}=useAuth();
+  if (section==="appearance" || role!=="admin") return (
+    <AppDialog title="字体与字号" onClose={onClose}>
+      <div className="hs-in-dialog"><div className="hs-page">
+        <Suspense fallback={<div className="app-dialog-loading">加载外观…</div>}><Appearance/></Suspense>
+      </div></div>
+    </AppDialog>
+  );
   return (
     <AppDialog
       title="系统配置"

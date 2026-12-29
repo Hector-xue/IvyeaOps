@@ -24,7 +24,7 @@ export type UseAutoSaveOptions<T> = {
 
 export type UseAutoSaveReturn = AutoSaveState & {
   /** Cancel pending timer and save immediately. Returns when save resolves. */
-  flush: () => Promise<void>;
+  flush: () => Promise<boolean>;
   /** Reset status to idle (use when switching files). */
   reset: () => void;
 };
@@ -109,8 +109,8 @@ export function useAutoSave<T>({
 
   const flush = useCallback(async () => {
     clearTimer();
-    if (!enabled) return;
-    await doSave().catch(() => {});
+    if (!enabled) return true;
+    return doSave().then(() => valueRef.current === baselineRef.current, () => false);
   }, [enabled, doSave]);
 
   const reset = useCallback(() => {

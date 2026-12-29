@@ -290,3 +290,95 @@ def test_declared_empty_permissions_are_not_wildcards(admin):
         node.post("/api/desk-node/hello", json=hello)
         assert node.post("/api/desk-node/poll?wait=0").json()["task"] is None
     assert admin.post("/api/desk/tasks", json={"type": "desk.form", "params": {}}).status_code == 403
+
+
+def test_older_hello_cannot_expand_an_explicit_deny_or_unlock(admin):
+    _, node = _add(admin)
+    task = svc.create("desk.inspect", {"app": "lingxing"})
+    for info in ({"apps": [], "locked": True}, {}, {"locked": False}):
+        assert node.post("/api/desk-node/hello", json=info).is_success
+        assert node.post("/api/desk-node/poll?wait=0").json()["task"] is None
+    assert store.get_task(task["id"])["status"] == "queued"
+    assert node.post("/api/desk-node/hello", json={"apps": ["lingxing"]}).is_success
+    assert node.post("/api/desk-node/poll?wait=0").json()["task"]["id"] == task["id"]
+
+
+@pytest.mark.parametrize("state", ["scope_removed", "expired", "old_node"])
+def test_member_task_cannot_be_reissued_outside_current_scope(admin, state):
+    nid, node = _add(admin)
+    kind = "member.sellersprite"
+    hello = {"types": [kind], "member_scopes": ["sellersprite:asin:US"]}
+    assert node.post("/api/desk-node/hello", json=hello).is_success
+    params = {"query": "B0ABC01234", "site": "US", "kind": "asin", "expires": int(time.time()) + 300}
+    t = svc.create(kind, params, node_id=nid)
+    assert node.post("/api/desk-node/poll?wait=0").json()["task"]["id"] == t["id"]
+    if state == "expired":
+        import json
+        with store._conn() as db:
+            db.execute("UPDATE tasks SET params=? WHERE id=?", (json.dumps(dict(params, expires=1)), t["id"]))
+    elif state == "scope_removed":
+        hello["member_scopes"] = ["sellersprite:asin:CA"]
+    else:
+        hello = {}
+    assert node.post("/api/desk-node/hello", json=hello).is_success
+    assert node.post("/api/desk-node/poll?wait=0").json()["task"] is None
+    assert store.get_task(t["id"])["status"] in ("cancelled", "expired")
+    assert node.post(f"/api/desk-node/tasks/{t['id']}/report", json={"kind": "start"}).json()["cancel"]
+
+
+def test_revoked_stale_wait_must_not_refresh_last_seen(admin):
+    nid, _, tid, _, cid = _waiting(admin)
+    stale = store.get_node(nid)
+    assert store.revoke_node(nid)
+    with pytest.raises(svc.DeskError) as err:
+        asyncio.run(svc.wait_confirm(stale, tid, cid, 0))
+    assert err.value.status == 401
+    assert store.get_node(nid)["last_seen"] == stale["last_seen"]
+    assert store.get_task(tid)["status"] == "cancelled"
+
+
+def test_member_reply_after_expiry_cannot_publish_result(admin, monkeypatch):
+    nid, node = _add(admin)
+    kind = "member.sellersprite"
+    hello = {"types": [kind], "member_scopes": ["sellersprite:keyword:US"]}
+    assert node.post("/api/desk-node/hello", json=hello).is_success
+    expires = int(time.time()) + 60
+    params = {"query": "lamp", "site": "US", "kind": "keyword", "expires": expires}
+    task = svc.create(kind, params, node_id=nid)
+    assert node.post("/api/desk-node/poll?wait=0").json()["task"]["id"] == task["id"]
+    url = f"/api/desk-node/tasks/{task['id']}"
+    assert node.post(url + "/report", json={"kind": "start"}).json()["cancel"] is False
+    monkeypatch.setattr(time, "time", lambda: expires)
+    answer = node.post(url + "/finish", json={"ok": True, "result": {"summary": "late"}})
+    assert answer.json()["status"] == "expired"
+    assert store.get_task(task["id"])["result"] is None
+
+
+@pytest.mark.parametrize("restriction", [{"apps": []}, {"types": []}, {"locked": True}])
+def test_reconnect_cannot_claim_an_approval_after_scopes_change(admin, restriction):
+    _, node, tid, url, cid = _waiting(admin)
+    svc.decide(cid, True, "admin")
+    assert node.post("/api/desk-node/hello", json=restriction).is_success
+    answer = node.post(f"{url}/confirms/{cid}/wait?wait=0").json()
+    assert answer["cancel"] and answer["decision"] != "approve"
+    assert store.get_task(tid)["status"] == "cancelled"
+    assert store.get_confirm(cid)["decision"] == "approve"
+
+
+@pytest.mark.parametrize("restriction", [{"apps": []}, {"types": []}, {"locked": True}, {}])
+def test_running_reconnect_rechecks_authority_before_another_confirmation(admin, restriction):
+    nid, node = _add(admin)
+    initial = {"apps": ["lingxing"], "types": ["desk.goal"], "locked": False}
+    assert node.post("/api/desk-node/hello", json=initial).is_success
+    task = svc.create("desk.goal", {"app": "lingxing", "goal": "只读演练"}, node_id=nid)
+    assert node.post("/api/desk-node/poll?wait=0").json()["task"]["id"] == task["id"]
+    url = f"/api/desk-node/tasks/{task['id']}"
+    assert not node.post(url + "/report", json={"kind": "start"}).json()["cancel"]
+    # Isolate each restriction. The last variant is an older client omitting all capability fields.
+    hello = dict(initial, **restriction) if restriction else {}
+    assert node.post("/api/desk-node/hello", json=hello).is_success
+    assert node.post(url + "/report", json={"kind": "confirm"}).json()["cancel"]
+    assert not store.history(task["id"])
+    assert node.post(url + "/finish", json={"ok": True}).json()["status"] == "cancelled"
+    assert node.post("/api/desk-node/hello", json=initial).is_success
+    assert node.post("/api/desk-node/poll?wait=0").json()["task"] is None

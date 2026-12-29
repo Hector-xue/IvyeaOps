@@ -249,6 +249,8 @@ export type ResultCardData = {
 };
 
 export type IvyeaStepEvent = {
+  receipt_checked?: boolean;
+  outcome?: "cancelled";
   cards?: ResultCardData[];
   type: "step";
   id: string;
@@ -258,7 +260,7 @@ export type IvyeaStepEvent = {
   tool?: string;
   server?: string;
   args?: Record<string, any>;
-  status: "running" | "ok" | "error" | "blocked";
+  status: "running" | "ok" | "error" | "blocked" | "unknown" | "submitted" | "partial" | "timeout" | "pending" | "cancelled" | "permission_denied" | "bad_arguments" | "rate_limited";
   ms?: number | null;
   session_id?: string;
   turn_id?: string;

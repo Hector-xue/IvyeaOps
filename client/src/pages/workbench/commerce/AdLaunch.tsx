@@ -166,7 +166,7 @@ export default function AdLaunch({lead, onOpenConfig}: {lead: ReactNode; onOpenC
         </label>
         <span className="cmx-tag">{stores.get(sid) || "未选择"} · {opts.active && opts.scope.includes(sid) ? "允许提请写入" : "只读"}</span>
         <button className="dsx-btn sm" onClick={onOpenConfig}>配置写入范围</button>
-        <Link to="/store?tab=tickets" className="cmx-link">操作工单</Link>
+        <Link to="/store?tab=tickets&source=api" className="cmx-link">操作工单</Link>
       </div>
       {(!opts.active || !opts.scope.includes(sid)) && <small>可先测算。执行前还需把 SID 加入白名单，开启数据总开关与工单写入开关。</small>}
     </section>

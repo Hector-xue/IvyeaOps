@@ -1,6 +1,7 @@
 """Application configuration loaded from environment variables (.env)."""
 from __future__ import annotations
 
+import hmac
 import os
 import logging
 import secrets
@@ -22,7 +23,16 @@ def _detect_root() -> Path:
 
 
 _ROOT = _detect_root()
-load_dotenv(_ROOT / "server" / ".env")
+if os.getenv("IVYEA_OPS_MANAGED_ENV") == "1":
+    # An unavailable managed secret must not silently create a new signing identity.
+    _directory = Path(os.environ["CREDENTIALS_DIRECTORY"])
+    _credential = _directory / "ops-env"
+    if not _directory.is_absolute() or _credential.is_symlink() or not _credential.is_file():
+        raise RuntimeError("缺少 systemd 管理的 IvyeaOps 配置")
+    if not load_dotenv(_credential) or not os.getenv("IVYEA_OPS_SECRET", "").strip():
+        raise RuntimeError("受管配置未提供会话签名密钥")
+else:
+    load_dotenv(_ROOT / "server" / ".env")
 
 # load_dotenv 把 .env 灌进了 os.environ —— 也就是说**每个子进程都能读到**
 # 会话签名密钥和管理员密码哈希（终端里一条 env 命令就全看见了）。这里立刻把
@@ -109,15 +119,28 @@ class Settings:
     admin_password_hash: str = os.getenv("IVYEA_OPS_PASSWORD_HASH", "")
 
     def __init__(self):
+        self._generated_hash = ""
+        self._generated_version = ""
         # Auto-hash plaintext ADMIN_PASSWORD if no hash is set
         if not self.admin_password_hash:
             plain = os.getenv("ADMIN_PASSWORD", "")
             if plain:
                 try:
                     import bcrypt
-                    self.admin_password_hash = bcrypt.hashpw(plain.encode(), bcrypt.gensalt()).decode()
+                    # 每次启动保留独立的随机 bcrypt 盐。仅对当前进程代算的哈希，
+                    # 用服务端密钥绑定凭据代次，避免不同进程的随机盐让同一登录失效。
+                    self._generated_hash = bcrypt.hashpw(plain.encode(), bcrypt.gensalt()).decode()
+                    self._generated_version = hmac.digest(
+                        self.secret_key.encode(), b"ivyea-ops.admin-version.v1\0" + plain.encode(), "sha256"
+                    ).hex()
+                    self.admin_password_hash = self._generated_hash
                 except Exception:
                     logger.debug("self.admin_password_hash = bcrypt.hashpw 失败（旁路，已忽略）", exc_info=True)
+
+    def admin_version_input(self, effective_hash: str) -> str:
+        if self._generated_hash and self._generated_hash == effective_hash:
+            return self._generated_version
+        return effective_hash
 
     session_cookie_name: str = "ivyea_ops_session"
     session_max_age_seconds: int = 60 * 60 * 24 * 7  # 7 days

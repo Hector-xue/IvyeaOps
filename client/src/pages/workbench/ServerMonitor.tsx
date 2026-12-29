@@ -11,6 +11,7 @@ import {
   stopProcess,
   startProcess,
   MonitorSnapshot,
+  MonitorDisk,
   ServiceStatus,
   ProcessInfo,
   TokenUsageData,
@@ -97,13 +98,21 @@ export default function ServerMonitor() {
   // Poll snapshot every 3s, services every 10s, logs every 8s, processes every 10s.
   useEffect(() => {
     let snapCount = 0;
+    let active = true;
+    let loading = false;
     const tick = async () => {
+      if (loading || !active) return;
+      loading = true;
       try {
         const s = await monitorSnapshot();
+        if (!active) return;
         setSnap(s);
         setErr(null);
       } catch (e: any) {
+        if (!active) return;
         setErr(errText(e, "获取监控数据失败"));
+      } finally {
+        loading = false;
       }
       if (snapCount % 3 === 0) {
         monitorServices().then(setServices).catch(() => {});
@@ -125,6 +134,7 @@ export default function ServerMonitor() {
     tick();
     timer.current = window.setInterval(tick, 3000);
     return () => {
+      active = false;
       if (timer.current) window.clearInterval(timer.current);
     };
   }, []);
@@ -211,11 +221,12 @@ export default function ServerMonitor() {
 
   const cpu = snap.cpu.percent;
   const ram = snap.memory.percent;
-  const disk = snap.disk.percent_hardware;
-  const diskFs = snap.disk.percent;
+  const primary = snap.disk;
+  const disk = primary.percent_hardware ?? primary.percent;
+  const volumes = snap.disks?.length ? snap.disks : [primary];
   const cpuC = color(cpu, 50, 80);
   const ramC = color(ram, 60, 85);
-  const diskC = color(disk, 70, 90);
+  const diskC = disk == null ? 'var(--red)' : color(disk, 70, 90);
 
   const netInPct = Math.min(100, (snap.network.bytes_recv_rate / (10 * 1024 ** 2)) * 100);
   const netOutPct = Math.min(100, (snap.network.bytes_sent_rate / (10 * 1024 ** 2)) * 100);
@@ -224,7 +235,10 @@ export default function ServerMonitor() {
 
   return (
     <div className="smx dsx-enter">
-      <PageHeader title="服务器监控" meta={<MetaItem tone="good">实时 · 每 3 秒刷新</MetaItem>} />
+      <PageHeader title="服务器监控" meta={
+        err ? <MetaItem tone="warn" title={err}>刷新失败 · 显示上次快照</MetaItem>
+            : <MetaItem tone="good">实时 · 每 3 秒刷新</MetaItem>
+      } />
 
       <div className="g4 mb14">
         <MetC label="CPU" value={`${cpu.toFixed(1)}%`} sub={`${snap.cpu.count}核 · load ${snap.cpu.load_1m.toFixed(2)}`} c={cpuC} />
@@ -235,9 +249,12 @@ export default function ServerMonitor() {
           c={ramC}
         />
         <MetC
-          label="磁盘"
-          value={`${disk.toFixed(1)}%`}
-          sub={`${fmtBytes(snap.disk.used)} / ${fmtBytes(snap.disk.total_hardware)} · FS ${diskFs.toFixed(1)}%`}
+          label={snap.disk_scope === "container" ? "容器根目录" : "系统盘"}
+          value={disk == null ? "—" : disk.toFixed(1) + "%"}
+          sub={primary.used == null || primary.total == null
+            ? diskStatus(primary)
+            : diskBytes(primary.used) + " / " + diskBytes(primary.total_hardware ?? primary.total)
+              + (primary.percent_hardware != null && primary.percent != null ? " · FS " + primary.percent.toFixed(1) + "%" : "")}
           c={diskC}
         />
         <MetC
@@ -248,13 +265,25 @@ export default function ServerMonitor() {
         />
       </div>
 
+      <section className="card mb14 smx-volumes" aria-label="磁盘挂载">
+        <div className="ct">磁盘挂载</div>
+        <div style={{ fontSize: "var(--fs-10)", color: "var(--t3)", marginBottom: 12 }}>
+          {snap.disk_scope === "container" ? "仅容器内可见卷，无法代表宿主机全盘" : "当前进程可见的本地文件系统"}
+          {" · 可用空间不含保留块，使用率达到 90% 时提醒"}
+        </div>
+        {snap.disk_scan_failed &&
+          <div role="status" style={{ color: "var(--amber)" }}>挂载信息采集失败，列表可能不完整</div>}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 280px), 1fr))", gap: 18 }}>
+          {volumes.map(v => <Volume key={v.mount} disk={v} />)}
+        </div>
+      </section>
+
       <div className="g2 mb14">
         <div style={{ display: "flex", flexDirection: "column", gap: 10, minWidth: 0 }}>
         <div className="card">
           <div className="ct">资源使用率</div>
           <Gauge label="CPU" pct={cpu} color={cpuC} />
           <Gauge label="RAM" pct={ram} color={ramC} />
-          <Gauge label="磁盘" pct={disk} color={diskC} />
           <Gauge label="网络入" pct={netInPct} color="var(--acc)" display={netInStr} />
           <Gauge label="网络出" pct={netOutPct} color="var(--acc)" display={netOutStr} />
           <div
@@ -523,6 +552,45 @@ export default function ServerMonitor() {
           ))
         )}
       </div>
+    </div>
+  );
+}
+
+function diskBytes(n: number) {
+  const units = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
+  let i = 0;
+  while (n >= 1024 && i < units.length - 1) {
+    n /= 1024;
+    i++;
+  }
+  return n.toFixed(i ? 2 : 0) + " " + units[i];
+}
+
+function diskStatus(disk: MonitorDisk) {
+  const status = disk.status ?? (disk.percent == null ? "failed" : "ok");
+  return { ok: "正常", low_space: "空间不足", unmounted: "未挂载", inaccessible: "不可访问", failed: "采集失败" }[status];
+}
+
+function Volume({ disk }: { disk: MonitorDisk }) {
+  const { mount, fstype, percent, total, used, free, status } = disk;
+  const ink = percent == null || status === "low_space" ? "var(--red)" : color(percent, 70, 90);
+  return (
+    <div className="smx-volume" style={{ minWidth: 0, fontSize: "var(--fs-11)" }}>
+      <div style={{ display: "flex", gap: 8, alignItems: "baseline", justifyContent: "space-between", marginBottom: 6 }}>
+        <strong style={{ overflowWrap: "anywhere" }}>{mount}</strong>
+        <span style={{ color: "var(--t3)", flexShrink: 0 }}>
+          {fstype} {disk.read_only ? "只读 " : ""}
+          <span style={{ color: ink }}>{diskStatus(disk)}</span>
+        </span>
+      </div>
+      {percent != null && total != null && used != null && free != null && <>
+        <Gauge label="使用率" pct={percent} display={percent.toFixed(1) + "%"} color={ink} />
+        <div className="dsx-num" style={{ display: "flex", gap: "4px 12px", flexWrap: "wrap", color: "var(--t3)" }}>
+          <span>容量 {diskBytes(total)}</span>
+          <span>已用 {diskBytes(used)}</span>
+          <span>可用 {diskBytes(free)}</span>
+        </div>
+      </>}
     </div>
   );
 }

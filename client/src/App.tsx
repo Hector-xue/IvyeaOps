@@ -36,8 +36,9 @@ const Automation = lazyRetry(() => import("./pages/workbench/Automation"));
 const AsinDetail = lazyRetry(() => import("./pages/workbench/AsinDetail"));
 const Inbox = lazyRetry(() => import("./pages/workbench/Inbox"));
 const BiPage = lazyRetry(() => import("./pages/workbench/bi/BiPage"));
-import { landingPath } from "./lib/navRegistry";
+import { BOARDS, canSee, landingPath } from "./lib/navRegistry";
 import { me } from "./api/client";
+import { watchContext } from "./api/sessionContext";
 import { getSetupStatus, type SetupChecks } from "./api/setup";
 
 // ---------------------------------------------------------------------------
@@ -70,11 +71,16 @@ function isAuthRejection(err: unknown): boolean {
 }
 
 function RequireAuth({ children }: { children: JSX.Element }) {
+  const {pathname} = useLocation();
   const [state, setState] = useState<AuthState>("loading");
   const [setupChecks, setSetupChecks] = useState<SetupChecks | null>(null);
   const [auth, setAuth] = useState<{ role: Role; username: string; permissions: string[] }>({ role: "user", username: "", permissions: [] });
 
   const [attempt, setAttempt] = useState(0);
+  const [changed, setChanged] = useState(false);
+  // 后台窗口恢复时先核对登录标记，离线时只隐藏，不卸载草稿。
+  const [locked, setLocked] = useState<boolean | null>(null);
+  useEffect(() => watchContext(() => setChanged(true), setLocked), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -123,6 +129,10 @@ function RequireAuth({ children }: { children: JSX.Element }) {
     return () => clearTimeout(t);
   }, [state, attempt]);
 
+  if (changed) return <div role="alert" style={{ padding: 32 }}>
+    登录状态已变化，已关闭原账号的视图。未确认的内容不会转存到新账号。
+    <button className="tbtn" onClick={() => window.location.reload()}>重新载入</button>
+  </div>;
   if (state === "loading") {
     return (
       <div
@@ -158,9 +168,22 @@ function RequireAuth({ children }: { children: JSX.Element }) {
     );
   }
   if (state === "setup" && setupChecks) return <Setup checks={setupChecks} />;
+  const visibility={isAdmin:auth.role==="admin",permissions:auth.permissions};
+  const root="/"+pathname.split("/")[1];
+  const board=BOARDS.find(b=>(b.path||b.to)===root);
+  if ((board && !canSee(board,visibility)) ||
+      (!visibility.isAdmin && ["/users","/hub-settings"].includes(root))) {
+    return <Navigate to="/dashboard" replace />;
+  }
   return (
     <AuthCtx.Provider value={auth}>
-      <AutoFixProvider>{children}</AutoFixProvider>
+      {locked !== null && <div role="status" style={{ padding: 32 }}>
+        {locked ? "暂时无法核对登录状态，已隐藏原窗口内容。请保持此页打开。" : "正在核对登录状态…"}
+        {locked && <button className="tbtn" onClick={() => window.dispatchEvent(new Event("online"))}>重新核对</button>}
+      </div>}
+      <div style={{ display: locked === null ? "contents" : "none" }}>
+        <AutoFixProvider>{children}</AutoFixProvider>
+      </div>
     </AuthCtx.Provider>
   );
 }

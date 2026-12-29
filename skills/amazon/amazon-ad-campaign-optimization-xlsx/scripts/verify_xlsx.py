@@ -189,14 +189,14 @@ def verify(xlsx_path: Path, strict_soft: bool = False) -> int:
         for f in hard:
             print(f"  {f}")
     else:
-        print(f"\n✅ HARD checks passed (4 categories)")
+        print("\n✅ HARD checks passed (4 categories)")
 
     if soft:
         print(f"\n⚠️  SOFT warnings ({len(soft)}):")
         for w in soft:
             print(f"  {w}")
     else:
-        print(f"\n✅ SOFT checks passed")
+        print("\n✅ SOFT checks passed")
 
     if hard:
         return 1

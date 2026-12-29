@@ -74,7 +74,7 @@ export interface AdOptions {
 export interface RuleSettings { active: boolean; permitted: boolean; locks: string[] }
 export interface RuleBoard {
   settings: RuleSettings & { since: string; synced: number; promo: boolean; error: string };
-  quota: { pct: number; cap: number; used: number; daily_average: number };
+  quota: { pct: number; cap: number; used: number; daily_average: number | null; currency: string };
   days: number; global_auto: boolean; fresh: boolean; run_id?: string; count?: number;
   rules: { rule: string; label: string; locked: boolean; samples: number; wins: number; rate: number | null;
     tier: "auto" | "recommend"; reasons: string[]; required_samples: number; required_rate: number }[];
@@ -82,7 +82,7 @@ export interface RuleBoard {
 export interface AdWeekly {
   from: string; to: string;
   rules: { rule: string; label: string; executions: number; mature: number; rate: number | null;
-    rolled_back: number; saved: number; orders_delta: number }[];
+    rolled_back: number; saved: number | null; currency: string | null; orders_delta: number }[];
   changes: { rule: string; ts: number; reason: string; tier: string }[];
 }
 const launchUrl = "/lingxing/ads/start";

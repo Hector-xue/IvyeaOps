@@ -158,8 +158,8 @@ def test_budget_exceeded_notifies_once_per_month(monkeypatch):
     store = {"ai_budget_monthly_usd": 10, "ai_budget_alerted_month": ""}
     monkeypatch.setattr(hub_settings, "get", lambda k, *a: store.get(k, ""))
     monkeypatch.setattr(hub_settings, "save", lambda d: store.update(d) or store)
-    # 替身要收 **kw：status() 会带 cached= 调它（顶栏走只读缓存那条路）。
-    monkeypatch.setattr(budget, "month_spend_usd", lambda **kw: 12.5)
+    # 注入同一次统计的金额与用量，保留原来的预算阈值。
+    monkeypatch.setattr(budget, "_compute", lambda: {"cost_usd": 12.5, "total_tokens": 10})
 
     sent = []
     monkeypatch.setattr(notify, "send_sync",
@@ -179,7 +179,7 @@ def test_failed_notification_is_not_recorded_as_sent(monkeypatch):
     store = {"ai_budget_monthly_usd": 10, "ai_budget_alerted_month": ""}
     monkeypatch.setattr(hub_settings, "get", lambda k, *a: store.get(k, ""))
     monkeypatch.setattr(hub_settings, "save", lambda d: store.update(d) or store)
-    monkeypatch.setattr(budget, "month_spend_usd", lambda **kw: 99.0)
+    monkeypatch.setattr(budget, "_compute", lambda: {"cost_usd": 99.0, "total_tokens": 10})
     monkeypatch.setattr(notify, "send_sync", lambda *a, **kw: False)
 
     budget.check_and_notify()

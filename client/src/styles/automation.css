@@ -144,3 +144,25 @@
   /* 手机上标题允许两行：一行只剩七八个字，看不出说的是哪件事 */
   .ai-led-main b, .ao-todo-main b { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 }
+
+.auto-jump, .ao-group-hd button { color: inherit; font: inherit; text-align: left; background: none; border: 0; cursor: pointer; padding: 0; }
+.auto-jump { min-height: 28px; text-decoration: underline; text-underline-offset: 3px; }
+.ao-group { margin-top: 16px; }
+.ao-group-hd, .ao-group li { display: flex; align-items: center; gap: 4px; }
+.ao-group-hd { justify-content: space-between; background: var(--x-hover); border-radius: 10px; padding: 6px 8px 6px 12px; }
+.ao-group-hd button:first-child { display: grid; gap: 3px; font-size: 14px; flex: 1; }
+.ao-group-hd span, .ao-help { color: var(--x-ink-2); font-size: 12px; line-height: 1.6; }
+.ao-group li > :first-child { min-width: 0; flex: 1; display: flex; align-items: flex-start; gap: 8px; padding: 12px 4px; color: var(--x-ink); }
+.ao-group li > a:hover { background: var(--x-hover); }
+.ao-group li .ao-todo-main b { display: block; white-space: normal; }
+.ao-group .ao-todo-main { overflow-wrap: anywhere; }
+.ao-group .ao-todo-main span { line-height: 1.55; color: var(--x-ink-2); }
+.ao-group .ao-todo-main span:last-child { color: var(--x-brand); }
+.ao-group .ao-change { width: auto; flex: none; min-height: 42px; padding: 8px 6px; font-size: 13px; color: var(--x-brand); }
+.ao-change:disabled { opacity: .55; cursor: wait; }
+.ao-hidden summary { color: var(--x-ink-2); cursor: pointer; padding: 12px 0; font-size: 13px; }
+.ao-help { margin: 6px 0 0; }
+
+/* 待处理入口都可操作，宽度不足时整项换行，不能按普通状态文字截断。 */
+.auto .dsx-head-meta { flex-wrap: wrap; row-gap: 4px; }
+.auto .dsx-head-meta > .dsx-meta-item { flex-shrink: 0; }

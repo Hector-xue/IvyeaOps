@@ -17,7 +17,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import time
 from datetime import datetime, timedelta, timezone
@@ -43,6 +42,7 @@ from app.services.automation_steps import (
 )
 
 from app.services import automation_insight as _insight
+from app.services import automation_reminders as _reminders
 
 logger = logging.getLogger("ivyea.services.automation")
 
@@ -106,14 +106,14 @@ def _task_for(step: Dict[str, Any], tasks: List[Dict[str, Any]]) -> Optional[Dic
 def _run_view(r: Dict[str, Any], *, full: bool = False) -> Dict[str, Any]:
     """一次运行。列表里只给结论和计数，点开才给整份报告。"""
     rep = r.get("report") or None
-    failed = r.get("status") == "error"
+    failed = r.get("status") in ("error", "timeout", "unknown", "partial", "pending")
     text = str(r.get("output") or "")
     head = (rep or {}).get("headline") or (r.get("error") if failed or r.get("status") == "stopped" else _headline(text)) or ""
     v: Dict[str, Any] = {
         "id": r.get("id"), "at": float(r.get("started") or 0), "status": r.get("status"), "trigger": r.get("trigger") or "",
         "seconds": max(0, round(float(r.get("finished") or 0) - float(r.get("started") or 0))) if r.get("finished") else 0,
         "headline": str(head)[:200], "summary": str(head)[:300],
-        "verdict": (rep or {}).get("verdict") or ("error" if failed else "ok"),
+        "verdict": (rep or {}).get("verdict") or ("error" if failed else "ok" if r.get("status") == "done" else "nodata"),
         "count": len((rep or {}).get("items") or []), "new": int((rep or {}).get("new_count") or 0),
         "session_id": r.get("session_id") or "",
     }
@@ -197,11 +197,15 @@ def _lx_runs(limit: int = 20, full: str = "") -> List[Dict[str, Any]]:
 
 def _restore_done(run_id: str, rep: Dict[str, Any]) -> None:
     """不存在 scheduled_runs 里的报告，「点过哪些动作」记在状态文件里。"""
-    done = (_load().get("acted") or {}).get(run_id) or {}
+    state = _load()
+    done = (state.get("acted") or {}).get(run_id) or {}
+    pending = (state.get("unconfirmed") or {}).get(run_id) or {}
     for i in rep["items"]:
         for n, a in enumerate(i["actions"]):
             if f"{i['id']}:{n}" in done:
                 a["done_at"] = done[f"{i['id']}:{n}"]
+            elif f"{i['id']}:{n}" in pending:
+                a.update(pending[f"{i['id']}:{n}"])
 
 
 def _facts_report(step_id: str, cfg: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -209,21 +213,39 @@ def _facts_report(step_id: str, cfg: Dict[str, Any]) -> Optional[Dict[str, Any]]
     from app.services.auto_reports import model as m
     if step_id == "bi_sync":
         from app.services.bi import sync as bi
-        from app.services.bi import query
-        st = _safe(bi.status, {})
-        prog = st.get("progress") or {}
+        from app.core.errors import ServiceError
+        from datetime import timedelta
+        from app.services.bi import business_time, query, warehouse
         if not cfg.get("bi_sync_enabled"):
             return None
-        s, e = query.parse_range("", "")
-        tot = _safe(lambda: query.totals(s, e, None), {})
+        try:
+            st = bi.status()
+            prog = st["progress"]
+            if not st["stores"]:
+                return m.report("error", prog.get("last_error") or "暂无已核实的店铺，请检查授权并重新同步")
+            yesterday = business_time.today(st["stores"]) - timedelta(days=1)
+            s, e = query.parse_range("", "", business_end=yesterday.isoformat())
+            with warehouse.read_snapshot(st["scope_id"]):
+                days = query.series(s, e, None)
+                complete = sum(row["complete"] for row in days)
+                if complete != len(days):
+                    error = prog.get("last_error") if not prog.get("running") else ""
+                    return m.report("error" if error else "nodata",
+                                    f"经营日表仅 {complete}/{len(days)} 天完整，暂停汇总" + (f"。{error}" if error else ""))
+                tot = query.totals(s, e, None)
+                if tot.get("amount") is None and tot.get("matched_rows"):
+                    return m.report("nodata", "销售额字段未齐，暂停汇总")
+                unit = query._currency()
+        except ServiceError as exc:
+            return m.report("error", exc.detail)
         cov = st.get("coverage") or {}
         n = len(st.get("stores") or [])
-        stats = [("店铺", n), ("最新到", cov.get("max_day") or cov.get("end") or "—"), ("近 30 天销售额", f"{tot.get('amount') or 0:,.0f}"),
-                 ("待补", max(0, int(prog.get("total") or 0) - int(prog.get("done") or 0)) if prog.get("running") else 0)]
+        stats = [("店铺", n), ("最新到", cov.get("max_day") or cov.get("end") or "—"), ("近 30 天销售额", f"{tot.get('amount') or 0:,}".removesuffix('.0')),
+                 ("币种", unit), ("待补", max(0, int(prog.get("total") or 0) - int(prog.get("done") or 0)) if prog.get("running") else 0)]
         if prog.get("last_error") and not prog.get("running"):
             return m.report("error", str(prog["last_error"]), stats=stats, fix="到系统配置检查领星", fix_link="settings:conn:lingxing")
         if n and not tot.get("amount"):
-            return m.report("nodata", f"{n} 家店都同步了，但近 30 天一笔销售都没有", stats=stats,
+            return m.report("nodata", f"{n} 家店都同步了，近 30 天销售额合计为零", stats=stats,
                             fix="到领星检查这个应用授权了哪些店铺；主力店不在里面，这里就永远是空的")
         return m.report("ok", f"{n} 家店的数据都在本机", stats=stats)
     if step_id == "cockpit_sync":
@@ -315,6 +337,7 @@ def _step_view(step: Dict[str, Any], ctx: Dict[str, Any], detail: bool = False) 
         else:
             rep = _safe(lambda: _facts_report(sid, cfg), None)
             if rep:
+                ctx.setdefault("facts", {})[sid] = rep
                 v["last"] = {"id": "", "at": 0, "status": "error" if rep["verdict"] == "error" else "done", "headline": rep["headline"],
                              "verdict": rep["verdict"], "count": len(rep["items"]), "new": 0, "live": True, **({"report": rep} if detail else {})}
             if sid == "bi_sync":
@@ -405,7 +428,7 @@ def _custom_views(ctx: Dict[str, Any], detail: str = "") -> List[Dict[str, Any]]
         done = [r for r in runs if r.get("status") != "running"]
         last = _run_view(done[0]) if done else None
         state = "normal" if t.get("enabled") else "stopped"
-        if last and last["status"] == "error" and t.get("enabled"):
+        if last and last["verdict"] == "error" and t.get("enabled"):
             state = "error"
         lv = schedules.live(t["id"])
         out.append({
@@ -437,11 +460,12 @@ def _header(ctx: Dict[str, Any], views: List[Dict[str, Any]], principal: str) ->
         "tickets": sum(1 for t in ctx["tickets"] if t.get("status") == "awaiting_human"),
         "mail": sum(1 for r in rows if r.get("status") in mail.OPEN_STATUSES),
     }
+    reminders = _reminders.collect(ctx, views, principal, _latest_report)
     return {
         "running": [{"label": v["name"], "link": "/automation?step=" + v["id"], "progress": v.get("progress") or ""} for v in views if v.get("running")],
         "running_count": sum(1 for v in views if v.get("running")),
         "enabled": sum(1 for v in views if v["state"] in ("normal", "trial", "error") and v["kind"] != "watch"), "done_today": done,
-        "act": sum(1 for v in views if (v.get("last") or {}).get("verdict") == "act"),
+        "act": sum(1 for v in views if v.get("attention")), "reminders": reminders,
         "pending": sum(pending_items.values()), "pending_by": pending_items,
     }
 
@@ -449,8 +473,15 @@ def _header(ctx: Dict[str, Any], views: List[Dict[str, Any]], principal: str) ->
 
 def overview(principal: str = "", force: bool = False, is_admin: bool = True) -> Dict[str, Any]:
     who = f"{principal}|{int(is_admin)}"
-    if not force and _cache["data"] is not None and time.time() - _cache["at"] < 10 and _cache["who"] == who:
-        return _cache["data"]
+    if is_admin and _hs.get("bi_sync_enabled"):
+        from app.services.bi import warehouse
+        scope = _safe(warehouse.scope_id, None)
+        if scope is None:
+            force = True
+        who += f"|bi:{scope}"
+    cached = _cache.copy()
+    if not force and cached["data"] is not None and time.time() - cached["at"] < 10 and cached["who"] == who:
+        return cached["data"]
     ctx = _context(principal, is_admin)
     views = [_step_view(s, ctx) for s in STEPS] + _custom_views(ctx)
     data = {
@@ -461,6 +492,12 @@ def overview(principal: str = "", force: bool = False, is_admin: bool = True) ->
     }
     _cache.update(at=time.time(), data=data, who=who)
     return data
+
+
+def set_reminders(principal: str, is_admin: bool, keys: list[str], ignored: bool) -> dict:
+    data = overview(principal, force=True, is_admin=is_admin)
+    _reminders.change(principal, data["header"].get("reminders", []), keys, ignored)
+    return overview(principal, force=True, is_admin=is_admin)
 
 
 def step_detail(step_id: str, principal: str = "", is_admin: bool = True) -> Dict[str, Any]:
@@ -480,7 +517,7 @@ def step_detail(step_id: str, principal: str = "", is_admin: bool = True) -> Dic
         v["pending_items"] = [
             {"title": f"{(t.get('intent') or {}).get('op_label') or '工单'} · "
                       f"{(t.get('intent') or {}).get('target_name') or (t.get('intent') or {}).get('keyword_text') or ''}",
-             "link": f"/store?tab=tickets&focus={t.get('id')}", "at": _ts(t.get("created_at"))}
+             "link": f"/store?tab=tickets&source=api&focus={t.get('id')}", "at": _ts(t.get("created_at"))}
             for t in ctx["tickets"]
             if t.get("status") == "awaiting_human" and str(t.get("source") or "").startswith(prefix)][:20]
     return v
@@ -556,7 +593,7 @@ def _cron_of(v: Dict[str, Any]) -> str:
 def _latest_report(v: Dict[str, Any], ctx: Dict[str, Any]) -> tuple[Optional[Dict[str, Any]], str]:
     last = v.get("last") or {}
     if last.get("live") or not last.get("id"):
-        return None, ""
+        return ctx.get("facts", {}).get(v["id"]), ""
     if str(last["id"]).startswith("lx:"):
         rows = _lx_runs_full(1)
         return ((rows[0].get("report"), rows[0]["id"]) if rows else (None, ""))
@@ -571,13 +608,11 @@ def digest(principal: str = "", is_admin: bool = True) -> Dict[str, Any]:
     data = overview(principal=principal, is_admin=is_admin)
     views = data["steps"]
     ctx = _context(principal, is_admin)
-    acting = [v for v in views if (v.get("last") or {}).get("verdict") == "act"]
-    latest = []
-    for v in acting:
-        rep, rid = _latest_report(v, ctx)
-        latest.append((v, rep, rid))
-    live = [{"step": v["id"], "step_name": v["name"], "headline": v["last"]["headline"], "count": v["last"].get("count") or 0}
-            for v in acting if (v.get("last") or {}).get("live")]
+    groups = data["header"].get("reminders", [])
+    todo = [i for g in groups for i in g["items"] if i.get("run_id") and not i["ignored"]]
+    todo = sorted(todo, key=lambda i: (i["level"] != "high", -i["streak"], not i["is_new"]))[:12]
+    live = [{"step": v["id"], "step_name": v["name"], "headline": v["last"]["headline"], "count": v["attention"]}
+            for v in views if v.get("attention") and v["last"].get("live")]
     cron = [(v["id"], v["name"], c) for v in views for c in [_cron_of(v)] if c]
     rows = []
     for v in views:
@@ -588,7 +623,7 @@ def digest(principal: str = "", is_admin: bool = True) -> Dict[str, Any]:
             rows.append({"step": v["id"], "name": v["name"], **_insight.health(runs),
                          "trend": [{"count": p["count"], "verdict": p["verdict"]} for p in _insight.trend(runs, 14)]})
     return {
-        "todo": _insight.todo(latest), "live": live,
+        "todo": todo, "live": live,
         "upcoming": _insight.upcoming(cron, schedules.next_fire, time.time()),
         "continuous": [{"step": v["id"], "name": v["name"], "when": v["when"]} for v in views
                        if v["state"] in ("normal", "trial") and not _cron_of(v) and v["kind"] != "watch"],
@@ -721,7 +756,6 @@ def configure(step_id: str, *, at: str = "", weekday: Optional[int] = None, para
             if not spec[k][2] <= n <= spec[k][3]:
                 raise StepError(f"{spec[k][0]} 要在 {spec[k][2]} 到 {spec[k][3]} 之间")
             clean[k] = n
-        _update(lambda d: d.setdefault("params", {}).setdefault(step_id, {}).update(clean))
     if at:
         try:
             hh, mm = (int(x) for x in at.split(":"))
@@ -742,6 +776,9 @@ def configure(step_id: str, *, at: str = "", weekday: Optional[int] = None, para
             schedules.update_task(t["id"], cron=f"{mm} {hh} * * {dow}")
         else:
             raise StepError("这一项的时间不能改")
+    # 时间格式、范围或调度保存失败时，不能提前改写参数。
+    if params:
+        _update(lambda d: d.setdefault("params", {}).setdefault(step_id, {}).update(clean))
     invalidate()
     return step_detail(step_id)
 
@@ -760,12 +797,14 @@ def mute(step_id: str, item_id: str, title: str = "", off: bool = False) -> None
     invalidate()
 
 
-async def do_action(run_id: str, item_id: str, index: int, principal: Dict[str, Any]) -> Dict[str, Any]:
-    """点了报告里的一个按钮。执行的是**存下来的**那个动作，不收前端传来的参数。"""
+async def do_action(run_id: str, item_id: str, index: int, principal: Dict[str, Any],
+                    check_task: str = "") -> Dict[str, Any]:
+    """只执行持久化的动作。外部调用前先占用同一动作，断电也不能自动补发。"""
     from app.services import ivyea_ops_tools as tools
     from app.services import lingxing_operate as op
     from app.services import lingxing_service as gw
     from app.services import schedules
+    from app.services.tool_outcome import HINTS, safe_detail
     admin = principal.get("role") == "admin"
     if run_id.startswith("lx:"):
         rep = run_detail(run_id, is_admin=admin).get("report")
@@ -773,35 +812,84 @@ async def do_action(run_id: str, item_id: str, index: int, principal: Dict[str, 
         r = schedules.get_run(run_id)
         if not r or not _may_see(r["task_id"], str(principal.get("email") or principal.get("id") or ""), admin):
             raise KeyError(run_id)
+        if r.get("status") != "done":
+            raise StepError("本次运行未成功，不能执行后续操作")
         rep = r.get("report")
     it = next((i for i in (rep or {}).get("items") or [] if i["id"] == item_id), None)
-    if not it or not 0 <= index < len(it["actions"]):
+    actions = (it or {}).get("actions") or []
+    if check_task:
+        if index != -1:
+            raise StepError("查询回执不能同时执行动作")
+        index = next((n for n, row in enumerate(actions)
+                      if row.get("name") == "image_generate" and row.get("receipt_id") == check_task), -1)
+    if not 0 <= index < len(actions):
         raise KeyError(item_id)
-    a = it["actions"][index]
+    a = actions[index]
     if a.get("done_at"):
         raise StepError("已经做过了")
+    if a["type"] == "ticket" and not admin:
+        raise StepError("建广告工单只有管理员能做")
+    if a["type"] not in ("ticket", "call"):
+        raise StepError("这个按钮只是跳转")
+    if a.get("receipt_state") and not check_task:
+        raise StepError(a["receipt_hint"])
+
+    def record(receipt):
+        if run_id.startswith("lx:"):
+            key = f"{item_id}:{index}"
+
+            def change(data):
+                done = data.setdefault("acted", {}).setdefault(run_id, {})
+                pending = data.setdefault("unconfirmed", {}).setdefault(run_id, {})
+                if key in done or pending.get(key, {}).get("receipt_state") != a.get("receipt_state"):
+                    raise StepError("操作已受理，请先查看回执")
+                if receipt.get("done_at"):
+                    done[key] = receipt["done_at"]
+                    pending.pop(key, None)
+                else:
+                    pending[key] = receipt
+            _update(change)
+        elif not schedules.update_action(run_id, item_id, index, a, receipt):
+            raise StepError("操作状态已更新，请刷新并核对回执")
+        a.update(receipt)
+        invalidate()
+
+    if not check_task:
+        record({"receipt_state": "unknown", "receipt_hint": "请求已登记，结果未确认，请先核对原任务"})
     if a["type"] == "ticket":
-        if not admin:
-            raise StepError("建广告工单只有管理员能做")
         try:
             t = await op.create_manual_ticket(dict(a["intent"]), source="auto:report")
         except gw.LingXingError as exc:
-            raise StepError(str(exc)) from exc
-        done = {"ok": True, "message": "工单已建，过完复核会停在「等你确认」", "link": f"/store?tab=tickets&focus={t['id']}"}
-    elif a["type"] == "call":
-        res = await tools.call_tool(a["name"], dict(a["args"]), principal)
-        if not res.get("ok"):
-            raise StepError(str(res.get("detail") or res.get("error") or "没有成功"))
-        done = {"ok": True, "message": "做好了"}
+            raise StepError(safe_detail(str(exc)) + "，请核对工单列表") from exc
+        done = {"ok": True, "message": "工单已建，过完复核会停在「等你确认」", "link": f"/store?tab=tickets&source=api&focus={t['id']}"}
     else:
-        raise StepError("这个按钮只是跳转")
-    a["done_at"] = time.time()
-    if run_id.startswith("lx:"):
-        _update(lambda d: d.setdefault("acted", {}).setdefault(run_id, {}).__setitem__(f"{item_id}:{index}", a["done_at"]))
-    else:
-        schedules.save_report(run_id, rep)
-    invalidate()
-    return {**done, "done_at": a["done_at"]}
+        name = "image_status" if check_task else a["name"]
+        args = {"task_id": check_task} if check_task else dict(a["args"])
+        res = await tools.call_tool(name, args, principal)
+        result = res.get("result") if isinstance(res.get("result"), dict) else {}
+        state = str(res.get("state") or res.get("error") or "")
+        if state in ("permission_denied", "approval_required", "not_allowed", "bad_arguments"):
+            if not check_task:
+                record({})
+            raise StepError(str(safe_detail(res.get("detail") or HINTS.get(state) or "请检查授权及输入")))
+        if res.get("pending"):
+            state = "pending"
+        if name == "image_generate" and state in ("", "ok"):
+            state = "submitted" if result.get("task_id") else "unknown"
+        if check_task and state in ("", "ok") and (result.get("status") != "completed" or not result.get("images")):
+            state = "unknown"
+        if res.get("ok") is not True or state not in ("", "ok"):
+            receipt = {"receipt_state": state if state in HINTS else "unknown",
+                       "receipt_hint": HINTS.get(state, HINTS["unknown"])}
+            task_id = check_task or result.get("task_id")
+            if task_id:
+                receipt["receipt_id"] = str(task_id)
+            record(receipt)
+            return {"ok": False, "message": receipt["receipt_hint"], **receipt}
+        done = {"ok": True, "message": "已核实作图完成" if check_task else "做好了"}
+    complete = {"done_at": time.time(), **({"receipt_id": check_task} if check_task else {})}
+    record(complete)
+    return {**done, **complete}
 
 
 async def run_now(step_id: str, principal: str = "", role: str = "admin") -> Dict[str, Any]:
@@ -862,7 +950,7 @@ def stop(step_id: str) -> Dict[str, Any]:
     else:
         key = "step:" + step_id
     if not key or not schedules.stop(key):
-        raise StepError("现在没有在跑")
+        raise StepError("未确认停止，请检查任务状态与智能体连接")
     invalidate()
     return {"ok": True}
 
@@ -904,7 +992,7 @@ async def _neg_engine(ctx: Any, muted: Dict[str, Any]) -> Dict[str, Any]:
     if errors and len(errors) == len(sids):
         return m.report("error", f"{len(sids)} 家店都没跑成：{errors[0]}", fix="到系统配置检查领星", fix_link="settings:conn:lingxing")
     per: Dict[int, int] = {}
-    items, payloads = [], []
+    items, payloads, attempts = [], [], []
     for c in negs:
         sid = int(c["sid"])
         per[sid] = per.get(sid, 0) + 1
@@ -915,17 +1003,27 @@ async def _neg_engine(ctx: Any, muted: Dict[str, Any]) -> Dict[str, Any]:
                             actions=[m.ticket("建否词工单", c["payload"])]))
         if scope and per[sid] <= MAX_NEG_PER_STORE:
             payloads.append(c["payload"])
+            attempts.append(items[-1]["actions"][0])
     tickets: List[str] = []
     if payloads:
         ctx.progress(f"建 {len(payloads)} 张工单")
         r = await op.create_tickets_batch(payloads, source="auto:neg_cleanup")
         tickets = r.get("tickets") or []
-        errors += [f"{e.get('target')}：{e.get('error')}" for e in r.get("errors") or []]
-        made = {json.dumps(p, sort_keys=True, default=str) for p in payloads}
-        for i in items:
-            for a in i["actions"]:
-                if json.dumps(a["intent"], sort_keys=True, default=str) in made:
-                    a["done_at"] = time.time()
+        from app.services.tool_outcome import safe_detail
+        failures = r.get("errors") or []
+        errors += [safe_detail(f"{e.get('target')}：{e.get('error')}") for e in failures]
+        # create_tickets_batch 最多接 50 项，错误索引对应原序号，tickets 仅按成功顺序返回。
+        failed = {e.get("index") for e in failures}
+        sent = min(50, len(attempts))
+        if (failed <= set(range(sent)) and len(failed) == len(failures)
+                and r.get("created") == len(tickets) == sent - len(failed) and all(tickets)):
+            for n, action in enumerate(attempts[:sent]):
+                if n not in failed:
+                    action["done_at"] = time.time()
+        else:
+            errors.append("工单回执与提交数量不一致，请先核对工单列表")
+        if sent < len(attempts):
+            errors.append(f"另有 {len(attempts) - sent} 项超出单批上限，未提交")
     head = f"{len(negs)} 个词点击够多却 0 单" if negs else "没有够格否定的词"
     if tickets:
         head += f"，建了 {len(tickets)} 张工单"
@@ -936,6 +1034,13 @@ async def _neg_engine(ctx: Any, muted: Dict[str, Any]) -> Dict[str, Any]:
                    + ([f"{len(errors)} 处失败：{errors[0]}"] if errors else []),
                    tables=[{"title": "反过来，这些词出单好，可以加成精准词", "columns": ["店铺", "搜索词", "订单", "ACOS", "建议竞价"], "rows": harvest}] if harvest else [])
     # 否词不属于有数据回查的数值规则，正常模式也只建待确认工单。
+    if errors:
+        rep.update(verdict="error", execution_status="partial" if tickets or not payloads else "error",
+                   headline=("部分完成，" if tickets or not payloads else "未完成，") + head)
+        for item in items:
+            for action in item["actions"]:
+                if not action.get("done_at"):
+                    action.update(receipt_state="unknown", receipt_hint="未完成，请先核对工单列表")
     return m.finish(rep, ctx.prev, muted, limit=60)
 
 

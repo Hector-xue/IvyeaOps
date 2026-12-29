@@ -509,6 +509,7 @@ def _facts(result: Dict[str, Any]) -> Dict[str, Any]:
     comp = result.get("competition") or {}
     return {
         "类目": result["input"].get("name"), "站点": result["input"]["site"], "币种": result["input"]["currency"],
+        "主数据源": result.get("source_label") or result.get("source") or "未知",
         "结论": score["verdict_text"], "总分": score["total"],
         "五维": {d["label"]: {"分": d["score"], "依据": [f"{p['label']} {p['value']}" for p in d["parts"]]}
                for d in score["dims"]},
@@ -524,7 +525,13 @@ def _facts(result: Dict[str, Any]) -> Dict[str, Any]:
         "核心词": [{"词": k["keyword"], "月搜索": k["search_volume"], "CPC": k["cpc"]}
                 for k in ((result.get("keywords") or {}).get("category_keywords") or [])[:10]],
         "旺季月份": ((result.get("keywords") or {}).get("season") or {}).get("peaks"),
-        "利润": {"单件利润": result["profit"]["unit_profit"], "毛利率%": result["profit"]["margin"],
+        "利润": {"单件利润": result["profit"]["unit_profit"], "测算利润率%": result["profit"]["margin"],
+               "广告前贡献": result["profit"].get("pre_ad_contribution"),
+               "广告前贡献率%": result["profit"].get("pre_ad_rate_pct"),
+               "口径": "广告前贡献 = 售价 − 佣金 − FBA配送费 − 采购价 − 头程，除以售价得贡献率。"
+                       "单件利润再扣有数据的广告和退货损失。按未舍入值计算。",
+               "未计入单件利润": [l["label"] for l in result["profit"]["lines"]
+                                if l["key"] in ("ads", "returns") and l["value"] is None],
                "明细": [f"{l['label']} {l['value']}（{l['basis']}：{l['note']}）" for l in result["profit"]["lines"]],
                "三档月销": [f"{s['label']} {s['units']} 件/月，月利润 {s['monthly_profit']}" for s in result["profit"]["scenarios"]],
                "首批资金": result["profit"]["first_batch_capital"], "回本月数": result["profit"]["payback_months"],
@@ -545,6 +552,8 @@ async def _ai(result: Dict[str, Any], agent: str = "") -> Dict[str, Any]:
         "## 定价与卖点\n## 主要风险与需要人工核实的事\n（专利、认证、季节、估算项）\n"
         "## 下一步行动\n（编号列表 1. 2. 3.，不要用 [ ] 勾选框：打样、测款数量、首批备货、需要补的数据）\n"
         "规则：只引用下面给出的数字，没有的数不要编；不要承诺销量或利润；总长不超过 900 字。"
+        "引用数字时标明字段、数据来源与估算项。区分广告前贡献率和测算利润率，均不能当作报表毛利率。"
+        "评分和红线中沿用的毛利率标签指测算利润率。缺项列为未知，不按零处理。竞品卖点只能作为待验证方向。"
         "「整个类目洞察」是整个类目的口径（不只 Top100），引用时写明，别和 Top100 的数混成一个口径。\n\n"
         f"事实：\n{facts}"
     )

@@ -60,16 +60,36 @@ function InlineDelta({ value }: { value: number | null }) {
   return d ? <DsDelta {...d} /> : null;
 }
 
-/** 24 小时累计花费：用全站统一的趋势图（横轴是「几时」）。 */
-function HourChart({ result, names }: { result: HourlyResult; names?: Record<string, string> }) {
-  const series = result.series.filter(s => s.points.length > 0);
-  if (series.length === 0) return <EmptyState compact icon="schedule" title="这天没有小时数据" />;
+const hours = Array.from({length: 24}, (_, h) => `${String(h).padStart(2, "0")}时`);
+type HourlyView = { campaign: Campaign; result: HourlyResult } | { campaign: Campaign; error: string };
+
+function HourChart({ view }: { view: HourlyView }) {
+  if ("error" in view) return <Notice tone="bad">{view.error}</Notice>;
+  const { result, campaign } = view;
+  // 每次只查询一个活动。同一个活动编号可能属于不同店铺。
+  if (result.sid !== campaign.sid || result.series.length > 1 ||
+      [...result.series, ...result.errors].some(s => s.campaign_id !== campaign.campaign_id)) {
+    return <Notice tone="warn">小时数据与所选店铺或活动不符，请刷新后重试。</Notice>;
+  }
+  if (result.errors.length) {
+    return <Notice tone="warn">小时数据读取失败。{result.errors.map(e => e.error).join("、")}</Notice>;
+  }
+  const series = result.series[0];
+  if (!series?.points.length) return <EmptyState compact icon="schedule" title="这天没有小时数据" />;
+  const code = series.currency;
+  if (!code || (campaign.currency && campaign.currency !== code) || series.points.some(p =>
+    p.currency !== code || !Number.isFinite(p.spend_cumulative) || p.spend_cumulative < 0)) {
+    return <Notice tone="warn">小时数据的币种或金额无法核对，请刷新后重试。</Notice>;
+  }
   return (
-    <TrendChart height={220} series={series.map((s) => ({
-      name: names?.[s.campaign_id] || `活动 ${s.campaign_id}`,
-      fmt: (n: number) => num(n, 2),
-      points: s.points.map((p) => ({ day: `${String(p.hour).padStart(2, "0")}时`, value: p.spend_cumulative })),
-    }))} />
+    <>
+      <small>{code} · 仅累计已返回的小时，缺失时段留空</small>
+      <TrendChart height={220} observedDays={hours} series={[{
+        name: campaign.name || `活动 ${campaign.campaign_id}`,
+        fmt: n => `${n > 0 && n < 0.01 ? n.toPrecision(3) : num(n, 2)} ${code}`,
+        points: series.points.map(p => ({ day: hours[p.hour], value: p.spend_cumulative })),
+      }]} />
+    </>
   );
 }
 
@@ -99,7 +119,7 @@ function CampaignRow({ c, onAdjust, onHourly, local }: {
               <span className="ads-camp-name" title={c.name}>{c.name}</span>
               <span className="ads-camp-sub">
                 <Flag code={[c.marketplace, c.store]} />
-                <span>{c.store}</span>
+                <span>{c.store} · {c.currency || "币种待核实"}</span>
                 {c.ad_type && <span>{[c.ad_type,c.targeting_type].filter(Boolean).join(" · ")}</span>}
                 {c.state && c.state !== "enabled" && <Pill>{c.state}</Pill>}
                 {c.serving_status?.includes("OUT_OF_BUDGET") && <Pill tone="warn">出预算</Pill>}
@@ -155,7 +175,7 @@ function CampaignRow({ c, onAdjust, onHourly, local }: {
                   {c.anomalies.map(a => (
                     <InsightCard key={a.code} tone={SEV_TONE[a.severity] || "info"} impact={SEV_IMPACT[a.severity]}
                       title={a.label} detail={a.detail}
-                      actions={a.intent && (
+                      actions={!local && a.intent && (
                         <Button size="sm" kind="primary" onClick={() => onAdjust(a.intent!, a.label, "")}>
                           按建议调整 → {a.intent.new_value}
                         </Button>
@@ -171,7 +191,7 @@ function CampaignRow({ c, onAdjust, onHourly, local }: {
   );
 }
 
-type StoreOpt = { sid: number; store: string; marketplace: string };
+type StoreOpt = { sid: number; store: string; marketplace: string; currency?: string };
 
 export default function AdsBoard({lead,scope,days}: {
   lead: React.ReactNode; scope:CampaignScope|"settlement"; days:CampaignDays;
@@ -187,7 +207,7 @@ export default function AdsBoard({lead,scope,days}: {
   const [store, setStore] = useState<number | "all">("all");
   // 店铺下拉的选项单独存：选中某店后后端只回这一家，不能再从 board.by_store 取选项。
   const [stores, setStores] = useState<StoreOpt[]>([]);
-  const [hourly, setHourly] = useState<HourlyResult | null>(null);
+  const [hourly, setHourly] = useState<HourlyView | null>(null);
   const [hourlyBusy, setHourlyBusy] = useState(false);
   const [drawer, setDrawer] = useState<
     { intent: AdjustIntent; label: string; unit: string } | null>(null);
@@ -202,39 +222,50 @@ export default function AdsBoard({lead,scope,days}: {
    *  · 活动表是全局 top 25，前端过滤会把这家店排在 25 名以外的活动全丢掉。
    */
   const sequence = useRef(0);
+  const hourSequence = useRef(0);
   const load = (force = false) => {
     const ticket = ++sequence.current;
-    setLoading(true); setError("");
+    setLoading(true); setError(""); setBoard(null); setHourly(null); setHourlyBusy(false);
     reads.fetchAdsBoard({ report, days, force, sids: store === "all" ? "" : String(store) })
       .then(b => {
         if(ticket!==sequence.current)return;
         setBoard(b);
         if (store === "all") {
-          setStores(b.by_store.map(s => ({ sid: s.sid, store: s.store, marketplace: s.marketplace })));
+          setStores(b.by_store.map(s => ({ sid: s.sid, store: s.store, marketplace: s.marketplace, currency: s.currency })));
         }
       })
       .catch(e => {if (ticket===sequence.current) {setBoard(null);setError(errText(e, "加载失败"));}})
       .finally(() => {if(ticket===sequence.current)setLoading(false);});
   };
 
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, [reads, days, store, report]);
+  useEffect(() => {
+    load();
+    return () => { ++sequence.current; };
+  }, [reads, days, store, report]);
 
   const campaigns = board?.by_campaign ?? [];
   const query = search.trim().toLowerCase();
   const matching = query ? campaigns.filter(c =>
     [c.name,c.store,c.portfolio,c.state,c.serving_status,c.ad_type,c.targeting_type]
       .some(value => value?.toLowerCase().includes(query))) : campaigns;
-  const campaignNames = useMemo(
-    () => Object.fromEntries(campaigns.map(c => [c.campaign_id, c.name])), [campaigns]);
-
   const showHourly = async (c: Campaign) => {
+    const boardTicket = sequence.current, ticket = ++hourSequence.current;
+    const current = () => boardTicket === sequence.current && ticket === hourSequence.current;
+    setHourly(null);
     setHourlyBusy(true);
     try {
-      setHourly(await fetchHourly(c.sid, [c.campaign_id]));
-      requestAnimationFrame(() => hourRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
-    } catch (e: any) {
-      setError(errText(e, "小时数据取不到"));
-    } finally { setHourlyBusy(false); }
+      const result = await fetchHourly(c.sid, [c.campaign_id]);
+      if (current()) setHourly({ campaign: c, result });
+    } catch (e) {
+      if (current()) setHourly({ campaign: c, error: errText(e, "小时数据取不到") });
+    } finally {
+      if (current()) {
+        setHourlyBusy(false);
+        requestAnimationFrame(() => {
+          if (current()) hourRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        });
+      }
+    }
   };
 
   const t = board?.totals as Metrics | undefined;
@@ -242,25 +273,21 @@ export default function AdsBoard({lead,scope,days}: {
     ? (board?.by_store?.length === 1 ? board.by_store[0].target : undefined)
     : board?.by_store?.find(s => s.sid === store)?.target;
 
-  /**
-   * 全部店铺是不是同一种币。
-   *
-   * **后端的 totals 是各店直接相加的** —— 店铺币种不同时那个数字是把美元和欧元
-   * 加在一起，本身没有意义。所以：只有全场同币时才给它标符号；一旦跨币种，
-   * 顶部合计不标符号并明说不能当钱看，准确的口径去看下面的分店表（各店本币）。
-   * 领星大盘当年写的"各店本币，不跨币种汇总"就是这个意思，合并过来不能丢。
-   */
   const currencies = useMemo(
     () => Array.from(new Set((board?.by_store ?? []).map(s => s.currency).filter(Boolean))),
     [board]);
-  const oneCur = currencies.length === 1 ? currencies[0] : undefined;
-  const mixed = currencies.length > 1;
-  const mixedHint = warehouse ? (mixed?"请按店铺查看金额":undefined) : mixed ? `跨 ${currencies.join(" / ")} 直接相加，只看趋势；准确金额见「分店对比」` : undefined;
-
+  const unpriced = board?.by_store.some(s => !s.currency);
+  const oneCur = !unpriced && currencies.length === 1 ? currencies[0] : undefined;
+  const mixed = !!board?.mixed_currency || currencies.length>1;
+  const mixedHint = mixed ? "分币种显示" : undefined;
   const notes: string[] = [];
-  if (warehouse && board?.incomplete) notes.push(board.incomplete+" 个活动缺少花费或销售额，标为「—」。合计仅统计领星已显示的数值。");
-  if (mixed && warehouse) notes.push("不同币种分店显示，未合计金额。");
-  if (mixed && !warehouse) notes.push(`所选店铺横跨 ${currencies.join(" / ")} ${currencies.length} 种货币，顶部花费 / 销售额 / CPC 是直接相加的，只能看涨跌，不能当金额读。按店的准确数字见「分店对比」。`);
+  if(warehouse&&board?.provisional) notes.push("报表包含读取时尚未结束的业务日，成交和归因数据为暂估。");
+  if(warehouse&&board?.stale) notes.push(warehouse.historyOnly?"快照已超过 24 小时。":"快照已超过 24 小时，请刷新后再核对。");
+  if(board?.errors?.length) notes.push("部分广告数据获取失败，暂停汇总和建议。"+board.errors[0].error);
+  if (board?.note) notes.unshift(board.note);
+  else if (board?.incomplete || board?.quality==="partial" || unpriced)
+    notes.unshift("广告金额或币种不完整。请核对原始明细，暂停依赖缺项的建议。");
+  if(mixed) notes.push("店铺币种不同，金额与 ACOS 分币种计算。");
   if (store === "all" && (board?.by_store?.length ?? 0) > 1) {
     const withTarget = board!.by_store.filter(s => s.target?.note);
     withTarget.forEach(s => notes.push(`${s.store}：${s.target.note}`));
@@ -273,7 +300,7 @@ export default function AdsBoard({lead,scope,days}: {
   const kpis: MetricItem[] = [
     { key: "spend", color: "var(--viz-ads)", label: "广告花费", icon: "wallet", value: fmtMoney(t?.spend, oneCur), delta: deltaItem(board?.delta.spend_pct, true), hint: mixedHint },
     { key: "sales", color: "var(--viz-sales)", label: "广告销售额", icon: "trend-up", value: fmtMoney(t?.sales, oneCur), delta: deltaItem(board?.delta.sales_pct), hint: mixedHint },
-    { key: "orders", color: "var(--viz-sales)", label: "订单", icon: "orders", value: num(t?.orders), delta: deltaItem(board?.delta.orders_pct) },
+    { key: "orders", color: "var(--viz-sales)", label: "广告订单", icon: "orders", value: num(t?.orders), delta: deltaItem(board?.delta.orders_pct) },
     { key: "acos", color: "var(--viz-ads)", label: "ACOS", icon: "percent", value: pct(t?.acos), hint: target?.note || "",
       delta: deltaItem(board?.delta.acos_delta != null ? board.delta.acos_delta * 100 : null, true, " 个点") },
     { key: "cpc", color: "var(--viz-ads)", label: "CPC", icon: "coins", value: fmtMoney(t?.cpc, oneCur), hint: mixedHint },
@@ -287,10 +314,10 @@ export default function AdsBoard({lead,scope,days}: {
       <div className="ads-toolbar">
         <div className="dsx-toolbar-start">
           {lead}
-          {warehouse && board?.generated_at && <span className="ads-asof">{board.window}</span>}
+          {warehouse && board?.generated_at && <span className="ads-asof">{report==="campaign" && detail!=="campaign" && "活动 · "}{board.window}</span>}
           {stores.length > 1 && (
             <Select<string> icon="store" value={String(store)} onChange={(v) => setStore(v === "all" ? "all" : Number(v))}
-              options={[{ value: "all", label: "全部店铺" }, ...groupedStoreOptions(stores, (x) => String(x.sid))]} />
+              options={[{ value: "all", label: "全部店铺" }, ...groupedStoreOptions(stores.map(s => ({...s, store:s.store+" · "+(s.currency||"币种待核实")})), (x) => String(x.sid))]} />
           )}
         </div>
         <div className="dsx-toolbar-end">
@@ -306,12 +333,15 @@ export default function AdsBoard({lead,scope,days}: {
 
       {board && (!warehouse || campaigns.length>0) && (
         <div className={loading ? "ads-stale" : undefined}>
+          {oneCur && <small>金额 · {oneCur}</small>}
           <StatGroup items={kpis} cols={6} />
         </div>
       )}
 
+      {mixed && Object.entries(board?.by_currency||{}).map(([code,m])=>
+        <Notice key={code} tone="neutral">{code} · 花费 {fmtMoney(m.spend,code)} · 销售额 {fmtMoney(m.sales,code)} · ACOS {m.acos==null?"—":(100*m.acos).toFixed(2)+"%"}</Notice>)}
       {notes.length > 0 && (
-        <Notice tone={mixed ? "warn" : "neutral"}
+        <Notice tone={mixed || board?.quality==="partial" || board?.stale || unpriced ? "warn" : "neutral"}
                 action={notes.length > 1 && (
                   <Button size="sm" kind="ghost" onClick={() => setShowNotes(v => !v)}>
                     {showNotes ? "收起" : `还有 ${notes.length - 1} 条`}
@@ -335,7 +365,7 @@ export default function AdsBoard({lead,scope,days}: {
               <InsightCard key={i} tone={SEV_TONE[a.severity] || "info"} impact={SEV_IMPACT[a.severity]}
                 title={a.label} detail={a.detail}
                 meta={[a.name, a.store].filter(Boolean).join(" · ")}
-                actions={a.intent && (
+                actions={!warehouse && a.intent && (
                   <Button size="sm" kind="primary" onClick={() => setDrawer({ intent: a.intent!, label: a.label, unit: "" })}>
                     按建议调整
                   </Button>
@@ -348,11 +378,11 @@ export default function AdsBoard({lead,scope,days}: {
       {detail==="campaign" && !loading && campaigns.length === 0 && !error && (
         <Card>
           <EmptyState icon="ad-waste" title="这段时间没有广告数据"
-            desc={warehouse?(report==="campaign"?"从领星广告的「全部活动」读取所选时段。可手动刷新，或在下方查看导入记录。":"正在核对本机结算报表，可手动刷新。"):"活动都在归档或暂停，或者这段时间没有投放。未开通广告的店铺已自动跳过。"} />
+            desc={warehouse?.historyOnly?"该时段在本机没有可展示的活动记录，可切换时段或查看已有明细。":warehouse?(report==="campaign"?"从领星广告的「全部活动」读取所选时段。可手动刷新，或在下方查看导入记录。":"正在核对本机结算报表，可手动刷新。"):"活动都在归档或暂停，或者这段时间没有投放。未开通广告的店铺已自动跳过。"} />
         </Card>
       )}
 
-      {warehouse && report==="campaign" && <AdDetails view={detail} setView={setDetail} days={days} store={stores.find(x=>x.sid===store)?.store}/>}
+      {warehouse && report==="campaign" && <AdDetails campaignWindow={board?.window} view={detail} setView={setDetail} days={days} store={stores.find(x=>x.sid===store)?.store}/>}
       {detail==="campaign" && campaigns.length > 0 && (
         <Card title={board?.report==="settlement"?"商品广告表现":"活动"}
           actions={<input className="dsx-input" type="search" aria-label="筛选广告明细"
@@ -382,10 +412,13 @@ export default function AdsBoard({lead,scope,days}: {
 
       {hourlyBusy && <Card><Skeleton rows={3} /></Card>}
       {hourly && (
-        <div ref={hourRef}>
-          <Card title="累计花费（按小时）" desc={hourly.date}
+        <div ref={hourRef} className="ads-hourly">
+          <Card title="累计花费（按小时）" desc={[
+                  hourly.campaign.store, hourly.campaign.name,
+                  "result" in hourly && hourly.result.sid === hourly.campaign.sid && hourly.result.date,
+                ].filter(Boolean).join(" · ")}
                 actions={<Button size="sm" kind="ghost" icon="close" onClick={() => setHourly(null)}>关闭</Button>}>
-            <HourChart result={hourly} names={campaignNames} />
+            <HourChart view={hourly} />
           </Card>
         </div>
       )}
@@ -404,7 +437,7 @@ export default function AdsBoard({lead,scope,days}: {
                     <tr key={st.sid}>
                       <td>
                         <button className="ads-store-link" onClick={() => setStore(st.sid)} title={`只看 ${st.store}`}>
-                          <Flag code={[st.marketplace, st.store]} /><span className="rf-ellipsis">{st.store}</span>
+                          <Flag code={[st.marketplace, st.store]} /><span className="rf-ellipsis">{st.store} · {st.currency || "币种待核实"}</span>
                         </button>
                       </td>
                       <td className="num">{fmtMoney(st.spend, st.currency)}</td>
@@ -422,7 +455,7 @@ export default function AdsBoard({lead,scope,days}: {
         </Card>
       )}
 
-      {drawer && (
+      {!warehouse && drawer && (
         <AdjustDrawer
           payload={{ ...drawer.intent, label: drawer.label, unit: drawer.unit }}
           onClose={() => setDrawer(null)}

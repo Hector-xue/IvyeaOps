@@ -134,7 +134,7 @@ export function useSendTurn(d: SendDeps) {
           approval,
           // 目标模式：达成之前不收尾。只在打开时下发 —— 关着的时候整个字段消失，
           // 老 agent 收到的 payload 与加这个开关之前逐字一致。
-          goal_mode: composer.goal || undefined,
+          goal_mode: (!plan_mode && composer.goal) || undefined,
           // 人设排最前：它定义"以什么身份、什么判断标准作答"，逻辑上先于本轮材料。
           system: [
             composer.system ? "[角色设定 —— 按这个身份和判断标准作答]\n" + composer.system : "",
@@ -184,7 +184,7 @@ export function useSendTurn(d: SendDeps) {
         // 连会话都没建起来、一个字也没出来：把原因和去处写清楚，不悄悄换别的模型顶替。
         const why = String(e?.message || "请求失败");
         patchTurn(aiId, { failed: true, running: false, text: /fetch|network|HTTP 50[234]/i.test(why)
-          ? `IvyeaAgent 没连上，这句话没发出去。到 [系统配置 → IvyeaAgent 设置](/hub-settings#agent-ivyea-agent) 看它的状态。\n\n（${why}）` : why });
+          ? `这次未能确认智能体连接。请在[系统配置 → 全局智能体](/hub-settings#agents)检查当前智能体状态，并核对会话历史。\n\n（${why}）` : why });
       }
     } finally {
       stream.finish();         // 没落地的那一帧 + 最后一批思考，收尾时补进去

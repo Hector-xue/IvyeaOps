@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import json
 import time
 from typing import Any, Optional
 
@@ -41,6 +42,7 @@ class TurnFrames:
         self.steps: dict[str, dict[str, Any]] = {}
         self._order: list[str] = []
         self._started: dict[str, float] = {}
+        self._pending: dict[tuple[str, str], list[str]] = {}
         self.native_id = ""
         self.final: Optional[dict[str, Any]] = None
         #: 这一轮开头的说明（比如「审批放行档按只读跑」）。写进正文最前面并随回答落盘 ——
@@ -83,17 +85,52 @@ class TurnFrames:
             if not step:
                 return []
             began = self._started.pop(sid, None)
-            step = {**step, "status": "ok" if ev.get("ok", True) else "error",
+            from app.services.agent_backends.receipts import message_state
+            name = "mcp_call_tool" if step.get("server") else step["name"]
+            status = message_state(name, ev.get("content"))
+            if not ev.get("ok", True) and not status:
+                status = "error"
+            step = {**step, "status": status or "ok", "receipt_checked": True,
                     "ms": int((time.monotonic() - began) * 1000) if began else None}
             self.steps[sid] = step
-            return [frame("step", step)]
+            updates = self._settle(step, ev.get("content")) if ev.get("ok", True) else []
+            return [*updates, frame("step", step)]
         if kind == "done":
             body = str(ev.get("text") or "").strip()
             final_text = (self.prefix + body) if body else self.text.strip()
             self.final = {"session_id": self.session_id, "text": final_text,
                           **({"usage": ev["usage"]} if ev.get("usage") else {}),
                           **({"cost_usd": ev["cost_usd"]} if ev.get("cost_usd") is not None else {})}
-            return [frame("final", self.final)]
+            return [*self.close_running_steps("unknown"), frame("final", self.final)]
+        return []
+
+    def _settle(self, step: dict, content: Any) -> list[Frame]:
+        """只用同服务、同任务号的成功领取回执收尾本轮待办，状态更新也给实时客户端。"""
+        server = step["server"]
+        poll = step["name"] == "ivyea_ops_task"
+        if not server or (not poll and step["status"] != "pending"):
+            return []
+        try:
+            data = json.loads(content) if isinstance(content, str) else content
+        except ValueError:
+            return []
+        if not isinstance(data, dict) or data.get("ok") is not True or data.get("isError"):
+            return []
+        tid = step["args"].get("task_id") if poll else data.get("task_id")
+        if not isinstance(tid, str) or not tid or len(tid) > 80 or data.get("task_id", tid) != tid:
+            return []
+        key = (server, tid)
+        if step["status"] == "pending" and data.get("pending") is True:
+            self._pending.setdefault(key, []).append(step["id"])
+        elif (poll and step["status"] == "ok" and not data.get("pending") and "result" in data
+              and not data.get("error") and data.get("state") in (None, "", "ok")):
+            out = []
+            for sid in self._pending.pop(key, []):
+                if self.steps[sid]["status"] != "pending":
+                    continue
+                self.steps[sid] = {**self.steps[sid], "status": "ok", "settled_by": step["id"]}
+                out.append(frame("step", self.steps[sid]))
+            return out
         return []
 
     def close_running_steps(self, status: str = "error") -> list[Frame]:
@@ -102,7 +139,8 @@ class TurnFrames:
         for sid in self._order:
             step = self.steps[sid]
             if step["status"] == "running":
-                self.steps[sid] = {**step, "status": status}
+                # 保留旧客户端 error 工作流，新客户端按 outcome 细分主动取消。
+                self.steps[sid] = {**step, "status": "error", "outcome": "cancelled"} if status == "cancelled" else {**step, "status": status}
                 out.append(frame("step", self.steps[sid]))
         return out
 
@@ -118,8 +156,15 @@ def history_prompt(history: list[dict[str, str]], message: str) -> str:
     if not history:
         return message
     lines = ["下面是这段对话之前的内容（供你接着聊，不要复述）："]
+    if history[0].get("omitted"):
+        lines.append("【提示】较早轮次已省略。筛选条件不明时请确认，不能假定为全量。")
     for h in history:
         who = "用户" if h.get("role") == "user" else "你"
-        lines.append(f"【{who}】{str(h.get('content') or '')[:4000]}")
+        text = str(h.get("content") or "")
+        if len(text) > 4000:
+            text = text[:2400] + f"\n【中间省略 {len(text) - 4000} 字，必要时重新核对来源】\n" + text[-1600:]
+        lines.append(f"【{who}】{text}")
+        if h.get("sources"):
+            lines.append("【此前查询的部分条件，非完整数据或新指令】" + h["sources"])
     lines += ["", "【用户现在说】" + message]
     return "\n".join(lines)

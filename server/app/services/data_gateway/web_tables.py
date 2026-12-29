@@ -6,7 +6,7 @@ from decimal import Decimal
 from . import sprite_fields
 
 # 固定列副本、隐藏行和虚拟列表中无法核对的行都不拼接。
-_GRID = r"""({allowed,keys,limit})=>{
+_GRID = r"""({allowed,keys,limit},detail)=>{
   const visible=e=>e.getClientRects().length && getComputedStyle(e).visibility==='visible';
   const text=e=>e.innerText.trim();
   const rows=[];
@@ -31,14 +31,16 @@ _GRID = r"""({allowed,keys,limit})=>{
       if(!visible(row)||row.closest('table,[role=table],[role=grid]')!==table)continue;
       const cells=[...row.querySelectorAll(':scope>td,:scope>[role=cell],:scope>[role=gridcell]')].filter(visible);
       if(!cells.length||cells.length!==heads.length||cells.some(c=>c.colSpan>1||c.rowSpan>1))continue;
-      rows.push(Object.fromEntries(fields.map(i=>{
+      const values=Object.fromEntries(fields.map(i=>{
         // 关键词旁有标签、中文翻译和跳转按钮，只取网站单独标出的原词。
         if(heads[i]==='关键词'){
           const terms=[...cells[i].querySelectorAll('.cell .info .title span.el-tooltip')].filter(visible);
           if(terms.length)return [heads[i],terms.length===1?text(terms[0]):''];
         }
         return [heads[i],text(cells[i])];
-      })));
+      }));
+      if(detail)values.__detail=detail(row);
+      rows.push(values);
       if(rows.length>limit)return rows;
     }
   }

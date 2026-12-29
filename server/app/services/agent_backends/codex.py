@@ -5,17 +5,19 @@
   → ``turn.completed``；失败是 ``error`` / ``turn.failed``（登录过期时就是这么报的）。
 - 提示词用 ``-`` 从 stdin 读（命令行参数有长度上限）。
 - 看图：``-i 文件``，所以先把 data URI 落成临时文件。
-- 带工具任务：用 ``-c`` 临时把 ``mcp_servers`` 整张表换成只有 ops 共享层一个，令牌走
+- 带工具任务：用 ``-c`` 禁用已有 MCP 并临时挂入 ops 共享层，令牌走
   ``bearer_token_env_var`` 指向的环境变量 —— 不出现在命令行里（ps 看得见命令行）。
 - Codex 没有「系统提示」参数，系统要求拼在提示词前面。
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
 import re
 import tempfile
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, AsyncIterator, Optional
 
@@ -37,7 +39,7 @@ from .protocol import (
 
 logger = logging.getLogger("ivyea.services.agent_backends.codex")
 
-_CAPS = Capabilities(text=True, vision=True, tools=True, sessions=True, permissions=False,
+_CAPS = Capabilities(scoped_mcp=True, text=True, vision=True, tools=True, sessions=True, permissions=False, image_generation=True,
                      questions=False, rewind=False, inject=False, native_skills=False)
 _ALLOW_ENV = ("OPENAI_API_KEY", "OPENAI_BASE_URL", "CODEX_HOME", "CODEX_API_KEY", "AZURE_OPENAI_API_KEY")
 _TOKEN_ENV = "IVYEA_OPS_MCP_TOKEN"
@@ -68,7 +70,7 @@ def own_default_model() -> str:
     return str(_config().get("model") or "").strip()
 
 
-def _config() -> dict:
+def _config(path: Optional[Path] = None, *, strict: bool = False) -> dict:
     """它自己默认用哪个模型（``config.toml`` 顶层的 ``model``）；读不到返回空。"""
     try:
         import tomllib                                     # 3.11+
@@ -76,12 +78,17 @@ def _config() -> dict:
         try:
             import tomli as tomllib                        # type: ignore[no-redef]
         except ModuleNotFoundError:
+            if strict:
+                raise AgentError("codex", "无法解析 Codex 配置，请安装当前版本所需的 tomli") from None
             return {}
     try:
-        data = tomllib.loads(_config_file().read_text(encoding="utf-8"))
-    except (OSError, ValueError):   # tomllib.TOMLDecodeError 是 ValueError
+        return tomllib.loads((path or _config_file()).read_text(encoding="utf-8"))
+    except FileNotFoundError:
         return {}
-    return data
+    except (OSError, ValueError):   # tomllib.TOMLDecodeError 是 ValueError
+        if strict:
+            raise AgentError("codex", "无法核实 Codex 的 MCP 配置，请检查 config.toml") from None
+        return {}
 
 
 def _with_system(system: str, prompt: str) -> str:
@@ -92,9 +99,113 @@ def _config_file() -> Path:
     return Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "config.toml"
 
 
+def _tool_config(server: Optional[SharedServer], cwd: str, *, readonly: bool) -> tuple[list[str], str]:
+    """CLI 对表做深合并。覆盖为空表不会删除旧服务，同名覆盖还会继承原 Authorization。"""
+    folder = Path(cwd).resolve()
+    paths = {_config_file(), Path("/etc/codex/config.toml")}
+    paths.update(d / ".codex" / "config.toml" for d in (folder, *folder.parents))
+    names: set[str] = set()
+    for path in paths:
+        cfg = _config(path, strict=True)
+        names.update(cfg.get("mcp_servers", {}))
+    # 保留用户的模型、提供方与登录设置。旧 MCP 只传名称和禁用开关，不把配置内容放到命令行。
+    rows = [json.dumps(n, ensure_ascii=False) + "={enabled=false}" for n in sorted(names)]
+    name = ""
+    if server:
+        name = server.name
+        serial = 0
+        while name in names:
+            serial += 1
+            name = server.name + "-task" + (str(serial) if serial > 1 else "")
+        # 只读经营任务必须等到工具就绪。冷启动慢时 CLI 会静默省略可选服务。
+        rows.append(json.dumps(name) + "={url=" + json.dumps(server.url)
+                    + ',bearer_token_env_var="' + _TOKEN_ENV + '"'
+                    + (",required=true,startup_timeout_sec=30" if readonly else "") + "}")
+    args = ["-c", "mcp_servers={" + ",".join(rows) + "}"]
+    if readonly:
+        # -s read-only 限制文件写入，仍允许执行命令、访问其他应用和读取本机文件。
+        args.extend(["-c", 'web_search="disabled"', "-c", "project_doc_max_bytes=0"])
+        for feature in ("shell_tool", "unified_exec", "apps", "plugins", "multi_agent", "multi_agent_v2"):
+            args.extend(["-c", f"features.{feature}=false"])
+    return args, name
+
+
+@lru_cache(maxsize=8)
+def _can_run_ephemeral(binary: str, stamp: int) -> bool:
+    # 不猜版本号。按可执行文件更新时刻缓存，老版 CLI 的普通任务无需此参数。
+    proc = run_sync("codex", "Codex", binary, ["exec", "--help"], timeout=5)
+    return proc.returncode == 0 and bool(re.search(r"(?<![\w-])--ephemeral(?![\w-])", proc.stdout or ""))
+
+
+async def _session_args(binary: str, persist: bool) -> list[str]:
+    if persist:
+        return []
+    try:
+        supported = await asyncio.to_thread(_can_run_ephemeral, binary, os.stat(binary).st_mtime_ns)
+    except OSError:
+        supported = False
+    if not supported:
+        raise AgentError("codex", "当前 Codex 无法确认支持一次性会话。请升级 CLI 后重试，本次未发送内容。")
+    return ["--ephemeral"]
+
+
+def _mcp_receipt(item: dict) -> tuple[bool, str]:
+    """先核对完整回执，不能把截断的 str(dict) 当成成功，也不复制大表到任务记录。"""
+    from .receipts import message_state
+    result = item.get("result")
+    envelope = result if isinstance(result, dict) else {}
+    failed = (item.get("status") == "failed" or bool(item.get("error"))
+              or envelope.get("isError") is True or envelope.get("is_error") is True)
+    bodies = [envelope.get("structuredContent"), envelope.get("structured_content")]
+    contents = envelope.get("content")
+    if isinstance(contents, list):
+        bodies.extend(c.get("text") for c in contents if isinstance(c, dict))
+    elif isinstance(contents, str):
+        bodies.append(contents)
+    if isinstance(result, str) or "ok" in envelope:
+        bodies.append(result)
+    seen = False
+    pending = False
+    receipt: dict[str, Any] = {}
+    for body in bodies:
+        if body is None or body == "":
+            continue
+        seen = True
+        if isinstance(body, str):
+            try:
+                body = json.loads(body)
+            except ValueError:
+                pass
+        if isinstance(body, dict):
+            if body.get("ok") is False:
+                body = {**body, "isError": True}
+            if body.get("ok") is True:
+                receipt["ok"] = True
+                if "result" in body:
+                    receipt["result"] = None  # 只保留领取凭证，不留明细。
+                if body.get("error") or (body.get("state") not in (None, "", "ok") and not body.get("pending")):
+                    body = {**body, "isError": True}
+                if "task_id" in body:
+                    tid = body["task_id"]
+                    receipt["task_id"] = tid if isinstance(tid, str) and len(tid) <= 80 else None
+                if body.get("pending") is True:
+                    pending = True
+        state = message_state("mcp_call_tool", body)
+        if state and not (state == "pending" and pending):
+            return True, json.dumps({"isError": True, "state": state})
+    if failed:
+        return True, '{"isError":true}'
+    if not seen or item.get("status") != "completed":
+        return True, '{"isError":true,"state":"unknown"}'
+    if pending:
+        receipt["pending"] = True
+    return False, json.dumps(receipt or {"isError": False})
+
+
 class _Events:
     def __init__(self) -> None:
         self.messages: list[str] = []
+        self.answer = ""
         self.events: list[dict[str, Any]] = []
         self.error = ""
         self.thread_id = ""
@@ -119,13 +230,17 @@ class _Events:
                 text = str(item.get("text") or "")
                 if text.strip():
                     self.messages.append(text)
+                    if item.get("phase") != "commentary":
+                        self.answer = text
                     return text
             elif kind == "mcp_tool_call":
                 iid = str(item.get("id") or "")
-                self.events.append({"type": "tool_use", "name": f"{item.get('server')}.{item.get('tool')}",
+                self.answer = ""
+                is_error, receipt = _mcp_receipt(item)
+                self.events.append({"type": "tool_use", "name": f"mcp__{item.get('server')}__{item.get('tool')}",
                                     "input": item.get("arguments") or {}, "id": iid})
-                self.events.append({"type": "tool_result", "tool_use_id": iid, "is_error": item.get("status") == "failed",
-                                    "content": str(item.get("result") or item.get("error") or "")[:2000]})
+                self.events.append({"type": "tool_result", "tool_use_id": iid, "is_error": is_error,
+                                    "content": receipt})
             elif kind == "command_execution":
                 iid = str(item.get("id") or "")
                 self.events.append({"type": "tool_use", "name": "shell", "input": {"command": item.get("command")}, "id": iid})
@@ -152,8 +267,11 @@ class _Events:
             kind = "unavailable" if any(k in low for k in ("sign in", "log in", "login", "token", "api key")) else "failed"
             hint = "（在服务器终端运行 codex login 重新登录）" if kind == "unavailable" else ""
             raise AgentError("codex", f"Codex 出错：{self.error[:400]}{hint}", kind=kind)
-        if not self.messages and run.returncode not in (0, None):
-            raise AgentError("codex", f"Codex 退出码 {run.returncode}：{run.stderr.strip()[-400:]}")
+        # item.completed 只确认一条消息。即使已经收到正文，也要等整轮收尾。
+        if run.returncode not in (0, None) or not self.completed:
+            detail = run.stderr.strip()[-400:] or "缺少完整的任务回执"
+            raise AgentError("codex", f"Codex 任务未确认（退出码 {run.returncode}）：{detail}。请先核对历史",
+                             kind="unconfirmed")
 
 
 class CodexBackend:
@@ -200,6 +318,18 @@ class CodexBackend:
     def capabilities(self) -> Capabilities:
         return _CAPS
 
+    def image_problem(self) -> str:
+        from . import codex_images
+        cfg = _config()
+        if (cfg.get("model_provider", "openai") != "openai" or cfg.get("openai_base_url")
+                or "openai" in (cfg.get("model_providers") or {})):
+            return "当前 Codex 使用自定义服务，无法确认 ChatGPT 订阅。请核对命令行配置"
+        return codex_images.problem(self._binary())
+
+    async def generate_image(self, prompt: str, size: str, images: list[bytes]) -> bytes:
+        from . import codex_images
+        return await codex_images.generate(self._binary(), prompt, size, images, _model())
+
     def detect(self) -> Detection:
         path = locate.find("codex") or ""
         det = Detection(id=self.id, label=self.label, installed=bool(path), path=path, capabilities=_CAPS)
@@ -209,6 +339,16 @@ class CodexBackend:
         det.version = locate.version(path)
         det.model = _model() or own_default_model()
         acct = codex_account()
+        if not acct["ok"]:
+            # 系统钥匙串或独立 CLI 进程持有登录时，工作台不需要读取凭据。
+            try:
+                probe = run_sync(self.id, self.label, path, ["login", "status"], allow=_ALLOW_ENV, timeout=4)
+            except AgentError:
+                pass
+            else:
+                lines = ((probe.stdout or "") + "\n" + (probe.stderr or "")).splitlines()
+                if probe.returncode == 0 and any(line.strip() == "Logged in using ChatGPT" for line in lines):
+                    acct = {"ok": True, "account": "ChatGPT 账号"}
         # 凭据文件在 ≠ 登录有效（refresh token 会过期），这里只能判「肯定没登录」
         det.logged_in = True if acct["ok"] else False
         det.account = acct["account"]
@@ -253,11 +393,13 @@ class CodexBackend:
     async def generate(self, req: TextRequest) -> AsyncIterator[str]:
         from .context import with_knowledge
         binary = self._binary()
+        session_args = await _session_args(binary, req.persist)
         prompt = _with_system(req.system or "你是文本生成引擎，直接输出成品，不要运行命令、不要改文件。",
                               await with_knowledge(req))
         with tempfile.TemporaryDirectory(prefix="ivyea-codex-") as cwd:
             # 纯生成不需要用户配的那些 MCP：清空，省掉每次起进程时挨个去连
-            argv = self._argv(binary, sandbox="read-only", extra=["-c", "mcp_servers={}"], cwd=cwd, req=req)
+            args, _ = _tool_config(None, cwd, readonly=True)
+            argv = self._argv(binary, sandbox="read-only", extra=args + session_args, cwd=cwd, req=req)
             run = CliRun(self.id, self.label, argv, env=build_env(binary, allow=_ALLOW_ENV), cwd=cwd,
                          stdin_data=prompt.encode("utf-8"), timeout=req.timeout)
             ev = _Events()
@@ -274,7 +416,7 @@ class CodexBackend:
             paths = media.write_all(req.images, cwd)
             if not paths:
                 raise AgentError("codex", "没有可识别的图片（只收 data:image/...;base64 格式）")
-            extra = ["-c", "mcp_servers={}"]
+            extra, _ = _tool_config(None, cwd, readonly=True)
             for p in paths:
                 extra += ["-i", p]
             if observed is not None:
@@ -289,23 +431,27 @@ class CodexBackend:
 
     async def run_task(self, req: TaskRequest) -> TaskResult:
         binary = self._binary()
+        session_args = await _session_args(binary, req.persist)
         server = ops_port.shared_server(self.id, self.label)
-        # 整张 mcp_servers 表换成只有共享层一个（没有共享层时清空，不去连用户配的那一堆）
-        servers = ("mcp_servers={}" if server is None else
-                   f'mcp_servers={{{server.name}={{url="{server.url}",bearer_token_env_var="{_TOKEN_ENV}"}}}}')
         own = None if req.cwd else tempfile.TemporaryDirectory(prefix="ivyea-codex-task-")
         cwd = req.cwd or own.name  # type: ignore[union-attr]
         try:
+            extra, name = _tool_config(server, cwd, readonly=not req.write)
             argv = self._argv(binary, sandbox="workspace-write" if req.write else "read-only",
-                              extra=["-c", servers], cwd=cwd, req=req)
-            ev, _run = await self._run(argv, _with_system(ops_port.guide(req.system, skill=req.skill), req.prompt),
+                              extra=extra + session_args, cwd=cwd, req=req)
+            guide = ops_port.guide(req.system, skill=req.skill) if server else req.system
+            if server and name != server.name:
+                guide += f"\n本轮 {server.name} 共享工具在 {name} 服务下。"
+            ev, _run = await self._run(argv, _with_system(guide, req.prompt),
                                        cwd, req.timeout,
                                        env_extra={_TOKEN_ENV: server.token} if server is not None else None,
                                        on_progress=req.on_progress)
         finally:
             if own is not None:
                 own.cleanup()
-        text = max(ev.messages or [""], key=len).strip()
+        text = ev.answer.strip()
+        if not text:
+            raise AgentError("codex", "Codex 没有返回工具执行后的最终回答，请先核对回执", kind="unconfirmed")
         return TaskResult(text=text, session_id=ev.thread_id, events=ev.events)
 
     # ── 共享层写进它自己的配置（SharedConfigurable）────────────────────────

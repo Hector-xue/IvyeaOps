@@ -35,6 +35,13 @@ def category_movers(
     except Exception:
         return {"new_entrants": [], "movers": [], "has_baseline": False}
 
+    return rank_changes(prev, curr)
+
+
+def rank_changes(prev: Dict[str, int], curr: Dict[str, int]) -> Dict[str, Any]:
+    """同一来源、同一观察范围的两次排行比较。"""
+    if not prev:
+        return {"new_entrants": [], "movers": [], "has_baseline": False}
     new_entrants = [a for a in curr if a not in prev][:15]
     movers: List[Dict[str, Any]] = []
     for asin, rank in curr.items():

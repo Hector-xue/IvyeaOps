@@ -81,6 +81,7 @@ def env(tmp_path, monkeypatch):
     cfg = {
         "lingxing_enabled": True,
         "lingxing_operate_enabled": True,
+        "lingxing_operate_expires_at": "",
         "lingxing_scope_stores": "7",
         "lingxing_operate_require_human": True,
     }
@@ -91,6 +92,7 @@ def env(tmp_path, monkeypatch):
         for field in ("copy_result", "creative_sets"):
             c.execute("ALTER TABLE listing_projects ADD COLUMN " + field + " TEXT")
     root = tmp_path / "insight" / JOB
+    root.mkdir(parents=True)
     meta = {
         "id": JOB,
         "kind": "deep_spec",
@@ -185,7 +187,9 @@ async def spec():
 def material(pid):
     path = common.IMAGES_DIR / pid / "own.png"
     path.parent.mkdir(parents=True, exist_ok=True)
-    Image.new("RGB", (5, 5), "blue").save(path)
+    main = Image.new("RGB", (1600, 1600), "white")
+    main.paste("blue", (400, 100, 1200, 1500))
+    main.save(path)
     info = json.loads(projects.get_project(pid)["scrape_data"])
     info["uploaded_images"] = [str(path)]
     common.update_project(pid, scrape_data=json.dumps(info))
@@ -557,6 +561,7 @@ async def test_gated_new_analysis_and_retry_deduplication(monkeypatch):
     def create(kind, params):
         calls.append((kind, params))
         meta = {"id": "123456789abc", "status": "running", "kind": kind, "params": params}
+        (insight.root_dir() / meta["id"]).mkdir()
         insight._write_json(insight.root_dir() / meta["id"] / "meta.json", meta)
         return meta
 

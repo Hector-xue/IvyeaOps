@@ -194,6 +194,8 @@ def watch_snapshots(source_value: str = "sorftime") -> List[dict]:
                 "data_source": source, "kind": w["kind"], "label": w["label"],
                 "ts": ts, "metrics": metrics,
             })
+    if preview:
+        preview.verify()
     return out
 
 

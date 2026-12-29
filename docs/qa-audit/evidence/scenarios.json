@@ -1,0 +1,226 @@
+[
+ {
+  "id": "LIVE-1440",
+  "kind": "system"
+ },
+ {
+  "id": "LIVE-390",
+  "kind": "system"
+ },
+ {
+  "id": "FAULT-SOURCE",
+  "kind": "check"
+ },
+ {
+  "id": "FAULT-JUNIT",
+  "kind": "check"
+ },
+ {
+  "id": "FAULT-API",
+  "kind": "check"
+ },
+ {
+  "id": "FAULT-TOOL",
+  "kind": "check"
+ },
+ {
+  "id": "BUILD-COMPARE",
+  "kind": "check"
+ },
+ {
+  "id": "SETUP-312",
+  "kind": "system"
+ },
+ {
+  "id": "SETUP-MOVE",
+  "kind": "system"
+ },
+ {
+  "id": "CI-MAIN",
+  "kind": "system"
+ },
+ {
+  "id": "QA-LINT",
+  "kind": "check"
+ },
+ {
+  "id": "QA-YAML",
+  "kind": "check"
+ },
+ {
+  "id": "QA-NPM",
+  "kind": "check"
+ },
+ {
+  "id": "QA-PIP",
+  "kind": "check"
+ },
+ {
+  "id": "QA-CONTRACT",
+  "kind": "check"
+ },
+ {
+  "id": "QA-STARTUP",
+  "kind": "check"
+ },
+ {
+  "id": "QA-OPENAPI",
+  "kind": "check"
+ },
+ {
+  "id": "QA-TYPE",
+  "kind": "check"
+ },
+ {
+  "id": "QA-BUILD",
+  "kind": "check"
+ },
+ {
+  "id": "QA-POLICY",
+  "kind": "check"
+ },
+ {
+  "id": "QA-COMPOSE",
+  "kind": "check"
+ },
+ {
+  "id": "QA-DESK",
+  "kind": "system"
+ },
+ {
+  "id": "BUS-MARKET",
+  "kind": "business"
+ },
+ {
+  "id": "BUS-KEYWORD",
+  "kind": "business"
+ },
+ {
+  "id": "BUS-ADS",
+  "kind": "business"
+ },
+ {
+  "id": "BUS-PROMO",
+  "kind": "business"
+ },
+ {
+  "id": "BUS-STOCK",
+  "kind": "business"
+ },
+ {
+  "id": "BUS-BOTS",
+  "kind": "business"
+ },
+ {
+  "id": "BUS-AI",
+  "kind": "business"
+ },
+ {
+  "id": "BUS-LIST",
+  "kind": "business"
+ },
+ {
+  "id": "BUS-ABILITY",
+  "kind": "business"
+ },
+ {
+  "id": "BUS-WAREHOUSE",
+  "kind": "business"
+ },
+ {
+  "id": "BUS-SETTINGS",
+  "kind": "business"
+ },
+ {
+  "id": "BUS-ARCH",
+  "kind": "business"
+ },
+ {
+  "id": "ENV-WIN",
+  "kind": "system"
+ },
+ {
+  "id": "ENV-MAC",
+  "kind": "system"
+ },
+ {
+  "id": "ENV-TOUCH",
+  "kind": "system"
+ },
+ {
+  "id": "ENV-SAFARI",
+  "kind": "system"
+ },
+ {
+  "id": "ENV-MODEL",
+  "kind": "system"
+ },
+ {
+  "id": "ENV-REAL",
+  "kind": "system"
+ },
+ {
+  "id": "ENV-WRITE",
+  "kind": "system"
+ },
+ {
+  "id": "ENV-PROVIDER",
+  "kind": "system"
+ },
+ {
+  "id": "ENV-REMOTE",
+  "kind": "system"
+ },
+ {
+  "id": "ENV-SOAK",
+  "kind": "system"
+ },
+ {
+  "id": "ENV-DOCKER",
+  "kind": "system"
+ },
+ {
+  "id": "GAP-LARGE",
+  "kind": "system"
+ },
+ {
+  "id": "GAP-INTERRUPT",
+  "kind": "system"
+ },
+ {
+  "id": "GAP-DISK",
+  "kind": "system"
+ },
+ {
+  "id": "GAP-PROVIDERS",
+  "kind": "system"
+ },
+ {
+  "id": "GAP-ACCESS",
+  "kind": "system"
+ },
+ {
+  "id": "GAP-BOOT",
+  "kind": "system"
+ },
+ {
+  "id": "GAP-PROMPT",
+  "kind": "system"
+ },
+ {
+  "id": "GAP-MIGRATE",
+  "kind": "system"
+ },
+ {
+  "id": "GAP-BOUNDARY",
+  "kind": "system"
+ },
+ {
+  "id": "GAP-RACE",
+  "kind": "system"
+ },
+ {
+  "id": "NA-PLUGIN",
+  "kind": "system"
+ }
+]

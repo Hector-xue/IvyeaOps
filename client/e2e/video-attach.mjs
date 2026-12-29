@@ -63,7 +63,7 @@ async function run() {
     p = await open(cdp, "/bots", `!!document.querySelector(".bx-composer")`);
     await p.setFile(".bx-composer input[type=file]", file);
     await waitFor(p.send, `[...document.querySelectorAll(".bx-mats .cc-doc")].some((x) => x.classList.contains("busy"))`, "Bot 材料处理中", 10_000);
-    const set = `(() => { const el = document.querySelector(".bx-goal"); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(el, "看一下录屏里的价格问题，修好"); el.dispatchEvent(new Event("input", { bubbles: true })); return 1; })()`;
+    const set = `(() => { const el = document.querySelector(".bw-goal textarea"); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(el, "看一下录屏里的价格问题，修好"); el.dispatchEvent(new Event("input", { bubbles: true })); return 1; })()`;
     await evaluate(p.send, set);
     assert.ok(await evaluate(p.send, `[...document.querySelectorAll(".bx-composer .dsx-btn")].find((b) => b.textContent.includes("拆任务")).disabled`), "材料没好不让开");
     await waitFor(p.send, `!!document.querySelector(".bx-mats .cc-doc:not(.busy)")`, "Bot 材料处理完", 20_000);

@@ -300,6 +300,8 @@ def update_session(session_id: str, *, title: str | None = None,
 def forget_session(session_id: str) -> None:
     with _conn() as conn:
         conn.execute("DELETE FROM console_sessions WHERE session_id = ?", (session_id,))
+        conn.execute("UPDATE console_approvals SET decision='expired', decided_at=? "
+                     "WHERE session_id=? AND decision=''", (time.time(), session_id))
         # 产物索引跟着走：会话没了还留着文件行，就是查不到主人的孤儿数据
         conn.execute("DELETE FROM console_files WHERE session_id = ?", (session_id,))
 

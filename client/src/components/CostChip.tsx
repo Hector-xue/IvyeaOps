@@ -68,7 +68,7 @@ export default function CostChip({ variant = "chip" }: { variant?: "chip" | "inl
     st.known ? `本月已用 ${st.total_tokens.toLocaleString()} tokens` : "本月用量还在统计中",
     // 金额放在悬浮说明里：它是估算，不该在顶栏被当成账单读。
     st.known ? `按公开价目表折算约 $${st.spend_usd.toFixed(2)}（估算，不是账单）` : "",
-    st.enabled ? `预算 $${st.limit_usd.toFixed(2)}（已用 ${Math.round(st.ratio * 100)}%）`
+    st.enabled ? `预算 $${st.limit_usd.toFixed(2)}` + (st.known ? `（已用 ${Math.round(st.ratio * 100)}%）` : "")
                : "未设预算 —— 点这里可以设一个月度上限",
     st.level === "exceeded" ? "已超预算：自动任务已暂停，手动操作不受影响" : "",
     st.level === "warn" ? "接近预算：到 100% 时自动任务会暂停" : "",

@@ -231,6 +231,15 @@ html[data-family="zhumo"] .content :is(.dsx-seg, .itx-seg, .rf-seg) > button:not
 html[data-family="zhumo"] .content :is(.dsx-seg, .itx-seg, .rf-seg) > button:is(.on, .active):not(#zm):not(#zm2) {
   background: var(--zm-obsidian) !important; color: #ffffff !important; box-shadow: 0 3px 8px -2px rgb(17 18 21 / .35) !important;
 }
+/* 仅优化建议内的五个维度可能排两行，避免背景随高度拉成椭圆。 */
+@media (max-width: 640px) {
+  html[data-family="zhumo"] .content .ads-proof-tools > .dsx-seg:not(#zm):not(#zm2) {
+    border-radius: 11px !important;
+  }
+  html[data-family="zhumo"] .content .ads-proof-tools > .dsx-seg > button:not(#zm):not(#zm2) {
+    border-radius: 8px !important;
+  }
+}
 html[data-family="zhumo"] .content .dsx-seg > button.on .dsx-seg-n:not(#zm) { color: rgb(255 255 255 / .7) !important; }
 html[data-family="zhumo"] .content .dsx-seg-n:not(#zm) { font-family: var(--x-num); }
 html[data-family="zhumo"] .content :is(.cap-scope-btn, .ov-chip, .market-example-chip, .pulse-example-btn, .ds-chip, .rf-chip):not(#zm):not(#zm2) {

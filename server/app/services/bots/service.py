@@ -295,7 +295,7 @@ async def create(goal: str, principal: dict[str, Any], *, auto_start: bool = Fal
                  attachments: Optional[list[dict[str, Any]]] = None, workspace: str = "",
                  trigger: Optional[dict[str, Any]] = None, requested_by: Optional[dict[str, Any]] = None,
                  confirm_prompts: bool = False, source: Optional[dict[str, Any]] = None,
-                 title: str = "", reasoning_effort: str = "adaptive") -> dict[str, Any]:
+                 title: str = "", reasoning_effort: str = "adaptive", prepared: bool = False) -> dict[str, Any]:
     if reasoning_effort not in runner.BOT_CHOICES:
         raise ServiceError(status_code=400, detail="未知推理档位")
     goal = (goal or "").strip()
@@ -317,6 +317,14 @@ async def create(goal: str, principal: dict[str, Any], *, auto_start: bool = Fal
     m["external"] = external.has_external(goal) or any(external.has_external(a.get("text") or "") for a in mats)
     m["confirm_prompts"] = bool(confirm_prompts)
     m["source"] = source
+    if prepared:
+        # 确定性规则已经给出事实与交付要求，建草稿不调用模型。
+        card = new_card(m["title"], goal, ["核对数据出处和范围", "列出证据、建议和待确认项"])
+        m.update(status="draft", auto_start=False, cards=[card], plan_note="经营规则创建，点击开始后再分析")
+        m["budget"]["max_runs"] = budget_for([card])
+        store.save(m)
+        store.append_event(m["id"], "plan", "已生成分析草稿，等待开始")
+        return view(m)
     store.save(m)
     store.append_event(m["id"], "plan", "收到目标，准备拆任务")
     scheduler._spawn(_plan_then(m["id"]))

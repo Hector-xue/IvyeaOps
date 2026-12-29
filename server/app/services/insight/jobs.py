@@ -10,9 +10,12 @@
 from __future__ import annotations
 
 import asyncio
+import errno
+import os
 import json
 import logging
 import shutil
+import tempfile
 import uuid
 import weakref
 from dataclasses import dataclass, field
@@ -97,7 +100,7 @@ def ready_for(kind: Kind, params: Dict[str, Any]) -> Tuple[bool, str]:
 
 
 KINDS: Dict[str, Kind] = {}
-_tasks: Dict[str, asyncio.Task] = {}
+_tasks: Dict[Path, asyncio.Task] = {}
 # 按事件循环各一个：3.9 的 Semaphore 建的时候就绑定当前循环，跨循环复用会报 attached to a different loop
 _sems: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]" = weakref.WeakKeyDictionary()
 
@@ -122,21 +125,46 @@ def _now() -> str:
 def root_dir() -> Path:
     from app.core.security import user_data_dir
     path = Path(user_data_dir()) / "insight"
+    if path.is_symlink() or path.parent.is_symlink() or path.parent.parent.is_symlink():
+        raise ValueError("请核对报告目录归属")
     path.mkdir(parents=True, exist_ok=True)
     return path
 
 
 def _write_json(path: Path, data: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
-    tmp.replace(path)
+    # 只有 create 可以创建目录。删除后的迟到进度或取消回调不能重建任务。
+    _publish(path, json.dumps(data, ensure_ascii=False, indent=1, default=str))
+
+
+def _publish(path: Path, content: str) -> None:
+    if path.is_symlink() or path.parent.is_symlink() or path.parent.parent.is_symlink():
+        raise ValueError("请核对报告文件归属")
+    fd, name = tempfile.mkstemp(dir=path.parent)
+    temp = Path(name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as output:
+            output.write(content)
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 def _read_json(path: Path) -> Optional[Dict[str, Any]]:
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        if path.is_symlink() or path.parent.is_symlink():
+            return None
+        value = json.loads(path.read_text(encoding="utf-8"))
+        if path.name == "meta.json":
+            if not isinstance(value, dict):
+                raise ValueError
+            steps = value.get("steps", [])
+            if not isinstance(steps, list) or not all(isinstance(step, dict) for step in steps):
+                raise ValueError
+        return value
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, RecursionError) as exc:
+        logger.warning("报告文件无法核验，已保留原件 (%s)", type(exc).__name__)
         return None
 
 
@@ -157,6 +185,31 @@ def valid_id(job_id: str) -> bool:
 
 # ── 对外接口 ─────────────────────────────────────────────────────────────────
 
+def _lease(jd: Path):
+    # 独立于任务目录，Windows 持锁时也允许取消后删除目录。先加锁，再发布 queued。
+    lock = (jd.parent / ("." + jd.name + ".lock")).open("a+b")
+    try:
+        if os.name == "nt":
+            import msvcrt
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        lock.close()
+        raise
+    return lock
+
+
+def _release(lock) -> None:
+    lock.close()
+    try:
+        Path(lock.name).unlink(missing_ok=True)
+    except OSError:
+        logger.warning("任务锁已释放，但清理空文件失败")
+
+
 def create(kind_key: str, params: Dict[str, Any]) -> Dict[str, Any]:
     """建任务并立刻在后台开跑。kind 不认识 / 参数非法抛 ValueError。"""
     kind = KINDS.get(kind_key)
@@ -176,11 +229,34 @@ def create(kind_key: str, params: Dict[str, Any]) -> Dict[str, Any]:
         "unit": _unit(params),         # 花费的单位跟着所选数据源（点 / 次额度 / 积分），列表上照这个写
     }
     jd = base / job_id
-    _write_json(jd / "meta.json", meta)
-    _prune(base)
-    task = asyncio.create_task(_run(jd, meta, kind))
-    _tasks[job_id] = task
-    task.add_done_callback(lambda _t, jid=job_id: _tasks.pop(jid, None))
+    if jd in _tasks:
+        raise ValueError("报告编号冲突，请重试")
+    try:
+        jd.mkdir()
+    except FileExistsError as exc:
+        raise ValueError("报告编号冲突，请重试") from exc
+    lease = _lease(jd)
+    try:
+        _write_json(jd / "meta.json", meta)
+        _prune(base)
+        task = asyncio.create_task(_run(jd, meta, kind))
+    except BaseException:
+        _release(lease)
+        raise
+
+    def finished(done):
+        _tasks.pop(jd, None)
+        try:
+            # 在第一次协程执行之前取消，不会进入 _run 的异常处理。
+            if done.cancelled() and meta.get("status") == "queued" and jd.is_dir():
+                meta.update(status="cancelled", finished_at=_now(), error="已取消")
+                _mark_rest(meta)
+                _write_json(jd / "meta.json", meta)
+        finally:
+            _release(lease)
+
+    _tasks[jd] = task
+    task.add_done_callback(finished)
     return meta
 
 
@@ -192,7 +268,7 @@ def _unit(params: Dict[str, Any]) -> str:
 
 async def wait(job_id: str) -> Optional[Dict[str, Any]]:
     """等一个任务跑完（给智能体桥接用：同步拿报告）。"""
-    task = _tasks.get(job_id)
+    task = _tasks.get(root_dir() / job_id) if valid_id(job_id) else None
     if task:
         try:
             await asyncio.shield(task)
@@ -227,17 +303,21 @@ def get(job_id: str) -> Optional[Dict[str, Any]]:
     meta = _read_json(jd / "meta.json")
     if not meta:
         return None
+    if meta.get("status") != "done":
+        return {**meta, "result": None, "report_md": ""}
     result = _read_json(jd / "result.json")
     report = ""
     try:
-        report = (jd / "report.md").read_text(encoding="utf-8")
+        page = jd / "report.md"
+        if not page.is_symlink():
+            report = page.read_text(encoding="utf-8")
     except OSError:
         pass
     return {**meta, "result": result, "report_md": report}
 
 
 def cancel(job_id: str) -> bool:
-    task = _tasks.get(job_id)
+    task = _tasks.get(root_dir() / job_id) if valid_id(job_id) else None
     if task and not task.done():
         task.cancel()
         return True
@@ -249,9 +329,9 @@ def delete(job_id: str) -> bool:
         return False
     cancel(job_id)
     jd = root_dir() / job_id
-    if not jd.is_dir():
+    if jd.is_symlink() or not jd.is_dir():
         return False
-    shutil.rmtree(jd, ignore_errors=True)
+    shutil.rmtree(jd)
     return True
 
 
@@ -268,39 +348,78 @@ def _prune(base: Path) -> None:
 
 
 def sweep_interrupted() -> int:
-    """启动时调用：上次进程里没跑完的任务一律标失败（协程已经不在了，永远不会再动）。"""
+    """启动时仅处理失去执行进程的报告。其他实例持有锁的任务仍可继续。"""
     from app.core.config import settings
     data_dir = Path(settings.data_dir)
     roots = [data_dir / "insight"]
-    users = data_dir / "users"
-    if users.is_dir():
-        roots += [p / "insight" for p in users.iterdir() if p.is_dir()]
+    users_dir = data_dir / "users"
+    if not users_dir.is_symlink() and users_dir.is_dir():
+        roots += [p / "insight" for p in users_dir.iterdir() if not p.is_symlink() and p.is_dir()]
     count = 0
     for base in roots:
-        if not base.is_dir():
+        if base.is_symlink() or not base.is_dir():
             continue
         for entry in base.iterdir():
             meta = _read_json(entry / "meta.json") if entry.is_dir() else None
             if meta and meta.get("status") in ("queued", "running"):
-                meta.update(status="failed", error="服务重启，任务中断了，重新发起即可", finished_at=_now())
-                for step in meta.get("steps") or []:
-                    if step.get("status") in ("pending", "running"):
-                        step["status"] = "skipped"
-                _write_json(entry / "meta.json", meta)
-                count += 1
+                try:
+                    lock = _lease(entry)
+                except OSError as exc:
+                    if exc.errno not in (errno.EACCES, errno.EAGAIN):
+                        raise
+                    continue
+                try:
+                    # 竞争锁期间可能已正常完成或被用户删除，必须重新读取。
+                    latest = _read_json(entry / "meta.json")
+                    if not latest or latest.get("status") not in ("queued", "running"):
+                        continue
+                    latest.update(status="failed", error="服务重启，任务中断了，重新发起即可", finished_at=_now())
+                    for step in latest.get("steps") or []:
+                        if step.get("status") in ("pending", "running"):
+                            step["status"] = "skipped"
+                    _write_json(entry / "meta.json", latest)
+                    count += 1
+                finally:
+                    _release(lock)
     return count
 
 
 # ── 跑任务 ───────────────────────────────────────────────────────────────────
 
+def _check_access(kind: Kind) -> None:
+    from app.core import security, users
+    session = security.current_session.get()
+    actor = security.current_user.get()
+    if KINDS.get(kind.key) is not kind:
+        raise PermissionError("报告类型已变更，请重新发起")
+    if session:
+        fresh = security.session_principal(session)
+        if not fresh or not actor or fresh["id"] != actor.get("id") or fresh["role"] != actor.get("role"):
+            raise PermissionError("会话已失效，请重新登录")
+    elif actor and actor.get("role") != "admin" and actor.get("id") is not None:
+        # 非浏览器桥接任务没有 Cookie，仍须验证注册用户的当前权限。
+        fresh = users.get_by_id(int(actor["id"]))
+        if not fresh or fresh.get("status") != "active" or fresh.get("email") != actor.get("email"):
+            raise PermissionError("账号已变更，请重新登录")
+    else:
+        return
+    module = kind.extra.get("module")
+    if module and fresh.get("role") != "admin" and module not in (fresh.get("permissions") or []):
+        raise PermissionError("报告权限已变更，请确认授权")
+
+
 class Ctx:
     """跑法拿到的上下文：报步骤进度、记扣点。"""
 
-    def __init__(self, jd: Path, meta: Dict[str, Any]) -> None:
-        self.jd, self.meta = jd, meta
+    kind: Optional[Kind] = None
+
+    def __init__(self, jd: Path, meta: Dict[str, Any], kind: Optional[Kind] = None) -> None:
+        self.jd, self.meta, self.kind = jd, meta, kind
         self.warnings: List[str] = []
 
     def step(self, key: str, status: str, note: str = "") -> None:
+        if status == "running" and self.kind is not None:
+            _check_access(self.kind)
         for s in self.meta["steps"]:
             if s["key"] == key:
                 s["status"], s["note"] = status, note[:300]
@@ -322,9 +441,10 @@ def _mark_rest(meta: Dict[str, Any], status: str = "skipped") -> None:
 
 
 async def _run(jd: Path, meta: Dict[str, Any], kind: Kind) -> None:
-    ctx = Ctx(jd, meta)
+    ctx = Ctx(jd, meta, kind)
     try:
         async with _semaphore():
+            _check_access(kind)
             meta.update(status="running", started_at=_now())
             _write_json(jd / "meta.json", meta)
             from app.services.insight import ai as aimod
@@ -333,8 +453,24 @@ async def _run(jd: Path, meta: Dict[str, Any], kind: Kind) -> None:
             from app.services.insight import doc as docmod
             result.setdefault("warnings", ctx.warnings)
             result["generated_at"] = _now()
+            declaration = next((s for s in result["doc"].get("sections", []) if s.get("key") == "decl"), None)
+            if declaration:
+                calls = result.get("calls") or []
+                missed = sum(not c.get("ok") for c in calls)
+                incomplete = sum(int(c.get("rows") or 0) < int(c.get("total") or 0)
+                                 for c in calls if "rows" in c and str(c.get("total", "")).isdigit())
+                basis = f"报告生成于 {result['generated_at']}。"
+                if calls:
+                    basis += f"共 {len(calls)} 项读取，失败 {missed} 项，已知只取部分行 {incomplete} 项。"
+                if missed or incomplete:
+                    basis += "仅依据已取得数据，缺项请复核。"
+                declaration["blocks"].insert(0, docmod.note(basis))
+            report = docmod.to_markdown(result["doc"])
+            _check_access(kind)
             _write_json(jd / "result.json", result)
-            (jd / "report.md").write_text(docmod.to_markdown(result["doc"]), encoding="utf-8")
+            _publish(jd / "report.md", report)
+            # 两个文件逐个落盘，只有授权再次核实且 done 已提交才允许读取。
+            _check_access(kind)
             verdict = (result.get("doc") or {}).get("verdict")
             # 以报告自己算的实扣为准（过程中靠 on_spent 回调更新，回调漏了也不会显示 0）
             spent = result.get("spent")
@@ -343,11 +479,15 @@ async def _run(jd: Path, meta: Dict[str, Any], kind: Kind) -> None:
             _mark_rest(meta)
             _write_json(jd / "meta.json", meta)
     except asyncio.CancelledError:
+        if not jd.is_dir():
+            raise
         meta.update(status="cancelled", finished_at=_now(), error="已取消")
         _mark_rest(meta)
         _write_json(jd / "meta.json", meta)
         raise
     except Exception as exc:  # noqa: BLE001 — 任务边界：任何异常都落成「失败 + 原因」，不能卡在 running
+        if not jd.is_dir():
+            return
         logger.exception("报告任务失败 %s %s", meta.get("kind"), meta.get("id"))
         meta.update(status="failed", finished_at=_now(), error=str(exc)[:500] or type(exc).__name__)
         _mark_rest(meta)

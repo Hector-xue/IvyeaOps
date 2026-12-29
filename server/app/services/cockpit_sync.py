@@ -17,41 +17,18 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import time
 from datetime import datetime, timezone
 from typing import Any, Dict
 
 from app.core import hub_settings as _hs
-from app.core.config import settings
+
+from app.services.cockpit_state import _read_state, _write_state
 
 logger = logging.getLogger("ivyea.services.cockpit_sync")
 
-_STATE_NAME = "cockpit_sync.json"
 _lock = asyncio.Lock()
-
-
-def _state_path():
-    return settings.data_dir / _STATE_NAME
-
-
-def _read_state() -> Dict[str, Any]:
-    try:
-        return json.loads(_state_path().read_text("utf-8"))
-    except Exception:  # noqa: BLE001 — 状态文件坏了不该让预热停摆
-        return {}
-
-
-def _write_state(state: Dict[str, Any]) -> None:
-    try:
-        settings.data_dir.mkdir(parents=True, exist_ok=True)
-        path = _state_path()
-        tmp = path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2), "utf-8")
-        tmp.replace(path)
-    except Exception:  # noqa: BLE001
-        logger.debug("写 cockpit_sync 状态失败（旁路，已忽略）", exc_info=True)
 
 
 def status() -> Dict[str, Any]:
@@ -104,26 +81,43 @@ async def sync_once(trigger: str = "scheduled") -> Dict[str, Any]:
                 raise _gw.LingXingError("领星集成未启用（总开关关闭）")
 
             days = int(_hs.get("cockpit_sync_days") or 7)
-            promo = await _promo.board(force=True)
-            result["steps"].append({
-                "step": "promotions", "ok": True,
-                "items": len(promo.get("items") or []),
-                "stale": bool((promo.get("freshness") or {}).get("stale")),
-            })
-
-            ads = await _ads.board(days=days, force=True)
-            result["steps"].append({
-                "step": "ads", "ok": True,
-                "campaigns": ads.get("campaign_count", 0),
-                "stores": ads.get("scope", {}).get("store_count", 0),
-                "skipped_stores": len(ads.get("scope", {}).get("skipped") or []),
-                "anomalies": len(ads.get("anomalies") or []),
-            })
+            manual = trigger != "scheduled"
+            for name in ("promotions", "ads"):
+                try:
+                    if name == "promotions":
+                        promo = await _promo.board(force=manual)
+                        stale = bool((promo.get("freshness") or {}).get("stale"))
+                        step = {"step": name, "ok": not stale and not promo.get("errors"),
+                                "items": len(promo.get("items") or []), "stale": stale}
+                        if not step["ok"]:
+                            step["error"] = "促销报表过期或读取不完整"
+                    else:
+                        ads = await _ads.board(days=days, force=manual, caller="manual" if manual else "scheduled")
+                        errors = ads.get("errors") or []
+                        held = bool(ads.get("paused_sids"))
+                        step = {"step": name, "ok": not errors and not held, "campaigns": ads.get("campaign_count", 0),
+                                "stores": ads.get("scope", {}).get("store_count", 0),
+                                "skipped_stores": len(ads.get("scope", {}).get("skipped") or []),
+                                "paused": len(ads.get("paused_sids") or []),
+                                "anomalies": len(ads.get("anomalies") or [])}
+                        if errors:
+                            step["error"] = str(errors[0])[:160]
+                        elif held:
+                            step["error"] = "部分店铺按空数据或失败退避策略暂缓预热"
+                except Exception as exc:
+                    step = {"step": name, "ok": False, "error": str(exc)[:160]}
+                result["steps"].append(step)
+            result["ok"] = all(s["ok"] for s in result["steps"])
+            if not result["ok"]:
+                result["error"] = " · ".join(s["error"] for s in result["steps"] if not s["ok"])
         except Exception as exc:  # noqa: BLE001 — 见 docstring
             result["ok"] = False
             result["error"] = f"{type(exc).__name__}: {exc}"
             logger.warning("驾驶舱预热失败（已忽略）：%s", exc)
 
+        result["status"] = ("complete" if result["ok"] else
+                            "partial" if any(s["ok"] for s in result["steps"]) else "failed")
+        state["shops"] = _read_state().get("shops", {})
         result["seconds"] = round(time.monotonic() - t0, 1)
         finished = datetime.now(timezone.utc)
         state.update({"running": False, "last_finished_at": finished.isoformat(),

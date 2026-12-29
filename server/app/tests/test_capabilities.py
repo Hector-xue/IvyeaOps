@@ -84,7 +84,8 @@ def test_coverage_of_workbench_functions(app):
                   "data_sources.web_window", "data_sources.web_receipt", "data_sources.member_login",
                   "data_sources.member_cap", "data_sources.web_refresh", "data_sources.local_import",
                   "data_sources.local_review", "data_sources.local_task_update", "data_sources.local_sync",
-                  "data_sources.member_h10", "digital.schedule"}
+                  "data_sources.reports", "data_sources.report_upload", "data_sources.report_command",
+                  "data_sources.report_file", "data_sources.member_h10", "digital.schedule"}
     assert {n.name for n in real if n.risk == "R4" and n.name in human_only} == human_only
     assert len(usable) / (len(real) - len(human_only)) >= 0.93
     for n in real:
@@ -573,7 +574,7 @@ def _card(value, board="bi"):
 
 def test_daily_series_becomes_a_line_sorted_by_day():
     rows = [{"day": f"2026-11-{d:02d}", "amount": d * 10.0, "spend": 1.5, "acos": 0.12} for d in (3, 1, 2, 4)]
-    c = _card({"total": {"amount": 1}, "series": rows, "movers": [{"k": 1}, {"k": 2}]})
+    c = _card({"currency": "USD", "total": {"amount": 1}, "series": rows, "movers": [{"k": 1}, {"k": 2}]})
     assert c["chart"] == {"type": "line", "x": "day", "y": ["amount", "spend"]}
     assert [r["day"] for r in c["rows"]] == [f"2026-11-{d:02d}" for d in (1, 2, 3, 4)]
     assert {x["key"]: x["fmt"] for x in c["columns"]}["acos"] == "pct"
@@ -588,6 +589,21 @@ def test_same_day_twice_is_not_a_single_line():
 def test_ranking_becomes_bars_and_keeps_total():
     c = _card({"rows": [{"asin": f"B0{i:08d}", "amount": float(i), "currency": "USD"} for i in range(100)]})
     assert c["chart"]["type"] == "bar" and c["total"] == 100 and len(c["rows"]) == cards.MAX_ROWS and c["currency"] == "USD"
+
+
+@pytest.mark.parametrize("board", ["bi", "store_insights"])
+def test_money_without_declared_unit_has_table_but_no_shared_axis(board):
+    if board == "bi":
+        rows = [{"day": f"2026-11-{d:02d}", "amount": d * 10.0, "spend": 1.5, "acos": 0.12} for d in (3, 1, 2, 4)]
+        c = _card({"total": {"amount": 1}, "series": rows, "movers": [{"k": 1}, {"k": 2}]})
+    else:
+        rows = [{"store": "UK", "asin": "B01", "sales": 10.0, "profit": 1.0},
+                {"store": "UK", "asin": "B02", "sales": 20.0, "profit": -2.0}]
+        c = _card({"rows": rows}, board)
+    assert c["currency"] == "" and c["chart"] is None
+    assert len(c["rows"]) == len(rows) and all(r["currency"] == "待核实" for r in c["rows"])
+    key = "amount" if board == "bi" else "profit"
+    assert [r[key] for r in c["rows"]] == [r[key] for r in rows]
 
 
 def test_money_in_different_currencies_is_never_on_one_axis():
@@ -653,7 +669,7 @@ def test_rewind_route_checks_ownership_and_passes_conflicts_through(monkeypatch)
 
 def test_bar_label_skips_a_column_that_is_the_same_on_every_row():
     from app.services.capabilities import cards
-    c = cards.build("store_profit", "利润", "store_insights", "/store", {"rows": [
+    c = cards.build("store_profit", "利润", "store_insights", "/store", {"currency": "GBP", "rows": [
         {"store": "UK", "asin": "B01", "sales": 10.0, "profit": 1.0}, {"store": "UK", "asin": "B02", "sales": 20.0, "profit": -2.0}]})
     assert c["chart"]["type"] == "bar" and c["chart"]["x"] == "asin"
 

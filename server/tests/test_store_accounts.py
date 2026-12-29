@@ -224,3 +224,17 @@ def test_token_files_are_per_account(_isolated):
     assert lo._load_token(b)["access_token"] == "B"
     assert (_isolated / "lingxing_token.json").exists()
     assert (_isolated / f"lingxing_token.{b.id}.json").exists()
+
+
+def test_multi_account_promotion_null_cannot_disappear_during_merge(monkeypatch):
+    _add()
+
+    async def call(route, params=None, *, method="POST", acct=None):
+        if acct.primary:
+            return {"code": 0, "data": [{"sid": 41, "promotion_id": "example"}], "total": 1}
+        return {"code": 0, "data": None, "total": 0}
+
+    monkeypatch.setattr(lo, "call", call)
+    monkeypatch.setattr(lx, "_audit", lambda *a, **k: None)
+    with pytest.raises(lx.LingXingError):
+        asyncio.run(lx.call_openapi_read(lxd.READ_DATASETS["promo_coupon"]["route"], {}))

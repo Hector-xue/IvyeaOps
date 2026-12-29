@@ -5,8 +5,8 @@ import asyncio
 import json
 from datetime import datetime
 from fastapi import APIRouter, Depends, Query, UploadFile, File, WebSocket, WebSocketDisconnect
-from app.core.config import settings
-from app.core.security import require_user, verify_session
+from app.routers.module_socket import ModuleSocket
+from app.core.security import require_user
 from app.services import terminal_live_service as live_svc
 from app.services.terminal_live_manager import manager as live_manager
 from app.services.terminal_service import (
@@ -19,13 +19,6 @@ from app.services.terminal_service import (
 from app.services import terminal_service as _svc
 
 router = APIRouter()
-
-
-def _ws_authenticate(websocket: WebSocket) -> str | None:
-    cookie = websocket.cookies.get(settings.session_cookie_name)
-    if not cookie:
-        return None
-    return verify_session(cookie)
 
 
 # 「会话内容快照」的读写端点（/capture、/sessions、/search）已于 2026-08-17 移除。
@@ -59,11 +52,12 @@ async def create_live_session(body: TerminalCreateBody, user: str = Depends(requ
 
 @router.get("/live/sessions/{session_id}")
 def get_live_session(session_id: str, _user: str = Depends(require_user)):
-    return live_svc.get_session(session_id)
+    return live_svc.owned_session(session_id, _user)
 
 
 @router.patch("/live/sessions/{session_id}")
 def patch_live_session(session_id: str, body: TerminalPatchBody, _user: str = Depends(require_user)):
+    live_svc.owned_session(session_id, _user)
     return live_svc.update_session(
         session_id,
         title=body.title,
@@ -74,11 +68,13 @@ def patch_live_session(session_id: str, body: TerminalPatchBody, _user: str = De
 
 @router.delete("/live/sessions/{session_id}")
 async def delete_live_session(session_id: str, _user: str = Depends(require_user)):
+    live_svc.owned_session(session_id, _user)
     return await _svc.delete_live_session(session_id=session_id)
 
 
 @router.post("/live/sessions/{session_id}/close")
 async def close_live_session(session_id: str, _user: str = Depends(require_user)):
+    live_svc.owned_session(session_id, _user)
     return await _svc.close_live_session(session_id=session_id)
 
 
@@ -90,6 +86,7 @@ def get_live_history(
     before_seq: int | None = Query(None, ge=1),
     limit: int = Query(500, ge=1, le=5000),
 ):
+    live_svc.owned_session(session_id, _user)
     return {
         "items": live_svc.list_history(session_id, after_seq=after_seq, before_seq=before_seq, limit=limit),
         "total": live_svc.count_history(session_id),
@@ -122,12 +119,13 @@ def live_stats(_user: str = Depends(require_user)):
 
 @router.websocket("/live/{session_id}/ws")
 async def terminal_live_ws(websocket: WebSocket, session_id: str) -> None:
-    user = _ws_authenticate(websocket)
+    channel = ModuleSocket(websocket, "terminal")
+    user = await channel.identity()
     if not user:
         await websocket.close(code=4401)
         return
     try:
-        sess = live_svc.get_session(session_id)
+        sess = live_svc.owned_session(session_id, user)
     except live_svc.TerminalSessionError:
         await websocket.close(code=4404)
         return
@@ -136,7 +134,7 @@ async def terminal_live_ws(websocket: WebSocket, session_id: str) -> None:
         try:
             await live_manager.start(session_id, shell=sess["shell"], workdir=sess.get("workdir"))
         except Exception as e:
-            await websocket.send_json({"type": "error", "detail": str(e)})
+            await channel.send_json({"type": "error", "detail": str(e)})
             await websocket.close(code=4500)
             return
     queue = live_manager.subscribe(session_id)
@@ -146,7 +144,7 @@ async def terminal_live_ws(websocket: WebSocket, session_id: str) -> None:
         try:
             while True:
                 item = await queue.get()
-                await websocket.send_json(item)
+                await channel.send_json(item)
                 if item.get("type") == "exit":
                     break
         except (WebSocketDisconnect, RuntimeError):
@@ -155,7 +153,7 @@ async def terminal_live_ws(websocket: WebSocket, session_id: str) -> None:
     send_task = asyncio.create_task(pump_to_client(), name=f"terminal-live-ws-{session_id[:6]}")
     try:
         while True:
-            msg = await websocket.receive_text()
+            msg = await channel.receive_text()
             try:
                 payload = json.loads(msg)
             except json.JSONDecodeError:
@@ -167,15 +165,15 @@ async def terminal_live_ws(websocket: WebSocket, session_id: str) -> None:
                     try:
                         await live_manager.write(session_id, data)
                     except RuntimeError as e:
-                        await websocket.send_json({"type": "error", "detail": str(e)})
+                        await channel.send_json({"type": "error", "detail": str(e)})
             elif t == "resize":
                 cols = int(payload.get("cols") or 80)
                 rows = int(payload.get("rows") or 24)
                 await live_manager.resize(session_id, cols, rows)
             elif t == "ping":
-                await websocket.send_json({"type": "pong", "t": datetime.now().timestamp()})
+                await channel.send_json({"type": "pong", "t": datetime.now().timestamp()})
             else:
-                await websocket.send_json({"type": "error", "detail": f"未知消息类型: {t}"})
+                await channel.send_json({"type": "error", "detail": f"未知消息类型: {t}"})
     except WebSocketDisconnect:
         logger.debug("msg = await websocket.receive_text 失败（旁路，已忽略）", exc_info=True)
     finally:

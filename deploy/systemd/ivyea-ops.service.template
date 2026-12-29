@@ -8,9 +8,13 @@ User=${IVYEA_OPS_USER}
 WorkingDirectory=${INSTALL_DIR}/server
 Environment=PYTHONUNBUFFERED=1
 Environment=PYTHONPATH=${INSTALL_DIR}/server
-ExecStart=${PYTHON_BIN} -m uvicorn app.main:app --host 127.0.0.1 --port ${IVYEA_OPS_PORT} --log-level info
-Restart=on-failure
-RestartSec=5
+ExecStart=${PYTHON_BIN} -m ivyeaops_asgi --host 127.0.0.1 --port ${IVYEA_OPS_PORT}
+UMask=0077
+KillMode=control-group
+TimeoutStopSec=90
+NoNewPrivileges=true
+# A sealed generation needs a new custodian checkpoint before restarting.
+Restart=no
 
 [Install]
 WantedBy=multi-user.target

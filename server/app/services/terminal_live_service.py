@@ -17,6 +17,7 @@ from threading import Lock
 from typing import Any
 
 from app.core.config import settings
+from app.core.errors import ServiceError
 
 logger = logging.getLogger("ivyea.services.terminal_live_service")
 
@@ -48,8 +49,9 @@ SNAP_ROLES = ("snap_before", "snap_prev", "snap_curr")
 VALID_STATUS = {"idle", "live", "closed", "archived"}
 
 
-class TerminalSessionError(RuntimeError):
-    pass
+class TerminalSessionError(ServiceError, RuntimeError):
+    def __init__(self, detail: str, status_code: int = 400):
+        super().__init__(status_code, detail)
 
 
 def _now() -> str:
@@ -154,10 +156,18 @@ def get_session(session_id: str) -> dict[str, Any]:
     with _connect() as conn:
         row = conn.execute("SELECT * FROM terminal_sessions WHERE id = ?", (session_id,)).fetchone()
     if not row:
-        raise TerminalSessionError("终端会话不存在")
+        raise TerminalSessionError("终端会话不存在", 404)
     d = dict(row)
     d["archived"] = bool(d["archived"])
     return d
+
+
+def owned_session(session_id: str, user: str) -> dict[str, Any]:
+    """Match the per-user session list before exposing data or changing the process."""
+    session = get_session(session_id)
+    if session["user_id"] != user:
+        raise TerminalSessionError("终端会话不存在", 404)
+    return session
 
 
 def update_session(
@@ -196,7 +206,7 @@ def update_session(
     with _write_lock, _connect() as conn:
         cur = conn.execute(f"UPDATE terminal_sessions SET {', '.join(sets)} WHERE id = ?", params)
         if cur.rowcount == 0:
-            raise TerminalSessionError("终端会话不存在")
+            raise TerminalSessionError("终端会话不存在", 404)
     return get_session(session_id)
 
 
@@ -217,7 +227,7 @@ def delete_session(session_id: str) -> None:
             cur = conn.execute("DELETE FROM terminal_sessions WHERE id = ?", (session_id,))
             if cur.rowcount == 0:
                 conn.execute("ROLLBACK")
-                raise TerminalSessionError("终端会话不存在")
+                raise TerminalSessionError("终端会话不存在", 404)
             conn.execute("COMMIT")
         except Exception:
             try:
@@ -251,7 +261,7 @@ def add_history(
     with _write_lock, _connect() as conn:
         row = conn.execute("SELECT id FROM terminal_sessions WHERE id = ?", (session_id,)).fetchone()
         if not row:
-            raise TerminalSessionError("终端会话不存在")
+            raise TerminalSessionError("终端会话不存在", 404)
         seq_row = conn.execute(
             "SELECT COALESCE(MAX(seq), 0) AS m FROM terminal_history WHERE session_id = ?",
             (session_id,),

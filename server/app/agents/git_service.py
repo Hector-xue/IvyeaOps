@@ -159,18 +159,16 @@ def _norm_rel(file_path: str) -> str:
     return re.sub(r"^/+", "", re.sub(r"^\./+", "", str(file_path).replace("\\", "/"))).strip()
 
 
-def _parse_status_paths(status_output: str) -> list[str]:
-    out = []
-    for line in status_output.split("\n"):
-        line = line.rstrip()
-        if not line.strip():
+def _status_entries(output: str):
+    # porcelain -z 保留空格和 UTF-8 原名。改名、复制的第二条记录是原路径。
+    fields = iter(output.split("\0"))
+    for record in fields:
+        if len(record) < 4:
             continue
-        status_path = line[3:]
-        renamed = status_path.split(" -> ")[1] if " -> " in status_path else None
-        p = _norm_rel(renamed or status_path)
-        if p:
-            out.append(p)
-    return out
+        code = record[:2]
+        yield code, record[3:]
+        if "R" in code or "C" in code:
+            next(fields, None)
 
 
 def _file_path_candidates(project_path: str, repo_root: str, file_path: str) -> list[str]:
@@ -196,8 +194,8 @@ async def _resolve_repo_file(project_path: str, file_path: str) -> tuple[str, st
             return repo_root, cand
     normalized = _norm_rel(file_path)
     if "/" not in normalized:
-        status_out = await _git(["status", "--porcelain"], repo_root)
-        changed = _parse_status_paths(status_out)
+        status_out = await _git(["status", "--porcelain", "-z"], repo_root)
+        changed = [path for _, path in _status_entries(status_out)]
         suffix = [c for c in changed if c == normalized or c.endswith("/" + normalized)]
         if len(suffix) == 1:
             return repo_root, suffix[0]
@@ -302,15 +300,12 @@ async def status(project: Optional[str] = None):
         await _validate_git_repo(pp)
         branch = await _current_branch(pp)
         has_commits = await _has_commits(pp)
-        status_out = await _git(["status", "--porcelain"], pp)
+        status_out = await _git(["status", "--porcelain", "-z"], pp)
         modified, added, deleted, untracked = [], [], [], []
-        for line in status_out.split("\n"):
-            if not line.strip():
-                continue
-            st, file = line[:2], line[3:]
+        for st, file in _status_entries(status_out):
             if st in ("M ", " M", "MM"):
                 modified.append(file)
-            elif st in ("A ", "AM"):
+            elif st in ("A ", "AM") or "R" in st or "C" in st:
                 added.append(file)
             elif st in ("D ", " D"):
                 deleted.append(file)

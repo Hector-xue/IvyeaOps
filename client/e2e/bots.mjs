@@ -180,7 +180,7 @@ async function run() {
     // 回工作台：侧栏换回来
     await evaluate(p.send, click(".bxs-back"));
     await waitFor(p.send, `!document.querySelector(".bxs") && !!document.querySelector(".sb .ni")`, "主侧栏回来了", 10_000);
-    assert.ok(await evaluate(p.send, `location.pathname === "/inbox"`), "回到进 Bot 之前的页面");
+    assert.equal(await evaluate(p.send, "location.pathname"), "/inbox", "回到进 Bot 之前的页面");
     await p.close();
 
     // 7. 代码类工作单（ADR-0081）
@@ -323,10 +323,12 @@ async function run() {
     // 9d. 任务来源：写回失败可以再写一次
     p = await page(cdp, 1440, 900, "ivy-light", "/bots?tab=sources&", `document.querySelectorAll(".bxe-src").length === 1`);
     await evaluate(p.send, skipTour);
+    assert.ok(await evaluate(p.send, `location.pathname==="/automation" && !document.querySelector(".bw-order > details").open`));
+    await evaluate(p.send, click(".bw-order > details > summary"));
     assert.ok(await evaluate(p.send, `document.querySelector(".bxe-ledger").textContent.includes("没写回去")`));
     await evaluate(p.send, click(".bxe-ledger .dsx-btn", "再写一次"));
     await waitFor(p.send, `document.querySelector(".bxe-ledger").textContent.includes("已写回")`, "写回去了", 10_000);
-    await evaluate(p.send, click(".dsx-btn", "加一个来源"));
+    await evaluate(p.send, click(".dsx-btn", "连接表格"));
     await waitFor(p.send, `!!document.querySelector(".bxe-add")`, "加来源表单", 5_000);
     await p.shot("bots-sources.png");
     await p.close();

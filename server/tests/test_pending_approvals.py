@@ -4,7 +4,6 @@
 """
 from __future__ import annotations
 
-import importlib
 import time
 
 import pytest
@@ -14,9 +13,11 @@ import pytest
 def cs(tmp_path, monkeypatch):
     monkeypatch.setenv("IVYEA_OPS_DATA_DIR", str(tmp_path))
     from app.core import config
-    importlib.reload(config)
     from app.services import console_sessions
-    importlib.reload(console_sessions)
+
+    # 不重载全局配置。持有旧 settings 引用的服务必须和稍后导入的模块看到同一个隔离目录。
+    monkeypatch.setattr(config.settings, "data_dir", tmp_path)
+    assert console_sessions._db_path().parent == tmp_path
     console_sessions.init_db()
     return console_sessions
 

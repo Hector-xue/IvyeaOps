@@ -44,6 +44,8 @@ interface Props {
 export default function ProjectRail({ projects, activeId, onSelect, onCreate, onDelete }: Props) {
   const confirm = useConfirm();
   const [asin, setAsin] = useState("");
+  const code = asin.trim();
+  const valid = /^[a-zA-Z0-9]{10}$/.test(code);
   const [marketplace, setMarketplace] = useState("US");
   const [creating, setCreating] = useState(false);
   const [query, setQuery] = useState("");
@@ -58,10 +60,10 @@ export default function ProjectRail({ projects, activeId, onSelect, onCreate, on
   }, [projects, query]);
 
   async function handleCreate() {
-    if (!asin.trim() || creating) return;
+    if (!valid || creating) return;
     setCreating(true);
     try {
-      await onCreate(asin, marketplace);
+      await onCreate(code.toUpperCase(), marketplace);
       setAsin("");
     } finally {
       setCreating(false);
@@ -75,16 +77,22 @@ export default function ProjectRail({ projects, activeId, onSelect, onCreate, on
           <input
             className="lst-input"
             value={asin}
+            aria-label="新项目 ASIN"
+            aria-invalid={!!asin && !valid}
+            aria-describedby={asin && !valid ? "listing-asin-hint" : undefined}
             onChange={(e) => setAsin(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") void handleCreate(); }}
             placeholder="输入 ASIN 新建…"
           />
           <SheetSelect value={marketplace} onChange={setMarketplace} className="xsel-compact" flags title="选择站点"
             options={marketplaceOptions(["US", "UK", "DE", "JP", "FR", "IT", "ES", "CA", "AU"])} />
-          <button className="lst-btn primary" onClick={() => void handleCreate()} disabled={creating || !asin.trim()}>
+          <button className="lst-btn primary" onClick={() => void handleCreate()} disabled={creating || !valid}>
             {creating ? <Loader2 size={12} className="spin" /> : <Plus size={12} />} 新建
           </button>
         </div>
+        {asin && !valid && (
+          <div id="listing-asin-hint" className="lst-rail-empty" role="status">ASIN 需为 10 位英文字母或数字</div>
+        )}
         {projects.length > 4 && (
           <label className="lst-rail-search">
             <Search size={11} />
@@ -93,7 +101,7 @@ export default function ProjectRail({ projects, activeId, onSelect, onCreate, on
         )}
         <div className="listing-project-list lst-rail-list">
           {projects.length === 0 && (
-            <div className="lst-rail-empty">暂无项目。输入 ASIN 新建，或先手动填写产品信息也可以开始。</div>
+            <div className="lst-rail-empty">暂无项目。输入 ASIN 新建项目后，可直接手动填写产品信息。</div>
           )}
           {filtered.map((p) => {
             const running = p.active_jobs?.[0];

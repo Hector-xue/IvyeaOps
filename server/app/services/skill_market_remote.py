@@ -231,10 +231,9 @@ def uninstall(body: UninstallBody) -> dict:
             from app.services.trash import trash_skill
             trash_skill(f"community/{body.slug}")
             moved = True
-        except Exception as exc:  # noqa: BLE001 — 回收站不可用时退化为直接删
-            logger.warning("移入回收站失败，改为直接删除：%s", exc)
-            import shutil
-            shutil.rmtree(dest, ignore_errors=True)
-
+        except (OSError, ServiceError) as exc:
+            # 市场卸载承诺可恢复，移动是否完成未知时保留安装记录。
+            logger.warning("市场技能移入回收站失败：%s", type(exc).__name__)
+            raise ServiceError(503, "未确认卸载完成。请检查技能目录和回收站的空间、权限及副本。") from exc
     sm.forget(body.slug)
     return {"ok": True, "slug": body.slug, "to_trash": moved}

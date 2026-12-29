@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
+import hashlib
+from decimal import Decimal
 import re
 import time
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
-from . import report_file, site_browser, store_fields, store_grid
+from app.core import marketplaces
+from app.core.errors import ServiceError
+from app.services.bi import values
+from . import report_file, site_browser, store_fields, store_grid, web_evidence
 
 URL = store_grid.ORIGIN + "/erp/productExpressionNew"
 SELLING = "所选时间内有销量、广告、表现数据的商品"
@@ -56,13 +62,13 @@ def unavailable(msg):
 
 def guard(page, check, path="/erp/productExpressionNew"):
     check()
-    if (
-        page.is_closed()
-        or urlsplit(page.url).path.rstrip("/") != path
-        or not site_browser._url_allowed("lingxing", page.url)
-        or page.locator('input[type=password]:visible,iframe[src*="captcha" i]:visible').count()
-    ):
-        raise unavailable("已跳转或出现验证，请在领星检查登录状态")
+    if page.is_closed() or not site_browser._url_allowed("lingxing", page.url):
+        raise unavailable("已离开领星报表，请核对页面")
+    store_grid.check_notice(page)
+    if page.locator('input[type=password]:visible,iframe[src*="captcha" i]:visible').count():
+        raise ServiceError(409, "领星要求登录或验证，请本人核对")
+    if urlsplit(page.url).path.rstrip("/") != path:
+        raise unavailable("已跳转，请在领星检查登录状态")
 
 
 def ready(page, check):
@@ -128,17 +134,17 @@ def pick_date(page, day, check):
 
 def filters(page, start, end, currency, check):
     page.goto(URL, wait_until="commit", timeout=45000)
-    page.locator(store_grid.PAGER).first.wait_for(timeout=48000)
+    # 登录跳转时没有报表分页，单等分页会把验证提示误判为加载超时。
+    challenge = page.locator('input[type=password]:visible,input[autocomplete="one-time-code"]:visible,'
+                             'iframe[src*="captcha" i]:visible,[id*="captcha" i]:visible')
+    denied = site_browser.lingxing_permission_notices(page)
+    page.locator(store_grid.PAGER).or_(challenge).or_(denied).first.wait_for(timeout=48000)
+    guard(page, check)
     page.set_default_timeout(11500)
     ready(page, check)
     page.wait_for_timeout(1800)
     store_grid.dismiss_guide(page)
-    alert = page.locator(".el-dialog__wrapper.store-auth-alert-dialog:visible").filter(
-        has=page.locator(".el-dialog__title", has_text="店铺授权异常提醒")
-    )
-    if alert.count() == 1:
-        alert.locator("button.el-dialog__headerbtn:visible").click()
-        alert.wait_for(state="hidden")
+    guard(page, check)
     if not site_browser.logged_in(page, "lingxing"):
         raise unavailable("尚未确认登录")
     for selector, value in [(CURRENCY, currency), (SCOPE, SELLING)]:
@@ -180,8 +186,35 @@ def verify(page, dates, currency, check):
         raise unavailable("的日期、店铺或统计维度不符")
 
 
-def normalize(row, start, end):
+def _metric(value, key, currency):
+    try:
+        if key in values.COUNTS:
+            return values.number(store_fields.clean(value), key)
+        if currency and not store_fields.currency_matches(value, currency):
+            raise ValueError("的金额与报表币种不符")
+        v = store_fields.numeric(value, key)
+        if v is None:
+            raise ValueError(f"的 {key} 格式无法识别")
+        return values.number(v, key)
+    except ValueError as exc:
+        raise unavailable(str(exc)) from None
+
+
+def normalize(row, start, end, *, currency="", verified_grid=False):
+    try:
+        declared_currency = values.currency_code(row)
+    except ValueError as exc:
+        raise unavailable(str(exc)) from None
+    if currency and (currency not in values.CURRENCIES or declared_currency not in ("", currency)):
+        raise unavailable("币种与导出设置不符")
+    currency = currency or declared_currency
     asin = store_fields.text_value(row.get("ASIN") or "", "asin")
+    # 仅完整日表可能含店铺级未分配毛利。保留供应商原始横杠，不生成商品编号。
+    unallocated = verified_grid and row.get("ASIN") == "-"
+    if unallocated:
+        if any(row.get(k) not in ("", None, "-") for k in ("父ASIN", "品名", "SKU", "MSKU")):
+            raise unavailable("未分配行含有商品标识")
+        asin = "-"
     day = row.get("日期")
     shop = store_fields.text_value(row.get("店铺") or "", "shop")
     if (
@@ -195,6 +228,9 @@ def normalize(row, start, end):
     name, _, country = shop.rpartition("-")
     if not name or not re.fullmatch("[A-Z]{2}", country):
         raise unavailable("无法识别店铺所属站点")
+    declared = str(row.get("国家") or "").strip()
+    if declared and marketplaces.lookup(declared, country=declared, code=declared)["code"] != country:
+        raise unavailable("的国家与店铺站点无法相互核对")
     out = {
         "asin": asin,
         "day": day,
@@ -203,9 +239,11 @@ def normalize(row, start, end):
         "item_name": store_fields.text_value(row.get("品名") or "", "name") or "",
         "parent_asin": store_fields.text_value(row.get("父ASIN") or "", "asin") or "",
     }
+    if currency:
+        out["currency"] = currency
     for label, key in METRICS.items():
         value = row.get(label)
-        if value in (None, "", "-", "--"):
+        if value is None or store_fields.clean(value) in ("", "-", "--", "—"):
             if label in ("销售额", "订单量", "销量"):
                 raise unavailable("的关键数值缺失")
             continue
@@ -214,31 +252,65 @@ def normalize(row, start, end):
             if not match:
                 continue
             value = match[1]
-        v = store_fields.numeric(value, key)
-        if v is None:
-            raise unavailable("的" + label + "格式无法识别")
-        out[key] = v
+        out[key] = _metric(value, key, currency)
+    if unallocated:
+        profits = ("predict_gross_profit", "gross_profit")
+        if (any(out.get(k) is None for k in profits)
+                or any(out.get(k) for k in METRICS.values() if k not in profits)):
+            raise unavailable("未分配行缺少毛利或含有其他业务数值")
+        out.update(unallocated=True, item_name="店铺未分配毛利")
     pct = store_fields.numeric(row.get("Buybox赢得率", ""), "margin")
     if pct is not None and 0 <= pct <= 1:
         out["buy_box_percentage"] = pct
     return out
 
 
-def parse(data, start, end, total, sums):
+def parse(data, start, end, total, sums, *, currency="", evidence=None):
     if not data or len(data) > report_file.MAX_BYTES:
         raise unavailable("文件为空或超过 8 MB，请缩小日期范围")
+    totals = evidence.verify(total) if evidence else None
+    if evidence and (evidence.start, evidence.end, evidence.code) != (start, end, currency):
+        raise unavailable("网页与文件范围不同")
     rows = {}
-    for n, record in enumerate(report_file._rows(data, "xlsx")):
+    labels = []
+
+    def check_format(cells):
+        # Excel 数字格式的单位可揭示冲突，但符号本身不能证明币种。
+        if not currency:
+            return
+        for name, cell in zip(labels, cells):
+            if name not in METRICS or cell.value is None:
+                continue
+            fmt = store_fields.clean(cell.number_format or "")
+            # [$-409] 只声明语言。[$USD-409]、裸符号、引号和转义可声明单位。
+            fmt = re.sub(r"\[\$([^\]-]*)(?:-[^\]]*)?\]", r" \1 ", fmt)
+            fmt = fmt.replace("\\", "").replace('"', " ")
+            for mark in re.findall(r"(?<![A-Za-z])(?:[A-Z]{0,3}[$€£¥₹]|[A-Z]{3}(?![A-Za-z]))", fmt):
+                if not store_fields.currency_matches(mark, currency):
+                    raise unavailable("日表金额格式与报表币种冲突")
+
+    for n, record in enumerate(report_file._rows(data, "xlsx", check_format)):
         if n == 0:
             labels = [re.sub(r"\s+", "", str(x)).replace("FBA-可售", "FBA可售") for x in record]
-            if any(labels.count(key) != 1 for key in ["日期", *FIELDS] if key not in EXTRA):
+            aliases = {"币种代码", "currencycode", "currency_code", "currency"}
+            labels = ["币种" if key.casefold() in aliases else key for key in labels]
+            if (any(labels.count(key) != 1 for key in ["日期", *FIELDS] if key not in EXTRA)
+                    or any(labels.count(key) > 1 for key in (*EXTRA, *values.CURRENCY_KEYS))):
                 raise unavailable("日表字段不完整，请核对导出模板")
             continue
         if not any(x is not None for x in record):
             continue
         if n > store_grid.MAX_ROWS:
             raise unavailable("超出单次报表大小")
-        row = normalize(dict(zip(labels, record)), start, end)
+        raw = dict(zip(labels, record))
+        # 浏览器入口总会传筛选币种；独立解析无币种的文件不能给行打币种标签。
+        if currency and (totals is None or getattr(evidence, "require_file_currency", False)):
+            try:
+                if values.currency_code(raw) != currency:
+                    raise unavailable("日表未返回所选币种，请核对原件。已保留原快照")
+            except ValueError:
+                raise unavailable("日表币种冲突") from None
+        row = normalize(raw, start, end, currency=currency, verified_grid=totals is not None)
         key = (row["day"], row["shop"], row["asin"])
         if key in rows:
             raise unavailable("出现重复的店铺、日期与 ASIN")
@@ -247,13 +319,40 @@ def parse(data, start, end, total, sums):
     # 仍须有实际记录，且导出行数、销量、订单量和销售额都能与所选区间对上。
     if not rows or len(rows) != total:
         raise unavailable("日表为空或行数与页面不符")
+    def agrees(key, expected):
+        nums = [Decimal(str(r[key])) for r in rows.values()]
+        tolerance = 0 if key in values.COUNTS else Decimal(".005") * (1 + sum(x != 0 for x in nums))
+        return expected is not None and abs(sum(nums) - Decimal(str(expected))) <= tolerance
+
     for name in ("销量", "订单量", "销售额"):
         key = METRICS[name]
-        expected = store_fields.numeric(sums.get(name, ""), key)
+        expected = _metric(sums.get(name, ""), key, currency)
         # 金额逐行四舍五入到分，网页合计使用未舍入的金额。
-        tolerance = 0.005 * (total + 1) if key == "amount" else 0
-        if expected is None or abs(sum(r[key] for r in rows.values()) - expected) > tolerance:
+        if not agrees(key, expected):
             raise unavailable(name + "合计与页面不符")
+    if totals is not None:
+        # 供应商日表常省略币种列。仅接受同一窗口的日表响应、导出请求和逐项金额互证。
+        for key, value in totals.items():
+            try:
+                expected = values.number(value, key)
+            except ValueError:
+                raise unavailable(f"网页 {key} 汇总异常") from None
+            if any(r.get(key) is None for r in rows.values()):
+                if key in ("volume", "order_items", "amount"):
+                    raise unavailable("关键数值不完整")
+                # 无法与页面总计对账的列不能作为已核对的金额发布。
+                for row in rows.values():
+                    row.pop(key, None)
+                continue
+            if not agrees(key, expected):
+                raise unavailable(f"日表 {key} 与网页合计不符")
+        if any(r.get("unallocated") for r in rows.values()):
+            for field in ("predict_gross_profit", "gross_profit"):
+                if field not in totals or any(r.get(field) is None for r in rows.values()):
+                    raise unavailable("无法核对店铺未分配毛利")
+        digest = hashlib.sha256(data).hexdigest()
+        for row in rows.values():
+            row.update(currency_source="asinLists+download", export_sha256=digest)
     return list(rows.values())
 
 
@@ -269,10 +368,43 @@ def center(page, check, *, initial=False):
         page.goto(store_grid.ORIGIN + CENTER, wait_until="commit", timeout=45000)
     else:
         page.locator(".lx_tab_download:visible").click()
-    page.wait_for_url(store_grid.ORIGIN + CENTER + "**", timeout=35000)
-    page.locator(ROWS + ",.vxe-table--empty-content:visible").first.wait_for(timeout=38000)
-    page.wait_for_timeout(1250)
+    challenge = page.locator('input[type=password]:visible,input[autocomplete="one-time-code"]:visible,'
+                             'iframe[src*="captcha" i]:visible,[id*="captcha" i]:visible')
+    denied = site_browser.lingxing_permission_notices(page)
+    try:
+        page.locator(ROWS + ",.vxe-table--empty-content:visible").or_(challenge).or_(denied).first.wait_for(timeout=38000)
+    except Exception:
+        store_grid.check_notice(page)
+        raise
     guard(page, check, CENTER)
+    # 切回已打开的下载中心时，旧筛选可能已过午夜。生成日与要导出的经营日期是两个范围。
+    until = time.monotonic() + 35
+    reloaded = False
+    while time.monotonic() < until:
+        page.wait_for_timeout(500)
+        guard(page, check, CENTER)
+        window = store_grid.period(page)
+        if not window or page.locator(".el-loading-mask:visible,.vxe-loading.is--visible:visible").count():
+            continue
+        today = datetime.now(ZoneInfo(site_browser.REPORT_ZONE)).date().isoformat()
+        if not window[0] <= today <= window[1]:
+            if reloaded:
+                raise unavailable("下载中心的筛选日期不含今天，请检查生成时间")
+            page.reload(wait_until="domcontentloaded", timeout=25000)
+            reloaded = True
+            continue
+        # 初次加载也会短暂出现空表。先等分页和可见行一致，再记下旧编号。
+        paging = store_grid.paging(page)
+        if paging and paging[0] == 1 and paging[1] and page.locator(ROWS).count():
+            break
+        if (not paging or not paging[1]) and page.locator(".vxe-table--empty-content:visible").count():
+            page.wait_for_timeout(1500)
+            guard(page, check, CENTER)
+            if (page.locator(".vxe-table--empty-content:visible").count()
+                    and not page.locator(".el-loading-mask:visible,.vxe-loading.is--visible:visible").count()):
+                break
+    else:
+        raise unavailable("下载中心的日期或任务列表未就绪")
     if not site_browser.logged_in(page, "lingxing"):
         raise unavailable("下载中心未确认登录")
 
@@ -286,14 +418,14 @@ def last_id(page):
     return max(map(int, ids), default=0)
 
 
-def request_export(page, start, end, currency, check):
+def request_export(page, start, end, currency, check, before_submit=None):
     page.locator(".ak-operate-wrapper .lx_table_download:visible").click()
     box = page.locator(DIALOG)
     daily = box.locator(".export-view-type label:visible").filter(has_text=re.compile("^日$"))
     daily.click()
-    for name in FIELDS:
+    for name in [*FIELDS, "币种", "货币", "货币代码"]:
         opt = box.locator("label.el-checkbox:visible").filter(has_text=re.compile(r"^\s*" + re.escape(name) + r"\s*$"))
-        if name in EXTRA and not opt.count():
+        if name in (*EXTRA, "币种", "货币", "货币代码") and not opt.count():
             continue
         if "is-checked" not in opt.get_attribute("class"):
             opt.click()
@@ -311,29 +443,76 @@ def request_export(page, start, end, currency, check):
         or not (set(FIELDS) - set(EXTRA)).issubset({x.strip() for x in labels})
     ):
         raise unavailable("导出设置与经营分析不符")
+    guard(page, check)
+    if before_submit:
+        before_submit()
     box.locator(".el-dialog__footer button.el-button--primary:visible").filter(has_text="导出").click()
     box.wait_for(state="hidden", timeout=20000)
 
 
-def download(page, old, start, end, check):
-    # 列表里总表和日表同名。只读取本次提交后新出现、日期和维度完全一致的唯一任务。
+def center_rows(page, start, end, check, wanted=""):
+    """分页不完整时禁止推断不存在报表。只保留所选日期与类型的编号和状态。"""
     span = start + "~" + end
     name = "产品表现ASIN（" + span + "，全部广告）"
-    until = time.monotonic() + 95
-    while time.monotonic() < until:
+    seen, matches = set(), []
+    count = store_grid.paging(page)
+    if not count:
+        if not last_id(page):
+            return []
+        raise unavailable("下载中心分页信息不完整")
+    number, total, size = count
+    if number != 1 or size < 1 or total > 2000:
+        raise unavailable("请缩小下载中心任务范围")
+    while True:
         guard(page, check, CENTER)
-        matches = page.locator(ROWS).evaluate_all(
-            """(rs,[name,span])=>rs.filter(r=>
-            r.cells.length===9 && r.cells[1].innerText.trim()===name &&
-            r.cells[2].innerText.trim()===span).map(r=>[r.cells[0].innerText.trim(),r.cells[6].innerText.trim()])""",
-            [name, span],
-        )
-        new = [(i, v) for i, v in matches if i.isdigit() and int(i) > old]
+        rows = page.locator(ROWS).evaluate_all(
+            """rs=>rs.map(r=>r.cells.length===9?
+            [0,1,2,6].map(n=>r.cells[n].innerText.trim()):[])""")
+        if len(rows) != min(size, total - len(seen)):
+            raise unavailable("下载中心列表未完整加载")
+        for row in rows:
+            if len(row) != 4 or not re.fullmatch(r"[0-9]{10,24}", row[0]) or row[0] in seen:
+                raise unavailable("下载中心编号异常")
+            ident, label, period, status = row
+            seen.add(ident)
+            if label == name and period == span:
+                matches.append((ident, status))
+        if len(seen) == total or any(i == wanted for i, _ in matches):
+            return matches
+        number += 1
+        page.locator(store_grid.PAGER + " button.btn-next:enabled").click()
+        for _ in range(40):
+            page.wait_for_timeout(250)
+            guard(page, check, CENTER)
+            if (store_grid.paging(page) == (number, total, size)
+                    and not page.locator(".vxe-loading.is--visible:visible,.el-loading-mask:visible").count()
+                    and page.locator(ROWS).count()
+                    and page.locator(ROWS).first.locator("td").first.inner_text().strip() not in seen):
+                break
+        else:
+            raise unavailable("下载中心翻页超时")
+
+
+def download(page, transfer, check, progress):
+    job = transfer.job
+    until = time.monotonic() + 180
+    while time.monotonic() < until:
+        matches = center_rows(page, transfer.start, transfer.end, check, job["remote_id"])
+        if job["remote_id"]:
+            new = [(i, v) for i, v in matches if i == job["remote_id"]]
+        else:
+            new = [(i, v) for i, v in matches if int(i) > job["_old"]]
         if len(new) > 1:
             raise unavailable("存在多个同名新报表，无法确认下载对象")
         if new:
-            ident, state = new[0]
-            if state == "已完成":
+            ident, status = new[0]
+            if not job["remote_id"]:
+                transfer.save(remote_id=ident, status="generating")
+                if store_grid.paging(page)[0] > 1:
+                    center(page, check, initial=True)
+                    continue
+            if status == "已完成":
+                progress(3, 5)
                 row = page.locator(ROWS).filter(
                     has=page.locator("td:first-child", has_text=re.compile("^" + ident + "$"))
                 )
@@ -348,24 +527,45 @@ def download(page, old, start, end, check):
                 if path.stat().st_size > report_file.MAX_BYTES:
                     raise unavailable("超过 8 MB，请缩小范围")
                 return path.read_bytes()
-            if "失败" in state:
+            if "失败" in status:
+                transfer.save(_remote_failed=True)
                 raise unavailable("导出失败")
         page.wait_for_timeout(3000)
         guard(page, check, CENTER)
-        page.locator(".lx_table_refresh:visible").click()
-        page.wait_for_timeout(1200)
-    raise unavailable("导出超时")
+        paging = store_grid.paging(page)
+        if paging and paging[0] == 1:
+            page.locator(".lx_table_refresh:visible").click()
+            page.wait_for_timeout(1200)
+        else:
+            center(page, check, initial=True)
+    if job["remote_id"]:
+        raise unavailable("导出仍未完成，请稍后查看下载中心")
+    raise unavailable("下载中心未找到本次导出，请核对任务的生成日期")
 
 
-def read_pages(page, start, end, currency, check, progress):
+def read_pages(page, start, end, currency, check, progress, transfer):
+    job = transfer.job
     center(page, check, initial=True)
-    old = last_id(page)
-    progress(1, 3)
-    _, total, _ = filters(page, start, end, currency, check)
-    verify(page, (start, end), currency, check)
-    sums = footer(page)
-    request_export(page, start, end, currency, check)
-    center(page, check)
-    progress(2, 3)
-    data = download(page, old, start, end, check)
-    return parse(data, start, end, total, sums)
+    progress(1, 5)
+    if not (job["remote_id"] or job.get("_submitted")):
+        old = last_id(page)
+        matches = center_rows(page, start, end, check)
+        candidates = [i for i, status in matches if "失败" not in status and i not in transfer.exclude]
+        with web_evidence.Performance(page, start, end, currency) as evidence:
+            _, total, _ = filters(page, start, end, currency, check)
+            verify(page, (start, end), currency, check)
+            transfer.save(_summary=evidence.verify_grid(total), _total=total, _sums=footer(page),
+                          _old=old, _scope=["day", "purchase", "asin", "HAS_ACTIVITY", "全部店铺", "全部广告"])
+            if candidates:
+                transfer.save(remote_id=max(candidates, key=int), origin="center", status="generating")
+            elif transfer.resume:
+                raise unavailable("没有可恢复的原任务，请重新核对下载中心")
+            else:
+                request_export(page, start, end, currency, check,
+                               lambda: transfer.save(_submitted=True, status="generating"))
+                evidence.verify(total)
+                transfer.save(_export_verified=True)
+            page.request_gc()
+        center(page, check, initial=True)
+    progress(2, 5)
+    return download(page, transfer, check, progress)

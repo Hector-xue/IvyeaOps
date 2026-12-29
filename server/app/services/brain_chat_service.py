@@ -649,6 +649,9 @@ def list_uploads(limit: int = 50) -> dict[str, Any]:
             item["warnings"] = json.loads(item.pop("warnings_json") or "[]")
         except json.JSONDecodeError:
             item["warnings"] = []
+        item["available"] = (bf._brain_root() / item["saved_path"]).is_file()
+        if not item["available"]:
+            item["warnings"].append("原文件已移动或不存在，历史导入状态不代表当前可用")
         items.append(item)
     return {"uploads": items}
 

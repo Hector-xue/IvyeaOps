@@ -197,13 +197,9 @@ def load_records(since: float) -> List[Dict[str, Any]]:
             ts = noon.timestamp()
         except Exception:
             continue
-        sessions = row[4] or 1
-        # Expand to ``sessions`` records would inflate session counts; instead
-        # emit ONE record carrying the bucket's summed tokens. _add counts it as
-        # a single "session" — acceptable for archived history (we lost the
-        # per-session granularity by design). Session totals for archived days
-        # are therefore approximate; live days remain exact.
+        # Keep one aggregate row. Weight counts only, never the summed token fields.
         out.append({
+            "sessions": row[4] if isinstance(row[4], int) and row[4] >= 0 else 1,
             "day": day, "ts": ts, "source": row[1], "agent": row[2], "model": row[3],
             "input": row[5] or 0, "output": row[6] or 0,
             "cache_read": row[7] or 0, "cache_write": row[8] or 0, "credits": row[9] or 0.0,

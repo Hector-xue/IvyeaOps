@@ -13,14 +13,14 @@ export const labels:Record<string,string> = {
   awd_to_fba:"AWD → FBA 实际在途",awd_fba_marked:"AWD → FBA 标发在途",awd_total:"AWD 可用及在途",
   age_0:"0–30 天",age_31:"31–60 天",age_61:"61–90 天",
   total_stock:"总库存",available:"FBA 可售",usable:"可用库存",merchant:"FBM 可售",inbound:"实际在途",days:"历史供货天数",
-  unsellable:"不可售",reserved:"预留",daily:"日均销量",cover:"预计可售天数",restock:"建议补货",receiving:"入库中",
+  unsellable:"不可售",reserved:"预留",daily:"报表日均销量",estimated_daily:"库存反推日均（估算）",cover:"预计可售天数",restock:"建议补货",receiving:"入库中",
   transferring:"调仓中",shipping:"待发货",age_91:"91–180 天",age_181:"181–270 天",age_271:"271–330 天",
   age_331:"331–365 天",age_365:"365 天以上",fnsku:"FNSKU",ad_type:"广告类型",suggestion:"建议核查",asin:"ASIN",
   msku:"MSKU",shop:"店铺",site:"站点",currency:"币种",warehouse:"仓库",promotion:"促销活动",
 };
 export const fields:Record<string,string[]> = {
   profit:["sales","profit","margin","units","ads_cost","discount","cost","purchase","platform_fee","fba_fee","storage_fee","first_fee","returns","refunds","refund","refund_rate"],
-  fba:["available","inbound","cover","restock","reserved","unsellable","total_stock","usable","daily","days","merchant","transferring","shipping","receiving","pending_transfer","planned","marked","investigating","age_0","age_31","age_61","age_91","age_181","age_271","age_331","age_365","sku","fnsku","warning","awd_stock","awd_available","awd_shipping","awd_marked","awd_inbound","awd_to_fba","awd_fba_marked","awd_total"],
+  fba:["available","inbound","cover","restock","reserved","unsellable","total_stock","usable","daily","estimated_daily","days","merchant","transferring","shipping","receiving","pending_transfer","planned","marked","investigating","age_0","age_31","age_61","age_91","age_181","age_271","age_331","age_365","sku","fnsku","warning","awd_stock","awd_available","awd_shipping","awd_marked","awd_inbound","awd_to_fba","awd_fba_marked","awd_total"],
   ads:["ads_cost","ads_sales","acos","roas","ads_orders","tacos","profit","sales","suggestion"],
   promo:["discount","sales","units","profit","margin"],
   campaign:["ads_cost","ads_sales","acos","roas","ads_orders","clicks","impressions","budget","ctr","conversion","cpc","state","ad_type","start","end","suggestion"],
@@ -30,6 +30,7 @@ const percent=new Set(["margin","acos","tacos","refund_rate","ctr","conversion",
 const numeric=new Intl.NumberFormat("zh-CN",{maximumFractionDigits:2});
 export function display(k:string,v:StoreRow[string]) {
   if(typeof v!=="number")return v||"—";
+  if(!Number.isFinite(v))return "—";
   if(percent.has(k))return numeric.format(v*100)+"%";
   return numeric.format(v)+(k==="roas"?"×":"");
 }
@@ -38,7 +39,7 @@ export function inventory(r:StoreRow,target:number) {
   const row={...r};
   if(typeof available==="number" && available>0 && typeof days==="number" && days>0){
     const velocity=available/days;
-    row.daily=velocity;
+    row.estimated_daily=velocity;
     if(typeof inbound==="number"){
       row.cover=(available+inbound)/velocity;
       row.restock=Math.max(0,Math.ceil(velocity*target-(available+inbound)-1e-9));
@@ -47,14 +48,16 @@ export function inventory(r:StoreRow,target:number) {
   return row;
 }
 export function advice(row:StoreRow,goal:number) {
-  if(!Number(row.ads_cost))return;
+  if(!row.currency || typeof row.ads_cost!=="number" || !(row.ads_cost>0) || row.ads_sales==null)return;
   if(row.ads_sales===0 || row.ads_orders===0)return "已有花费且销售额或订单为零，核对归因周期和搜索词。";
   if(typeof row.profit==="number" && row.profit<0)return "结算亏损，先核对费用和折扣，再评估投放。";
   if(typeof row.acos==="number" && row.acos>goal/100)return "ACOS 超出目标，按花费检查搜索词和出价。";
 }
 // 只汇总覆盖完整、币种相同的列。缺失不补零，比例按分子分母总和计算。
 export function sum(rows:StoreRow[],key:string):number|undefined {
-  if(!rows.length || rows.some(r=>typeof r[key]!=="number"))return;
+  if(!rows.length || rows.some(r=>!Number.isFinite(r[key])))return;
+  if(["sales","profit","discount","ads_cost","ads_sales"].includes(key) &&
+    (!rows[0].currency || rows.some(r=>r.currency!==rows[0].currency)))return;
   return rows.reduce((n,r)=>n+Number(r[key]),0);
 }
 export function totals(rows:StoreRow[],view:string) {

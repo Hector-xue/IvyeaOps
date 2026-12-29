@@ -7,8 +7,10 @@
  * 包括最右那枚模型芯片：它下发 payload.model，只对这条会话生效。
  */
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
+import ImageAction from "../ImageAction";
 import { fmtClock } from "../../api/media";
 import Icon from "../Icon";
+import { useToast } from "../toast";
 import ChipMenu from "./ChipMenu";
 import EffortPicker from "./EffortPicker";
 import {
@@ -66,8 +68,7 @@ export type ComposerValue = {
    *
    * 开着的时候 agent 先把它拆成可验收的标准，然后规划 → 执行 → 真实测试 → 修 →
    * 再测，逐条验收通过才收尾；没达成会自己接着干，直到你喊停或撞成本闸。
-   * 它和审批档位是两件事（一个管"什么时候算完"，一个管"能不能写"），但**打开它
-   * 会把档位切到完全放行** —— 一路要人点确认的目标不可能自己跑到底。
+   * 审批档位由用户独立选择，切回只读时同步关闭目标模式。
    */
   goal?: boolean;
   skill: string;
@@ -218,18 +219,14 @@ export default function Composer({
     };
   };
 
-  /**
-   * 目标模式开关。打开时**顺手把审批档位切到完全放行**。
-   *
-   * 两件事本来正交（一个管"什么时候算完"，一个管"能不能写"），但组合起来只有
-   * 一种是有意义的：一路要人点确认的"自己跑到底"根本跑不到底，而只读档里
-   * 什么都写不了、目标永远达不成 —— agent 侧干脆规定 plan_mode 下目标模式不生效。
-   * 所以这里替用户把档位调到位，并且**调得看得见**：档位芯片当场变成"完全放行"，
-   * 他随时可以改回去。关掉目标模式不动档位 —— 那是他自己的选择，不该被回滚。
-   */
+  // 只读轮次不会执行目标。按钮和 /goal 都只改目标状态，审批由用户选择。
+  const notify = useToast();
   const toggleGoal = () => {
-    if (value.goal) { onChange({ goal: false }); return; }
-    onChange({ goal: true, approval: "full" });
+    if (!value.goal && value.approval === "readonly") {
+      notify("info", "只读时无法执行目标。请先选择审批档位，再开启目标模式。");
+      return;
+    }
+    onChange({ goal: !value.goal });
   };
 
   const botMode = !!onBot && /^\s*\/bot(?:\s|$)/i.test(value.text);
@@ -289,7 +286,7 @@ export default function Composer({
       label: value.goal ? "目标模式 · 关闭" : "目标模式 · 打开",
       keywords: "goal 目标 目标模式 达成 验收",
       hint: value.goal ? "回到普通轮次：一问一答，说完就停"
-                       : "拆成验收标准，自测自修循环到达成为止（会切到完全放行）",
+                       : "沿用当前审批档位，按验收标准逐项检查和修正",
       run: () => toggleGoal(),
     });
     // `/model` —— 和 IvyeaAgent CLI 里那条命令同名同义。终端里能这么切，
@@ -304,7 +301,7 @@ export default function Composer({
     if (onNewTask) items.push({ key: "new", label: "新建任务", run: onNewTask });
     return items;
   }, [presets, skills, scenes, onNewTask, onChange, busy, botEnabled,
-      modelSwitchable, modelValue, modelLabel, modelLockedHint, onModelSettings, value.goal]);
+      modelSwitchable, modelValue, modelLabel, modelLockedHint, onModelSettings, value.goal, value.approval, notify]);
 
   const matches = useMemo(() => {
     if (!menu) return [] as { key: string; label: string; hint?: string; run: () => void }[];
@@ -621,6 +618,7 @@ export default function Composer({
             {attaching ? <span className="spin" /> : <Icon name="attach" size={15} />}
           </button>
           <input ref={fileRef} type="file" multiple style={{ display: "none" }} onChange={pickFile} />
+          <ImageAction compact prompt={value.text} images={images}/>
 
           {botMode ? <span className="cc-bot-active"><Icon name="bots" size={15}/>交给 Bot</span> : <>
           <ChipMenu
@@ -652,9 +650,8 @@ export default function Composer({
             type="button"
             className={"cc-chip cc-chip-mode cc-chip-goal" + (value.goal ? " is-on" : "")}
             aria-pressed={value.goal ? "true" : "false"}
-            title={value.goal
-              ? "目标模式：开。我会先把你的话拆成可验收的标准，然后自己规划、执行、真实测试、修完再测，逐条通过才收尾。点一下关掉。"
-              : "目标模式：把这句话当成一个要达成的目标 —— 我拆出验收标准后自测自修循环到全部达成，中途你随时能打断。打开会把审批档位切到「完全放行」。"}
+            aria-label="目标模式"
+            title={value.goal ? "关闭目标模式，保留当前审批档位" : "按目标逐项执行和验收，沿用当前审批档位"}
             onClick={toggleGoal}
           >
             <Icon name="goal" size={14} />

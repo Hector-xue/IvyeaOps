@@ -123,7 +123,7 @@ function MarkdownReportImpl({ text, artifacts = false }: { text: string; artifac
       continue;
     }
 
-    if (line.startsWith("|") && i + 1 < lines.length && lines[i + 1].match(/^\|[\s\-|:]+\|$/)) {
+    if (line.startsWith("|") && i + 1 < lines.length && isTableDivider(lines[i + 1])) {
       const headers = parseCells(line);
       i += 2;
       const rows: string[][] = [];
@@ -238,8 +238,30 @@ export function subItem(line: string): { level: number; num: string; text: strin
   return { level: Math.min(3, Math.floor(width / 2)), num: m[3] || "", text: m[4] };
 }
 
-function parseCells(line: string): string[] {
-  return line.split("|").slice(1, -1).map((c) => c.trim());
+export function isTableDivider(line: string): boolean {
+  if (!line.startsWith("|")) return false;
+  const cells = parseCells(line);
+  return cells.length > 0 && cells.every((cell) => /^:?-+:?$/.test(cell));
+}
+
+/** 表格可以省略末尾的竖线。反斜线转义的竖线属于单元格，不能使金额和币种串列。 */
+export function parseCells(line: string): string[] {
+  const cells: string[] = [];
+  const row = line.trimEnd();
+  let value = "";
+  for (let i = row.startsWith("|") ? 1 : 0; i < row.length; i++) {
+    const ch = row[i];
+    if (ch === "\\" && (row[i + 1] === "|" || row[i + 1] === "\\")) {
+      value += row[++i];
+    } else if (ch === "|") {
+      cells.push(value.trim());
+      value = "";
+    } else {
+      value += ch;
+    }
+  }
+  if (value) cells.push(value.trim());
+  return cells;
 }
 
 /**
@@ -424,10 +446,17 @@ export function markdownToCsv(text: string): string {
 
   while (i < lines.length) {
     const line = lines[i];
+    // 与屏幕和 HTML 同步，代码示例中的表格不是业务数据。
+    if (line.startsWith("```")) {
+      i++;
+      while (i < lines.length && !lines[i].startsWith("```")) i++;
+      i++;
+      continue;
+    }
     if (/^#{1,3} /.test(line)) {
       currentHeading = line.replace(/^#+\s*/, "").trim();
     }
-    if (line.startsWith("|") && i + 1 < lines.length && lines[i + 1].match(/^\|[\s\-|:]+\|$/)) {
+    if (line.startsWith("|") && i + 1 < lines.length && isTableDivider(lines[i + 1])) {
       const headers = parseCells(line).map(stripMd);
       i += 2;
       const rows: string[][] = [];
@@ -445,7 +474,7 @@ export function markdownToCsv(text: string): string {
 
   const out: string[] = ["﻿"];
   for (const sec of sections) {
-    if (sec.heading) out.push(`# ${sec.heading}`);
+    if (sec.heading) out.push(csvCell("# " + sec.heading));
     out.push(sec.headers.map(csvCell).join(","));
     for (const row of sec.rows) out.push(row.map(csvCell).join(","));
     out.push("");
@@ -665,7 +694,7 @@ function buildHtmlWithCharts(text: string, chartSpecs: HtmlChartSpec[]): string 
       continue;
     }
 
-    if (line.startsWith("|") && i + 1 < lines.length && lines[i + 1].match(/^\|[\s\-|:]+\|$/)) {
+    if (line.startsWith("|") && i + 1 < lines.length && isTableDivider(lines[i + 1])) {
       const headers = parseCells(line);
       i += 2;
       const rows: string[][] = [];

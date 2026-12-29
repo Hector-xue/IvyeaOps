@@ -71,16 +71,17 @@ export default function LocalProfile({data}:{data:ShopProducts}){
     {row&&!profile&&!error&&<Skeleton rows={2}/>}
     {profile&&row&&<>
       <div><b>{profile.market.title||row.asin}</b><p>售价 {row.price??"—"}　FBA 可售 {row.fba_available??"—"}　30 天销量 {row.units_30d??"—"}　卖家精灵预估月销 {profile.market.est_sales??"—"}</p></div>
-      <div className="wop-head"><b>结算 · {profile.finance_period?.join(" 至 ")||"暂无匹配记录"}</b><StoreRefresh scope="settlement">{null}</StoreRefresh></div>
+      <div className="wop-head"><b>结算 · {profile.finance_period?.join(" 至 ")||"暂无匹配记录"}{profile.settlement && " · "+(profile.settlement.currency||"币种待核实")}</b><StoreRefresh scope="settlement">{null}</StoreRefresh></div>
       <Metrics row={profile.settlement} keys={["sales","profit","margin","ads_cost","ads_orders","refund_rate"]}/>
-      <div className="wop-head">{(Object.keys(tabs) as Tab[]).map(k=><Button key={k} kind={tab===k?"primary":undefined} size="sm" onClick={()=>view(k)}>{tabs[k]} · {profile[k].length}</Button>)}
+      <div className="wop-head">{(Object.keys(tabs) as Tab[]).map(k=><Button key={k} kind={tab===k?"primary":undefined} size="sm" onClick={()=>view(k)}>{tabs[k]} · {profile.ad_notes?.[k] && !profile[k].length?"—":profile[k].length}</Button>)}
         <Button size="sm" onClick={()=>bump(v=>v+1)}>重读数据仓</Button></div>
       <div className="wop-head"><span>广告期 {profile.period?.join(" 至 ")||"尚未核对"} · 只关联同一时段。多商品组的词指标由全组共享。</span>
         {tab!=="products"&&<StoreRefresh scope="products_7d">{null}</StoreRefresh>}<StoreRefresh scope={schedule}>{null}</StoreRefresh></div>
+      {profile.ad_notes?.[tab] && <Notice tone="warn">{profile.ad_notes[tab]}</Notice>}
       <input className="dsx-input" type="search" value={q} onChange={e=>search(e.target.value)} placeholder="按活动、广告组、投放词或搜索词筛选"/>
-      {!rows.length?<small>没有匹配行。可刷新广告商品和对应明细后重读。</small>:<div className="dsx-table-wrap"><table className="dsx-table">
+      {!rows.length?<small>{profile.ad_notes?.[tab]?"可刷新广告商品和对应明细后重读。":"没有匹配行。"}</small>:<div className="dsx-table-wrap"><table className="dsx-table">
         <thead><tr><th>广告活动 / 广告组</th><th>投放 / 搜索词</th><th>匹配</th><th>自然排名</th><th>广告排名</th><th>点击</th><th>花费</th><th>订单</th><th>ACOS</th></tr></thead>
-        <tbody>{rows.map((r,i)=><tr key={i}><td>{r.campaign}<br/>{r.group} {Number(r.sku_count)>1&&" · 多商品组"}</td><td>{r.target&&r.target+" → "}{r.word}<br/>{r.id}</td>
+        <tbody>{rows.map((r,i)=><tr key={i}><td>{r.campaign} · {r.currency||"币种待核实"}<br/>{r.group} {Number(r.sku_count)>1&&" · 多商品组"}</td><td>{r.target&&r.target+" → "}{r.word}<br/>{r.id}</td>
           <td>{r.match??"—"}</td><td>{r.organic_rank??"—"}</td><td>{r.ad_rank??"—"}</td>{["clicks","ads_cost","ads_orders","acos"].map(k=><td key={k}>{display(k,r[k])}</td>)}</tr>)}</tbody>
       </table></div>}
       <LocalWords key={sel} query={row.asin} site={row.site} reverse onSaved={()=>bump(v=>v+1)}/>

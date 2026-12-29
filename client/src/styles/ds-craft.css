@@ -971,12 +971,12 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .cw-moves li { display: flex; align-items: center; gap: 10px; font-size: 13px; }
 .cw-rank { margin-left: auto; color: var(--x-ink-3); }
 .cw-none { font-size: 13px; color: var(--x-ink-3); }
-.cw-top { margin: 0 -22px -20px; }
-.cw-top .cw-panel-hd { padding: 4px 22px 0; }
+.cw-top { min-width: 0; }
+.cw-top .cw-panel-hd { padding-top: 4px; }
 .cw-rk { color: var(--x-ink-3); width: 40px; }
 .cw-amz { color: var(--x-ink-3); text-decoration: underline; text-underline-offset: 2px; }
 .cw-amz:hover { color: var(--x-brand); }
-@media (max-width: 760px) { .cw-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cw-search .dsx-input { width: 100%; } .cw-top { margin: 0 -16px -16px; } }
+@media (max-width: 760px) { .cw-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cw-search .dsx-input { width: 100%; } }
 
 /* ── 20. 市场看板 · 竞品 / 自有 ASIN ──────────────────────────────────── */
 .am-add .dsx-input { width: 220px; text-transform: uppercase; }
@@ -1594,6 +1594,9 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .nfx-act { display: flex; gap: 8px; margin-top: 16px; }
 .nfx .dsx-btn { text-decoration: none; }
 .usx-email, .usx-card td.dsx-num { white-space: nowrap; }
+@media (max-width: 680px) {
+  .usx-card .usx-email { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+}
 
 /* 深色主题的品牌色都很亮（#4ade80 这类），直接当主按钮底色，上面的白字对比度不到 2:1。
    底色压暗三成，白字在亮绿 / 克莱蓝 / 金色上都站得住。 */
@@ -2240,6 +2243,8 @@ html[data-family="ivy"] .app-dialog-nav-item.active { background: var(--x-brand-
   border-color: color-mix(in srgb, var(--x-brand) 45%, var(--x-line-2)) !important;
   background: color-mix(in srgb, var(--x-brand) 5%, var(--x-card)) !important;
 }
+/* 部分主题固定按钮颜色，选中状态需在颜色之外仍可识别。 */
+.hs-page .hs-test-btn[aria-pressed="true"] { text-decoration: underline 2px; text-underline-offset: .22em; }
 /* 保存是这张卡唯一的主动作：品牌色实底 */
 .hs-page .hs-save-btn:not(#ds-x) { background: var(--x-brand) !important; border-color: var(--x-brand) !important; color: var(--on-acc, #fff) !important; }
 .hs-page .hs-save-btn:not(#ds-x):hover:not(:disabled) { background: color-mix(in srgb, var(--x-brand) 88%, #000) !important; }
@@ -2982,3 +2987,62 @@ html[data-family="ivy"] .app-dialog-nav-item.active { background: var(--x-brand-
 .hs-page .agx-cli-missing { font-size: 12px; line-height: 1.7; }
 .hs-page .agx-cli-missing a { color: var(--x-brand); }
 .hs-page .agx-cli-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; align-items: center; }
+
+.dsx-menu.dsx-source-menu {
+  display:flex; flex-direction:column; overflow:hidden; width:max-content;
+  min-width:min(100%, 320px); max-width:min(360px, calc(100vw - 40px)); box-sizing:border-box;
+}
+.dsx-source-menu.above { top:auto; bottom:calc(100% + 6px); }
+.dsx-source-options { min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+.dsx-source-menu .dsx-menu-item { min-height:40px; line-height:1.45; white-space:normal; }
+.dsx-source-menu .dsx-menu-text { flex:1; gap:2px; overflow-wrap:anywhere; }
+.dsx-source-menu .dsx-menu-item > svg { flex:none; }
+.dsx-menu .dsx-source-settings {
+  flex:none; justify-content:flex-start; border-top:1px solid var(--x-line);
+  margin-top:4px; padding:10px 10px 8px; border-radius:0;
+}
+@media (max-width:640px) {
+  .dsx-menu.dsx-source-menu { width:max(100%, 255px); }
+  .dsx-source-options .dsx-menu-item { min-height:44px; }
+}
+.tlx-source .dsx-picker { max-width: 100%; }
+@media (max-width: 700px) {
+  .tlx-form > .tlx-source { grid-column: 1 / -1; }
+  .tlx-source .dsx-picker, .tlx-source .dsx-pop-wrap { width: 100%; min-width: 0; }
+}
+
+.mt .cw-resolved, .mt .mt-q { overflow-wrap: anywhere; max-width: 100%; }
+.mt .cw-tbl .dsx-prod-sub { flex-wrap: wrap; }
+.mt .cw-tbl .dsx-prod-extra { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .mt .cw-tbl, .mt .cw-tbl tbody { display: block; width: 100%; min-width: 0; }
+  .mt .cw-tbl thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .mt .cw-tbl tbody tr { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 12px 8px; border-top: 1px solid var(--x-line); padding: 14px 0; }
+  .mt .cw-tbl tr td { min-width: 0; padding: 0; text-align: left; border: 0; white-space: normal; overflow-wrap: anywhere; font-size: 13px; }
+  .mt .cw-tbl tr td.cw-rk { grid-area: 1/1; width: 22px; position: static; z-index: auto; background: none; }
+  .mt .cw-tbl td[data-label] { grid-column: span 2; }
+  .mt .cw-tbl td:nth-child(3), .mt .cw-tbl td:nth-child(4) { grid-column: span 3; }
+  .mt .cw-tbl td:nth-child(2) { grid-column: 1/-1; grid-row: 1; margin-left: 25px; }
+  .mt .cw-tbl td[data-label]::before { display: block; content: attr(data-label); font-size: 12px; margin-bottom: 3px; color: var(--x-ink-3); }
+  .mt .cw-tbl .dsx-prod { align-items: flex-start; gap: 8px; }
+  .mt .cw-tbl .dsx-prod-title { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .mt .cw-tbl .dsx-prod-extra { width: 100%; }
+  .mt .cw-tbl .dsx-prod-extra::before { content: none; }
+  .mt .cw-bands li { grid-template-columns: auto 1fr; gap: 5px; }
+  .mt .cw-band-bar { grid-column: 1/-1; grid-row: 2; height: 6px; }
+  .mt .cw-moves li { flex-wrap: wrap; gap: 4px; }
+  .mt .cw-stats > div { padding: 10px; }
+}
+
+/* 工单数来自当前列表。手机和状态较多时用菜单，避免横滑裁切选中项。 */
+.lxt-status-filter { max-width: 100%; }
+.ib-page > .dsx-head .dsx-toolbar-start .dsx-field-select,
+.lxt-status-filter .dsx-field-select { width: auto; min-width: 9em; }
+@media (min-width: 761px) {
+  .ib-page > .dsx-head .dsx-toolbar-start .dsx-field-select,
+  .lxt-status-filter .dsx-seg + .dsx-field-select { display: none; }
+}
+@media (max-width: 760px) {
+  .ib-page > .dsx-head .dsx-toolbar-start .dsx-seg,
+  .lxt-status-filter .dsx-seg { display: none; }
+}

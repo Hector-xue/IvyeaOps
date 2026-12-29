@@ -1,0 +1,235 @@
+"""Execute quality decisions locally. Never call GitHub or alter a developer checkout."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+import yaml
+
+from agent_release import URL, check_install, check_release, pair
+from gate import changes, junit, require
+from release import verify
+
+
+def rejected(fn, *args):
+    try:
+        fn(*args)
+    except (ValueError, KeyError, FileNotFoundError):
+        return
+    raise AssertionError("bad candidate accepted")
+
+
+def report(suite, states):
+    return {job: {"result": states.get(job, "success")} for job in suite["needs"]}
+
+
+def pairing():
+    tag, sha = pair()
+    other = "b" * 40 if sha != "b" * 40 else "c" * 40
+    rejected(pair, "main")
+    rejected(pair, tag + "-rc1")
+    release = {"tag_name": tag, "published_at": "2026-01-01T00:00:00Z", "draft": False, "prerelease": False}
+    ref = "refs/tags/" + tag
+    lightweight = f"{sha}\t{ref}\n"
+    annotated = f"{other}\t{ref}\n{sha}\t{ref}^{{}}\n"
+    check_release(tag, sha, release, lightweight)
+    check_release(tag, sha, release, annotated)
+    for changed in ({"draft": True}, {"prerelease": True}, {"tag_name": "main"}, {"published_at": None}):
+        rejected(check_release, tag, sha, {**release, **changed}, lightweight)
+    for refs in ("", lightweight * 2, lightweight.replace(sha, other), lightweight + f"{other}\t{ref}^{{}}"):
+        rejected(check_release, tag, sha, release, refs)
+    vcs = {"vcs": "git", "commit_id": sha, "requested_revision": sha}
+    source = {"url": URL, "vcs_info": vcs}
+    check_install(tag, sha, tag[1:], source)
+    rejected(check_install, tag, sha, "0.0.0", source)
+    rejected(check_install, tag, sha, tag[1:], {**source, "url": "file:///local"})
+    for changed in ({"commit_id": other}, {"requested_revision": tag}, {"vcs": "other"}):
+        rejected(check_install, tag, sha, tag[1:], {**source, "vcs_info": {**vcs, **changed}})
+    print("Release tag, commit, provider and install origin checked against offline fixtures")
+
+
+def source_integrity():
+    from agent_source import compare
+
+    with tempfile.TemporaryDirectory() as directory:
+        a, b = (Path(directory) / p for p in ("reference", "image"))
+        for repo in (a, b):
+            repo.mkdir()
+            (repo / "__init__.py").write_bytes(b"")
+        require(compare(a, b) == 1, "source comparison")
+        (b / "__init__.py").write_bytes(b"# changed")
+        rejected(compare, a, b)
+        (b / "__init__.py").write_bytes(b"")
+        (b / "extra.py").write_bytes(b"")
+        rejected(compare, a, b)
+        rejected(compare, b, a)
+
+
+def workflow():
+    source_integrity()
+    folder = Path(".github/workflows")
+
+    def jobs(name):
+        return yaml.load((folder / (name + ".yml")).read_text(), Loader=yaml.BaseLoader)["jobs"]
+
+    ci = jobs("ci")
+    require(any("trio" in step.get("run", "").split() for step in ci["server"]["steps"]),
+            "platform tests require the Trio backend")
+    require("trio>=0.25" in Path("docs/qa-audit/checks/requirements.txt").read_text().splitlines(),
+            "strict Linux tests require the Trio backend")
+    steps = ci["audit"]["steps"]
+    install = [s for s in steps if "pip install ../ivyea-agent" in s.get("run", "")]
+    require(len(install) == 1 and install[0].get("if") == "matrix.suite == 'tools' || matrix.suite == 'metrics'",
+            "metric and tool suites must install the paired Agent")
+    require(steps.index(install[0]) < next(i for i, s in enumerate(steps) if "checks/run.sh " in s.get("run", "")),
+            "paired Agent must be installed before running suites")
+    container = next(s for s in steps if "checks/container.sh " in s.get("run", ""))
+    require("github.event_name == 'pull_request'" in container["if"], "PR image checks missing")
+    require("agent_release.py --resolve" in container["run"], "container must resolve the reviewed pair")
+    require("agent_source.py" in Path("docs/qa-audit/checks/image_scan.sh").read_text(),
+            "missing first-party Agent file comparison")
+    for check in ("python", "trivy"):
+        scan = [s for s in steps if s.get("run") == "bash docs/qa-audit/checks/image_scan.sh " + check]
+        require(len(scan) == 1 and steps.index(scan[0]) > steps.index(container)
+                and scan[0].get("if") == "always() && " + container["if"]
+                and "continue-on-error" not in scan[0], "paired image scan missing or bypassed: " + check)
+    target = ci["required"]
+    require(set(target["needs"]) == set(ci) - {"required"}, "CI dependency omitted")
+    release = jobs("release")
+    require(release["acceptance"]["with"]["agent_sha"] == "${{ needs.agent-ref.outputs.sha }}",
+            "CI must get the reviewed Agent commit")
+    require(any("agent_release.py --resolve" in step.get("run", "") for step in release["agent-ref"]["steps"]),
+            "verify published release before resolving the pair")
+    for job in ("build-windows-x64", "build-macos-app", "build-and-release"):
+        body = "\n".join(step.get("run", "") for step in release[job]["steps"])
+        contract = "rev-parse HEAD" if job == "build-and-release" else "agent_release.py --installed"
+        require("needs.agent-ref.outputs.sha" in body and contract in body, "Agent origin not verified by " + job)
+    require("IVYEA_AGENT_SHA" in Path("docs/qa-audit/checks/container.sh").read_text()
+            and "IVYEA_AGENT_SHA:-${IVYEA_AGENT_REF}" in Path("Dockerfile").read_text(),
+            "container release must install the exact Agent commit")
+    publish = release["publish"]
+    require(
+        {"acceptance", "field-evidence", "build-and-release", "build-windows-x64", "build-macos-app"}
+        == set(publish["needs"]),
+        "release dependency omitted",
+    )
+    require("if" not in publish and release["acceptance"]["uses"] == "./.github/workflows/ci.yml", "release policy")
+    require(
+        [k for k, v in release.items() if v.get("permissions", {}).get("contents") == "write"] == ["publish"],
+        "publish permissions",
+    )
+    command = target["steps"][0]["run"]
+    for state in ["success", "failure", "cancelled", "skipped", ""]:
+        for dep in target["needs"]:
+            result = report(target, {dep: state})
+            if not state:
+                del result[dep]
+            expr = command.split("jq -e '", 1)[1].split("'", 1)[0]
+            run = subprocess.run(["jq", "-e", expr], input=json.dumps(result), text=True, capture_output=True)
+            require(run.returncode == (0 if state == "success" else 1), "merge status aggregation " + dep + state)
+        print("aggregate", state or "absent", "all dependencies exit", run.returncode)
+
+
+def isolated(root):
+    doc = root / "observation.txt"
+    doc.write_text("offline policy unit test")
+    row = {
+        "file": doc.name,
+        "status": "PASS",
+        "observed": "ok",
+        "environment": "policy-test",
+        "sha256": hashlib.sha256(doc.read_bytes()).hexdigest(),
+    }
+    info = {"tag": "candidate", "agent": "paired", "tree": "tree", "reviewer": "test", "results": {"test": row}}
+    args = (info, "candidate", "paired", "tree", ["test"], root, "a" * 40)
+    info["agent_sha"] = "a" * 40
+    verify(*args)
+    info["agent_sha"] = "b" * 40
+    rejected(verify, *args)
+    info["agent_sha"] = "a" * 40
+    for state in ["FAIL", "PARTIAL", "BLOCKED", "NOT TESTED", "NOT APPLICABLE"]:
+        row["status"] = state
+        rejected(verify, *args)
+    row["status"] = "PASS"
+    doc.write_text("changed")
+    rejected(verify, *args)
+    print("Release evidence negative cases rejected")
+    file = root / "junit.xml"
+    file.write_text('<testsuite tests="2"><testcase name="single"/></testsuite>')
+    rejected(junit, file)
+    for name, reason, valid in [
+        ("data_gateway", "需显式启用本机 Chromium 验收", True),
+        ("data_gateway", "unexplained", False),
+        ("other", "Chromium", False),
+    ]:
+        file.write_text(
+            f'<testsuite><testcase classname="tests.test_{name}" name="test_read"><skipped message="{reason}"/></testcase></testsuite>'
+        )
+        rejected(junit, file)
+        if valid:
+            junit(file, True)
+        else:
+            rejected(junit, file, True)
+    print("Platform and mandatory JUnit cases verified")
+
+
+def git_policy(root):
+    if any(os.getenv(k) for k in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")):
+        raise ValueError("use a clean environment")
+    previous = Path.cwd()
+    try:
+        os.chdir(root)
+        require(not (root / ".git").exists() and root == Path.cwd().resolve(), "wrong temporary root")
+
+        def git(*args):
+            return subprocess.check_output(
+                [
+                    "git",
+                    "-c",
+                    "core.hooksPath=/dev/null",
+                    "-c",
+                    "user.name=Test",
+                    "-c",
+                    "user.email=test@example.invalid",
+                    "-c",
+                    "commit.gpgSign=false",
+                    *args,
+                ],
+                text=True,
+            ).strip()
+
+        git("init", "--template=", "-q", "-b", "qa")
+        require(Path(git("rev-parse", "--show-toplevel")).resolve() == root, "wrong git repository")
+
+        def change(name):
+            file = root / name
+            file.parent.mkdir(exist_ok=True, parents=True)
+            file.write_text("temporary QA test fixture")
+            git("add", "--", name)
+            git("commit", "-qm", "policy test")
+
+        change("README.md")
+        base = git("rev-parse", "HEAD")
+        change("server/app/a.py")
+        rejected(changes, base)
+        change("server/tests/test_a.py")
+        rejected(changes, base)
+        change("docs/qa-audit/COVERAGE.md")
+        changes(base)
+        print("Isolated git diff policy verified")
+    finally:
+        os.chdir(previous)
+
+
+if __name__ == "__main__":
+    require(not sys.flags.optimize, "disabled assertions")
+    pairing()
+    workflow()
+    with tempfile.TemporaryDirectory(prefix="ops-policy-") as d:
+        root = Path(d).resolve()
+        isolated(root)
+        git_policy(root)

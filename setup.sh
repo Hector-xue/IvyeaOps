@@ -290,6 +290,19 @@ echo ""
 log "Step 5/5 — Building & starting..."
 echo ""
 
+# An existing volume or service may still be owned by a legacy writer.
+test -s server/ivyeaops_asgi.py || { err "Unsafe startup version"; exit 1; }
+existing=$(docker compose ps -aq)
+volumes=$(docker volume ls -q --filter label=com.docker.compose.volume=ivyea-ops-data)
+for volume in ivyea-ops-data-v3 ivyea-ops-control-v3; do
+    found=$(docker volume ls -q --filter "label=com.docker.compose.volume=$volume")
+    volumes+="$found"
+done
+containers=$(docker ps -aq --filter 'name=^/ivyea-ops$')
+if [[ -n "$existing$volumes$containers" ]]; then
+    err "Existing container or volume. See docs/UPGRADE.md before replacing anything."
+    exit 1
+fi
 docker compose build --quiet
 ok "Docker image built"
 

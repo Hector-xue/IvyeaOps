@@ -11,14 +11,15 @@
 from __future__ import annotations
 
 from typing import Any, Dict, Literal
-from fastapi import APIRouter, Depends, Request, UploadFile
+from fastapi import APIRouter, Depends, Query, Request, UploadFile, Form
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 from app.services.data_gateway import cache, downloads, member, products, refresh, routing, service as gateway, shop as store_item, signin
+from app.services.data_gateway import backfill, backfill_reports, report_jobs
 from app.services.data_gateway import ad_advice, ad_tasks, report_file, shop_reports, store_boards
 from app.core.errors import ServiceError
 from . import warehouse_operations
-from app.core.security import require_user
+from app.core.security import require_admin, require_user, require_user_info
 from app.services import custom_source_registry as _registry
 from app.services import mcp_oauth as _oauth
 from app.services.data_source_config import (
@@ -204,35 +205,71 @@ def browser_limit(source: str):
 
 class RefreshCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    scope: Literal["listing", "performance", "settlement", "fba", "keyword", "own", "competitor", "market",
+    category_path: str = Field(default="", max_length=240)
+    scope: Literal["paired_asin", "paired_keyword", "paired_reverse", "paired_mining", "paired_rivals", "paired_category",
+                   "listing", "performance", "promotion_calendar", "settlement", "fba", "keyword", "own", "competitor", "market",
                    "campaign_1d", "campaign_7d", "campaign_14d", "campaign_30d",
                    "terms_1d","terms_7d","terms_14d","terms_30d","keywords_1d","keywords_7d","keywords_14d","keywords_30d",
                    "products_1d","products_7d","products_14d","products_30d","queries_1d","queries_7d","queries_14d","queries_30d","targets_1d","targets_7d","targets_14d","targets_30d"]
     query: str = Field(default="", max_length=120)
     site: str = ""
     revision: str = Field(pattern="^[a-f0-9]{16}$")
-    action: Literal["enable", "disable", "run", "stop", "ensure"]
+    action: Literal["enable", "disable", "run", "stop", "ensure", "paired_batch"]
+    items: list[str] | None = Field(default=None, min_length=1, max_length=10)
     clock: str = Field(default="08:00", max_length=5)
     zone: str = Field(default="UTC", max_length=64)
 
 
-@router.get("/data-sources/refresh")
-def refresh_status(response: Response, scope: str, site: str = ""):
+class BackfillCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["start", "pause", "resume", "cancel"]
+    source: Literal["api", "web"]
+    revision: str = Field(min_length=1, max_length=128)
+    id: str = Field(default="", max_length=24)
+    start: str = Field(default="", max_length=10)
+    end: str = Field(default="", max_length=10)
+    kinds: list[str] = Field(default_factory=list, max_length=32)
+    sids: list[StrictInt] = Field(default_factory=list, max_length=500)
+    overlap: StrictInt = Field(default=14, ge=0, le=90)
+
+
+@router.get("/data-sources/backfill")
+def backfill_status(response: Response, source: Literal["api", "web"], id: str = "",
+                    offset: int = Query(0, ge=0, le=1000000), actor: str = Depends(require_admin)):
     response.headers["Cache-Control"] = "private, no-store"
-    return refresh.get(scope, site)
+    return backfill.status(actor, source, id, offset)
+
+
+@router.post("/data-sources/backfill")
+def backfill_command(body: BackfillCommand, response: Response, actor: str = Depends(require_admin)):
+    response.headers["Cache-Control"] = "private, no-store"
+    return backfill.change(actor, **body.model_dump())
+
+
+@router.get("/data-sources/backfill/report")
+def backfill_report(response: Response, revision: str, kind: str, sid: int, day: str,
+                    offset: int = Query(0, ge=0, le=10000), actor: str = Depends(require_admin)):
+    response.headers["Cache-Control"] = "private, no-store"
+    return backfill_reports.read(revision, kind, sid, day, offset)
+
+
+@router.get("/data-sources/refresh")
+def refresh_status(response: Response, scope: str, site: str = "", query: str = ""):
+    response.headers["Cache-Control"] = "private, no-store"
+    return refresh.get(scope, site, query)
 
 
 @router.post("/data-sources/refresh")
-def refresh_command(body: RefreshCommand):
-    return refresh.change(**body.model_dump())
+def refresh_command(body: RefreshCommand, actor: str = Depends(require_admin)):
+    return refresh.change(**body.model_dump(), actor=actor)
 
 
 @router.get("/data-sources/lingxing-boards/{kind}")
 def shop_board(kind: Literal["inventory", "profit", "ads", "promo"], revision: str, response: Response,
                target_days: int = 60, warn_days: int = 21, sid: int | None = None, include_ended: bool = False,
-               report: Literal["auto", "campaign", "settlement", "import"] = "auto", days: int = 7):
+               report: Literal["auto", "campaign", "settlement", "import"] = "auto", days: int = 7, zone: str = ""):
     response.headers["Cache-Control"] = "private, no-store"
-    return store_boards.read(revision, kind, target_days, warn_days, sid, include_ended, report, days)
+    return store_boards.read(revision, kind, target_days, warn_days, sid, include_ended, report, days, zone=zone)
 
 
 @router.get("/data-sources/lingxing-reports/{kind}")
@@ -301,9 +338,26 @@ async def update_ad_task(tid: str, body: AdUpdate, actor: str = Depends(require_
 
 
 @router.get("/data-sources/lingxing-products")
-def shop_products(response: Response):
+def shop_products(response: Response, _user: str = Depends(require_user)):
     response.headers["Cache-Control"] = "private, no-store"
     return products.snapshot()
+
+
+@router.get("/data-sources/store-preference")
+def current_store_preference(response: Response, principal: dict = Depends(require_user_info)):
+    from app.services.data_gateway import store_scope
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"source": store_scope.preferred(principal)}
+
+
+class StorePreference(BaseModel):
+    source: Literal["web", "api"]
+
+
+@router.post("/data-sources/store-preference")
+def store_preference(body: StorePreference, principal: dict = Depends(require_user_info)):
+    from app.services.data_gateway import store_scope
+    return store_scope.select(principal, body.source)
 
 
 @router.post("/data-sources/lingxing-products")
@@ -312,6 +366,13 @@ async def read_products(body: ReadListing, response: Response, actor: str = Depe
         raise ServiceError(403, "请先确认读取领星的当前商品列表")
     response.headers["Cache-Control"] = "private, no-store"
     return await products.sync(body.revision, actor)
+
+
+@router.get("/data-sources/health")
+def data_health(response: Response, principal: dict = Depends(require_user_info)):
+    from app.services import data_health as health
+    response.headers["Cache-Control"] = "private, no-store"
+    return health.overview(principal)
 
 
 @router.get("/data-sources/gateway")
@@ -408,3 +469,45 @@ class WebLookup(BaseModel):
 @router.post("/data/{capability}")
 async def gateway_web(capability: str, body: WebLookup, actor: str = Depends(require_user)):
     return await gateway.lookup(capability, **body.model_dump(), actor=actor)
+
+
+class ReportAction(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: str = Field(pattern="^[a-f0-9]{16}$")
+    action: Literal["inspect", "commit", "retry"]
+    proof: str = Field(default="", max_length=256)
+    kind: str | None = Field(default=None, max_length=48)
+    currency: str | None = Field(default=None, max_length=3)
+    start: str | None = Field(default=None, max_length=10)
+    end: str | None = Field(default=None, max_length=10)
+
+
+@router.get("/data-sources/reports")
+def reports(response: Response, offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=100),
+            kind: str = "", status: str = "", q: str = Query("", max_length=120),
+            start: str = "", end: str = "", _actor: str = Depends(require_admin)):
+    response.headers["Cache-Control"] = "private, no-store"
+    return report_jobs.listing(offset, limit, kind, status, q, start, end)
+
+
+@router.post("/data-sources/reports/upload")
+def report_upload(response: Response, file: UploadFile, revision: str = Form(..., pattern="^[a-f0-9]{16}$"),
+                  kind: str = Form(""), currency: str = Form(""), start: str = Form(""), end: str = Form(""),
+                  actor: str = Depends(require_admin)):
+    response.headers["Cache-Control"] = "private, no-store"
+    return report_jobs.upload(actor, revision, file, kind=kind, currency=currency, start=start, end=end)
+
+
+@router.post("/data-sources/reports/{id}")
+async def report_command(id: str, body: ReportAction, response: Response, actor: str = Depends(require_admin)):
+    response.headers["Cache-Control"] = "private, no-store"
+    return await report_jobs.command(id, actor, **body.model_dump())
+
+
+@router.get("/data-sources/reports/{id}/file")
+def report_original(id: str, _actor: str = Depends(require_admin)):
+    from urllib.parse import quote
+    data, filename = report_jobs.original(id)
+    return Response(content=data, media_type="application/octet-stream",
+                    headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+                             "Content-Disposition": "attachment; filename*=UTF-8''" + quote(filename, safe="")})

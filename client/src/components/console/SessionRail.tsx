@@ -1,3 +1,4 @@
+import { readPreference } from "../../lib/devicePrefs";
 import Icon from "../Icon";
 /**
  * 侧边栏的「工作区 + 会话」区 —— 对标 MyLevis 左下角那块。
@@ -96,7 +97,7 @@ export default function SessionRail({
     try { return JSON.parse(localStorage.getItem(OPEN_KEY) || "{}"); } catch { return {}; }
   });
   const [src, setSrc] = useState<"" | ConsoleSource>(
-    () => (localStorage.getItem(SRC_KEY) as ConsoleSource) || "");
+    () => (readPreference(SRC_KEY) as ConsoleSource) || "");
   const [q, setQ] = useState("");
   const [debouncedQ, setDebouncedQ] = useState("");
   const [limit, setLimit] = useState(PAGE);

@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { fetchAsinDetail, type AsinDetail as Detail, type AsinHistoryPoint } from "../../api/insights";
 import { addWatch, pulseAsin } from "../../api/home";
 import { errText } from "../../lib/errText";
 import { amazonDp } from "../../lib/marketplaces";
-import { useStoreSource } from "./home/StoreSource";
+import { useStoreSource, StoreSourceError } from "./home/StoreSource";
 import { useAuth } from "../../App";
 import TrendChart, { seriesColor, type TrendSeries } from "../../components/TrendChart";
 import { fmtMoney, fmtNum, fmtPct, fmtWhen } from "../../components/insights/ui";
@@ -66,11 +66,21 @@ function fmtMetric(metric: string, v: number): string {
 
 export default function AsinDetail() {
   const { asin = "" } = useParams();
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
+  const { role, username } = useAuth();
+  const source = useStoreSource(role === "admin");
+  const marketplace = (params.get("marketplace") || "").trim().toUpperCase();
+  if (source.failed) return <StoreSourceError retry={source.retry}/>;
+  if (source.loading) return <Card><Skeleton rows={5} height={22} /></Card>;
+  // 换范围时连同未完成动作一起卸载。旧刷新不能抢走新请求的序号。
+  return <AsinView key={JSON.stringify([username, role, asin, marketplace, source.web])}
+    asin={asin} marketplace={marketplace} web={source.web} />;
+}
+
+function AsinView({ asin, marketplace, web }: { asin: string; marketplace: string; web: boolean }) {
+  const [, setParams] = useSearchParams();
   const navigate = useNavigate();
-  const { role } = useAuth();
-  const { web, loading: choosing } = useStoreSource(role === "admin");
-  const marketplace = (params.get("marketplace") || "").toUpperCase();
+  const { role, permissions } = useAuth();
   const [data, setData] = useState<Detail | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
@@ -82,7 +92,6 @@ export default function AsinDetail() {
 
   const load = useCallback(async () => {
     const my = ++seq.current;
-    if (choosing) return;
     setLoading(true);
     setErr("");
     try {
@@ -93,13 +102,16 @@ export default function AsinDetail() {
     } finally {
       if (my === seq.current) setLoading(false);
     }
-  }, [asin, marketplace, web, choosing]);
+  }, [asin, marketplace, web]);
 
-  useEffect(() => { setData(null); void load(); }, [load]);
+  useLayoutEffect(() => {
+    void load();
+    return () => { ++seq.current; };
+  }, [load]);
 
   const latest = data?.monitor.latest?.metrics || {};
   const mkt = marketplace || data?.monitor.latest?.marketplace || data?.monitor.watch[0]?.marketplace || "US";
-  const watch = data?.monitor.watch.find((w) => w.marketplace === mkt) || data?.monitor.watch[0];
+  const watch = data?.monitor.watch.find((w) => w.marketplace === mkt);
   const series: TrendSeries[] = useMemo(() => {
     if (!data) return [];
     const pts = dailySeries(data.monitor.history.filter((h) => h.marketplace === mkt), metric);
@@ -110,10 +122,12 @@ export default function AsinDetail() {
   }, [data, metric, mkt]);
 
   const refresh = async () => {
+    const action = seq.current;
     setBusy("refresh");
     setNote("");
     try {
       await pulseAsin(asin, mkt, (watch?.data_source as "sorftime") || "sorftime");
+      if (action !== seq.current) return;
       await load();
       setNote("行情已更新。");
     } catch (e) {
@@ -124,11 +138,14 @@ export default function AsinDetail() {
   };
 
   const follow = async (kind: "own" | "competitor") => {
+    const action = seq.current;
     setBusy("watch");
     setNote("");
     try {
       await addWatch({ asin, marketplace: mkt, data_source: "sorftime", kind });
+      if (action !== seq.current) return;
       await pulseAsin(asin, mkt, "sorftime").catch(() => undefined);
+      if (action !== seq.current) return;
       await load();
       setNote(kind === "own" ? "已加入自有 ASIN 监控。" : "已加入竞品监控。");
     } catch (e) {
@@ -251,8 +268,10 @@ export default function AsinDetail() {
             </Card>
 
             {role === "admin" && (
-              <Card title={"我的库存与利润 · " + (web ? "本机账号" : "领星 API")} desc={(data.store?.inventory_synced_at || data.store?.profit_synced_at) ? `领星数据 ${fmtWhen(data.store?.inventory_synced_at || data.store?.profit_synced_at || "")}` : "只读已缓存的领星数据"} flush
-                    actions={<Link className="dsx-btn ghost sm" to={`/bi?tab=detail&q=${encodeURIComponent(asin)}`}>经营分析<Icon name="arrow-right" size={14} /></Link>}>
+              <Card title={"我的库存与利润 · " + (web ? "本机账号" : "领星 API") + " · " + (marketplace || "全部站点")} desc={["按站点分店展示缓存，未继承单店筛选",
+                data.store?.inventory_synced_at && "库存读取于 "+fmtWhen(data.store.inventory_synced_at),
+                data.store?.profit_synced_at && "利润读取于 "+fmtWhen(data.store.profit_synced_at)].filter(Boolean).join(" · ")} flush
+                    actions={<Link className="dsx-btn ghost sm" to={`/bi?tab=detail&source=${web?"web":"api"}&q=${encodeURIComponent(asin)}`}>经营分析<Icon name="arrow-right" size={14} /></Link>}>
                 {inv.length === 0 && prof.length === 0 ? (
                   <EmptyState compact icon="package" title="领星里没有它的库存或利润记录" desc="打开这一页不会去拉领星，只看已缓存的数据。" />
                 ) : (
@@ -261,7 +280,7 @@ export default function AsinDetail() {
                     {inv.map((r, i) => (
                       <li key={`i:${i}:${r.msku}`}>
                         <span className="adx-when">{r.store || r.msku}</span>
-                        <span>可售 <b className="dsx-num">{fmtNum(r.fulfillable)}</b>{r.inbound ? <> · 在途 <b className="dsx-num">{fmtNum(r.inbound)}</b></> : ""}</span>
+                        <span>可售 <b className="dsx-num">{fmtNum(r.fulfillable)}</b>{r.inbound != null ? <> · 在途 <b className="dsx-num">{fmtNum(r.inbound)}</b></> : ""}</span>
                         <span className="adx-v">
                           {r.cover_days != null && (
                             <span className={r.cover_days <= 7 ? "adx-neg" : r.cover_days <= 21 ? "adx-warn" : ""}>可撑 <b className="dsx-num">{fmtNum(r.cover_days)}</b> 天</span>
@@ -272,12 +291,12 @@ export default function AsinDetail() {
                     ))}
                     {prof.map((r, i) => (
                       <li key={`p:${i}`}>
-                        <span className="adx-when">{r.store || "利润"}</span>
+                        <span className="adx-when">{r.store || "利润"} · {r.currency || "币种待核实"}</span>
                         <span>毛利 <b className={"dsx-num" + ((r.profit ?? 0) < 0 ? " adx-neg" : "")}>{fmtMoney(r.profit, r.currency)}</b></span>
                         <span className="adx-v">
                           毛利率 <b className={"dsx-num" + ((r.margin ?? 0) < 0 ? " adx-neg" : "")}>{fmtPct(r.margin)}</b>
                           {" · "}TACoS <b className={"dsx-num" + (r.tacos != null && r.margin != null && r.tacos > r.margin ? " adx-warn" : "")}
-                            title={r.tacos != null && r.margin != null && r.tacos > r.margin ? "广告花费占比高于毛利率：广告在吃利润" : undefined}>{fmtPct(r.tacos)}</b>
+                            title={r.tacos != null && r.margin != null && r.tacos > r.margin ? "广告花费占比高于毛利率，请核对成本与结算范围" : undefined}>{fmtPct(r.tacos)}</b>
                         </span>
                       </li>
                     ))}
@@ -286,7 +305,7 @@ export default function AsinDetail() {
               </Card>
             )}
 
-            <Card title="Listing" flush actions={<Link className="dsx-btn ghost sm" to="/listing">Listing 工作台<Icon name="arrow-right" size={14} /></Link>}>
+            {(role === "admin" || permissions.includes("listing")) && <Card title="Listing" flush actions={<Link className="dsx-btn ghost sm" to="/listing">Listing 工作台<Icon name="arrow-right" size={14} /></Link>}>
               {data.listing.length === 0 ? <EmptyState compact icon="listing" title="还没为它建过 Listing 项目" /> : (
                 <ul className="adx-list">
                   {data.listing.map((p) => (
@@ -298,9 +317,9 @@ export default function AsinDetail() {
                   ))}
                 </ul>
               )}
-            </Card>
+            </Card>}
 
-            <Card title="分析与审计" flush actions={<Link className="dsx-btn ghost sm" to="/tools">分析工具<Icon name="arrow-right" size={14} /></Link>}>
+            {(role === "admin" || permissions.includes("tools")) && <Card title="分析与审计" flush actions={<Link className="dsx-btn ghost sm" to="/tools">分析工具<Icon name="arrow-right" size={14} /></Link>}>
               {data.analyses.length === 0 && data.audits.length === 0 ? (
                 <EmptyState compact icon="report" title="还没有针对它的分析报告" desc={`可以在任务台说「审计 ${asin}」。`} />
               ) : (
@@ -321,7 +340,7 @@ export default function AsinDetail() {
                   ))}
                 </ul>
               )}
-            </Card>
+            </Card>}
           </div>
 
           {data.monitor.watch.length > 1 && (

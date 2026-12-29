@@ -14,7 +14,7 @@ on:
         required: true
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   # 三个包（Linux/通用 zip、Windows exe、macOS .app）必须捆绑**同一个** IvyeaAgent 版本。
@@ -30,46 +30,55 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       ref: ${{ steps.pick.outputs.ref }}
+      sha: ${{ steps.pick.outputs.sha }}
     steps:
-      - name: 解析 ivyea-agent 的最新 release tag
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Ensure manual releases test the exact tag
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]
+          test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$(git rev-parse HEAD)"
+      - name: Verify the reviewed Agent tag, published release and commit
         id: pick
         env:
-          # 带上 token：匿名调 api.github.com 走的是**按 IP** 的限流，GitHub 托管 runner
-          # 的出口 IP 是共享的，撞额度只是时间问题 —— macOS 那次多半就是这么失败的。
           GH_TOKEN: ${{ github.token }}
           OVERRIDE: ${{ vars.IVYEA_AGENT_REF }}
-        run: |
-          set -euo pipefail
-          ref="${OVERRIDE:-}"
-          if [ -n "$ref" ]; then
-            echo "使用仓库变量 IVYEA_AGENT_REF 指定的版本：$ref"
-          else
-            for attempt in 1 2 3; do
-              ref=$(curl -fsSL \
-                      -H "Authorization: Bearer $GH_TOKEN" \
-                      -H "Accept: application/vnd.github+json" \
-                      "https://api.github.com/repos/Hector-xue/ivyea-agent/releases/latest" \
-                    | python3 -c "import json,sys;print(json.load(sys.stdin).get('tag_name') or '')" 2>/dev/null) || ref=""
-              [ -n "$ref" ] && break
-              echo "第 $attempt 次没取到，5 秒后重试"
-              sleep 5
-            done
-          fi
-          if [ -z "$ref" ]; then
-            echo "::error::取不到 ivyea-agent 的最新 release tag。这里**故意不回退到 main** ——"
-            echo "::error::悄悄换成 main 会让发行包装上未发布的 agent 代码，而且三个平台的包可能各装各的。"
-            echo "::error::要临时指定版本，请设仓库变量 IVYEA_AGENT_REF（如 v1.10.3）后重跑。"
-            exit 1
-          fi
-          echo "bundling ivyea-agent ref: $ref"
-          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+        run: python3 -IB docs/qa-audit/checks/agent_release.py --resolve
 
-  build-and-release:
+  acceptance:
+    needs: agent-ref
+    uses: ./.github/workflows/ci.yml
+    with:
+      agent_tag: ${{ needs.agent-ref.outputs.ref }}
+      agent_sha: ${{ needs.agent-ref.outputs.sha }}
+
+  field-evidence:
     runs-on: ubuntu-latest
     needs: agent-ref
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify release-only evidence for this candidate
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          AGENT: ${{ needs.agent-ref.outputs.ref }}
+        run: python3 docs/qa-audit/checks/release.py "$TAG" "$AGENT"
+
+  build-and-release:
+    runs-on: ubuntu-latest
+    needs: [agent-ref, acceptance]
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node 22 LTS
         uses: actions/setup-node@v4
@@ -83,45 +92,15 @@ jobs:
 
       - name: Build Windows backend wheelhouse
         run: |
-          python -m pip install --upgrade pip wheel
+          python -m pip install --upgrade pip wheel packaging
           mkdir -p server/vendor/wheels
-          REQ_WIN="$(mktemp)"
-          python - <<'PY' > "$REQ_WIN"
-          from pathlib import Path
-          for line in Path('server/requirements.txt').read_text(encoding='utf-8').splitlines():
-              # Cross-downloading uvicorn[standard] from Linux tries to resolve uvloop,
-              # even though uvloop is not used on Windows. Download uvicorn itself and
-              # append the Windows-compatible standard extras explicitly.
-              if line.startswith('uvicorn[standard]'):
-                  print(line.replace('uvicorn[standard]', 'uvicorn', 1))
-              else:
-                  print(line)
-          print('# Windows-compatible uvicorn[standard] extras; uvloop is not used on Windows.')
-          print('colorama>=0.4')
-          print('httptools>=0.6')
-          print('PyYAML>=5.1')
-          print('watchfiles>=0.13')
-          print('websockets>=10.4')
-          PY
-          # A couple of transitive dependencies are source-only on PyPI but pure
-          # Python; build universal wheels for them so offline install stays wheel-only.
-          python -m pip wheel --wheel-dir server/vendor/wheels docopt==0.6.2 sgmllib3k==1.0.0
-          # Pre-download Windows x64 wheels so the Windows installer can install
-          # backend deps offline / semi-offline. If users install from source or a
-          # wheel is missing, scripts/install.ps1 falls back to normal online pip.
-          python -m pip download \
-            --dest server/vendor/wheels \
-            --find-links server/vendor/wheels \
-            --only-binary=:all: \
-            --platform win_amd64 \
-            --implementation cp \
-            --python-version 312 \
-            --abi cp312 \
-            -r "$REQ_WIN"
-          # requirements has a Python <3.10 compatibility marker; the bundled
-          # wheelhouse targets the installer default Python 3.12, so that marker
-          # is harmless if present in the cache.
-          test -n "$(find server/vendor/wheels -maxdepth 1 -type f -name '*.whl' -print -quit)"
+          # Resolve for the target, not the Linux host. The lock includes the
+          # transitive closure and hashes for CPython 3.12 Windows x64 wheels.
+          python -m pip download --require-hashes --no-deps --only-binary=:all: \
+            --platform win_amd64 --implementation cp --python-version 312 --abi cp312 \
+            --dest server/vendor/wheels -r server/locks/windows-312.txt
+          python scripts/dependency_contract.py --wheels server/vendor/wheels
+          python -IB scripts/windows_pip.py --bundle server/vendor/wheels/bootstrap
           du -sh server/vendor/wheels
 
       - name: Build frontend
@@ -139,11 +118,7 @@ jobs:
       - name: Resolve tag
         id: tag
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "tag=${{ github.event.inputs.tag }}" >> "$GITHUB_OUTPUT"
-          else
-            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
-          fi
+          echo "tag=${{ inputs.tag || github.ref_name }}" >> "$GITHUB_OUTPUT"
 
       - name: Package prebuilt bundle
         run: |
@@ -154,6 +129,7 @@ jobs:
           # 复制整棵仓库（含刚构建出的 client/dist），排除开发/运行期产物。
           rsync -a \
             --exclude='.git' \
+            --exclude='docs/qa-audit' \
             --exclude='staging' \
             --exclude='client/node_modules' \
             --exclude='server/.venv' \
@@ -171,6 +147,7 @@ jobs:
           # 克隆失败不再回退默认分支：那是同一个"悄悄换个版本"的坑，
           # 用户拿到的包会和版本号说的不是一回事。
           git clone --depth 1 --branch "$AGENT_REF" https://github.com/Hector-xue/ivyea-agent.git "$STAGE/agent"
+          test "$(git -C "$STAGE/agent" rev-parse HEAD)" = "${{ needs.agent-ref.outputs.sha }}"
           rm -rf "$STAGE/agent/.git"
           test -f "$STAGE/agent/pyproject.toml"   # bundled agent source present
           # 包里的 agent 自报版本必须和捆绑的 tag 一致。对不上时用户那边的表现是
@@ -212,16 +189,17 @@ jobs:
           } > RELEASE_NOTES.md
           head -3 RELEASE_NOTES.md
 
-      - name: Create / update GitHub Release
-        uses: softprops/action-gh-release@v2
+      - uses: actions/upload-artifact@v4
         with:
-          tag_name: ${{ steps.tag.outputs.tag }}
-          name: ${{ steps.tag.outputs.tag }}
-          generate_release_notes: true
-          files: |
-            IvyeaOps-${{ steps.tag.outputs.tag }}.zip
-            IvyeaOps.zip
-          body_path: RELEASE_NOTES.md
+          name: release-source
+          overwrite: true
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            IvyeaOps*.zip
+            RELEASE_NOTES.md
+
   build-windows-x64:
     name: Build Windows x64 exe bundle
     runs-on: windows-latest
@@ -229,6 +207,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node 22 LTS
         uses: actions/setup-node@v4
@@ -253,13 +233,24 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install --upgrade pip wheel pyinstaller
-          python -m pip install -r server/requirements.txt
+          python -m pip install --only-binary=:all: --require-hashes -r server/locks/windows-312.txt
+          if ($LASTEXITCODE -ne 0) { throw "Locked Windows installation failed" }
+          python -m pip install --no-index -r server/requirements.txt
+          if ($LASTEXITCODE -ne 0) { throw "Incomplete Windows dependency lock" }
           # Bundle IvyeaAgent INTO the exe so the 免-Python package needs no
           # separate pip/Python/git install — the #1 deploy-failure source.
           # 版本由 agent-ref 作业统一解析（见文件顶部那段注释），三个平台的包共用同一个。
           $agentRef = "${{ needs.agent-ref.outputs.ref }}"
           Write-Host "bundling ivyea-agent ref: $agentRef"
-          python -m pip install "git+https://github.com/Hector-xue/ivyea-agent.git@$agentRef"
+          $agentSha = "${{ needs.agent-ref.outputs.sha }}"
+          python -m pip install "git+https://github.com/Hector-xue/ivyea-agent.git@$agentSha"
+          if ($LASTEXITCODE -ne 0) { throw "Agent installation failed" }
+          python -IB docs/qa-audit/checks/agent_release.py --installed
+          if ($LASTEXITCODE -ne 0) { throw "Agent source mismatch" }
+          python -m pip check
+          if ($LASTEXITCODE -ne 0) { throw "Incompatible Python packages" }
+          python scripts/dependency_contract.py --installed windows
+          if ($LASTEXITCODE -ne 0) { throw "Installed Windows dependencies changed" }
           $bundled = python -c "import ivyea_agent; print(ivyea_agent.__version__)"
           Write-Host "bundling IvyeaAgent $bundled"
           # 自报版本必须和 tag 一致 —— 对不上时用户那边的表现是「有更新」徽标一直亮着
@@ -296,20 +287,14 @@ jobs:
         id: tag
         shell: bash
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "tag=${{ github.event.inputs.tag }}" >> "$GITHUB_OUTPUT"
-          else
-            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
-          fi
+          echo "tag=${{ inputs.tag || github.ref_name }}" >> "$GITHUB_OUTPUT"
 
       - name: Package Windows x64 bundle
         shell: pwsh
         run: |
           $tag = "${{ steps.tag.outputs.tag }}"
           $stage = "staging/IvyeaOps"
-          # NOTE: do NOT pre-create $stage/docs — `Copy-Item -Recurse docs "$stage/docs"`
-          # into an existing dir nests it as docs/docs (the manual then 404s). Let
-          # Copy-Item create it so docs land at $stage/docs/*.md.
+          # Copy the children of docs once, keeping manuals at docs/*.md.
           New-Item -ItemType Directory -Force -Path $stage, "$stage/server", "$stage/client", "$stage/scripts" | Out-Null
           Set-Content -Path "$stage/VERSION" -Value $tag -Encoding ascii
           # onedir: lay IvyeaOpsServer.exe + _internal\ at the bundle root (next to
@@ -324,7 +309,8 @@ jobs:
           if ($smoke.ExitCode -ne 0) { throw "Bundled warehouse browser failed" }
           Copy-Item -Recurse client/dist "$stage/client/dist"
           Copy-Item -Recurse client/public "$stage/client/public"
-          Copy-Item -Recurse docs "$stage/docs"
+          New-Item -ItemType Directory -Path "$stage/docs" | Out-Null
+          Get-ChildItem -LiteralPath docs -Force | Where-Object Name -ne "qa-audit" | Copy-Item -Destination "$stage/docs" -Recurse
           # Skills are seeded into ~/.hermes/skills on startup (ASIN/广告审计、Listing
           # 板块依赖它们);the frozen exe reads them from next to itself, so they MUST
           # ship in the bundle — the frozen build does not embed them.
@@ -343,14 +329,15 @@ jobs:
           Copy-Item "IvyeaOps-Windows-x64-$tag.zip" "IvyeaOps-Windows-x64.zip"
           Get-ChildItem "IvyeaOps-Windows-x64-$tag.zip", "IvyeaOps-Windows-x64.zip" | Format-Table Name,Length
 
-      - name: Upload Windows x64 bundle to GitHub Release
-        uses: softprops/action-gh-release@v2
+      - uses: actions/upload-artifact@v4
         with:
-          tag_name: ${{ steps.tag.outputs.tag }}
-          name: ${{ steps.tag.outputs.tag }}
-          files: |
-            IvyeaOps-Windows-x64-${{ steps.tag.outputs.tag }}.zip
-            IvyeaOps-Windows-x64.zip
+          name: release-windows
+          overwrite: true
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            IvyeaOps-Windows*.zip
 
   build-macos-app:
     name: Build macOS self-contained .app
@@ -359,6 +346,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node 22 LTS
         uses: actions/setup-node@v4
@@ -382,14 +371,17 @@ jobs:
       - name: Build backend .app (PyInstaller --windowed, embeds Python)
         run: |
           python -m pip install --upgrade pip wheel pyinstaller
-          python -m pip install -r server/requirements.txt
+          python -m pip install -r server/requirements.txt -c server/locks/macos-312.txt
           # Bundle IvyeaAgent into the .app so it needs no separate install.
           # 版本由 agent-ref 作业统一解析（见文件顶部那段注释），三个平台的包共用同一个。
           # **这个作业就是 v1.6.0 那次悄悄回退到 main 的当事人**：它自己去问 API、
           # 失败了不吭声。现在它没有自己的解析逻辑，也就没有自己的兜底。
           AGENT_REF="${{ needs.agent-ref.outputs.ref }}"
           echo "bundling ivyea-agent ref: $AGENT_REF"
-          python -m pip install "git+https://github.com/Hector-xue/ivyea-agent.git@${AGENT_REF}"
+          python -m pip install "git+https://github.com/Hector-xue/ivyea-agent.git@${{ needs.agent-ref.outputs.sha }}"
+          python -IB docs/qa-audit/checks/agent_release.py --installed
+          python -m pip check
+          python scripts/dependency_contract.py --installed macos
           BUNDLED=$(python -c "import ivyea_agent; print(ivyea_agent.__version__)")
           echo "bundling IvyeaAgent $BUNDLED"
           [ "v$BUNDLED" = "$AGENT_REF" ] || {
@@ -413,11 +405,7 @@ jobs:
         id: tag
         shell: bash
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "tag=${{ github.event.inputs.tag }}" >> "$GITHUB_OUTPUT"
-          else
-            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
-          fi
+          echo "tag=${{ inputs.tag || github.ref_name }}" >> "$GITHUB_OUTPUT"
 
       - name: Stage data into the .app + zip
         shell: bash
@@ -427,7 +415,8 @@ jobs:
           mkdir -p "$res/client"
           cp -R client/dist "$res/client/dist"
           cp -R client/public "$res/client/public"
-          cp -R docs "$res/docs"
+          mkdir -p "$res/docs"
+          rsync -a --exclude=qa-audit docs/ "$res/docs/"
           PLAYWRIGHT_BROWSERS_PATH="$PWD/$res/warehouse-browser" python -m playwright install --no-shell chromium
           "dist/IvyeaOps.app/Contents/MacOS/IvyeaOps" check-warehouse-browser
           cp -R skills "$res/skills"
@@ -438,11 +427,45 @@ jobs:
           cp "IvyeaOps-macOS-$tag.zip" "IvyeaOps-macOS.zip"
           ls -lh IvyeaOps-macOS-*.zip
 
-      - name: Upload macOS .app to GitHub Release
-        uses: softprops/action-gh-release@v2
+      - uses: actions/upload-artifact@v4
         with:
-          tag_name: ${{ steps.tag.outputs.tag }}
-          name: ${{ steps.tag.outputs.tag }}
-          files: |
-            IvyeaOps-macOS-${{ steps.tag.outputs.tag }}.zip
-            IvyeaOps-macOS.zip
+          name: release-macos
+          overwrite: true
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            IvyeaOps-macOS*.zip
+
+
+  publish:
+    runs-on: ubuntu-latest
+    needs: [field-evidence, acceptance, build-and-release, build-windows-x64, build-macos-app]
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: verified
+          merge-multiple: true
+      - name: Require all six archives and notes
+        working-directory: verified
+        env:
+          TAG: ${{ needs.build-and-release.outputs.tag }}
+        run: |
+          test -s RELEASE_NOTES.md
+          for base in IvyeaOps IvyeaOps-Windows-x64 IvyeaOps-macOS; do
+            test -s "$base-$TAG.zip"
+            cmp "$base-$TAG.zip" "$base.zip"
+            unzip -tq "$base.zip"
+          done
+          test "$(find . -name '*.zip' | wc -l)" -eq 6
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.build-and-release.outputs.tag }}
+          name: ${{ needs.build-and-release.outputs.tag }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: verified/*.zip
+          body_path: verified/RELEASE_NOTES.md

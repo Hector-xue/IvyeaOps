@@ -74,7 +74,7 @@ def fetch_page(url: str, timeout: int = 30) -> str:
             timeout=timeout + 5,
         )
         return result.stdout
-    except (subprocess.TimeoutExpired, Exception) as e:
+    except (subprocess.TimeoutExpired, Exception):
         return ""
 
 

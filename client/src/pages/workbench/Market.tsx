@@ -1,3 +1,4 @@
+import { newReportId, useReportArchive } from "./useReportArchive";
 import ReportHistory, { HistoryButton, toggleHistory, type HistoryRow } from "../../components/ReportHistory";
 import { jobStatus } from "../../lib/reportHistory";
 import MarketplacePicker from "../../components/MarketplacePicker";
@@ -14,7 +15,7 @@ import {
   type SseEvent,
   type HistoryEntry,
 } from "../../api/market";
-import { MarkdownReport } from "../../lib/reportFormat";
+import { MarkdownReport, markdownToCsv, parseCells, isTableDivider } from "../../lib/reportFormat";
 import { MARKETPLACES } from "../../lib/marketplaces";
 import { LocalWords } from "./commerce/LocalProfile";
 import { getDataSource, setDataSource, useWebsiteChoice, dataSourceMeta, useDataSources, researchCards, type DataSourceId } from "../../lib/dataSource";
@@ -29,23 +30,6 @@ import {
   insightDelete, insightError, insightJobs, insightKinds, insightStart, type InsightJob, type InsightJobMeta,
 } from "../../api/insight";
 import JobView from "./insight/JobView";
-
-// Local display shape — uses camelCase; converted from the snake_case API type.
-interface LocalHistoryEntry {
-  id: string;
-  mode: ResearchMode;
-  query: string;
-  marketplace: string;
-  provider: string;
-  data_source: string;
-  elapsedS: number;
-  ts: number;
-  report: string;
-}
-
-function toLocal(e: import("../../api/market").HistoryEntry): LocalHistoryEntry {
-  return { ...e, elapsedS: e.elapsed_s };
-}
 
 // ── Deep-analysis panel ───────────────────────────────────────────────────────
 
@@ -123,13 +107,15 @@ export default function Market() {
   const [dlMenuOpen, setDlMenuOpen] = useState(false);
   const [liveTimer, setLiveTimer] = useState(0);
   const [historyOpen, setHistoryOpen] = useState(false);
-  // 从历史里打开的那份旧格式报告：它已经存过，不能因为 phase 变成 done 再存一份（以前每点开一次就多一条重复记录）
-  const [loadedId, setLoadedId] = useState<string | null>(null);
-  const [history, setHistory] = useState<LocalHistoryEntry[]>([]);
+  // 仅生成流结束时新建，打开历史沿用回执中的 ID 和版本。
+  const archive = useReportArchive(fetchHistory, saveHistoryEntry, setReport);
+  const history = archive.rows;
+  const loadedId = archive.active?.id;
   // Sorftime 走统一报告任务（程序算数、AI 只解读，后台跑、落盘）：当前打开的任务 + 它的历史
   const [insightOn, setInsightOn] = useState(false);
   const [jobId, setJobId] = useState<string | null>(null);
   const [jobRunning, setJobRunning] = useState(false);
+  const [deleteError, setDeleteError] = useState(false);
   const [jobHist, setJobHist] = useState<InsightJobMeta[]>([]);
   const viaInsight = insightOn && dataSource === "sorftime";
 
@@ -182,12 +168,14 @@ export default function Market() {
   }, [dlMenuOpen]);
 
   const handleSubmit = async () => {
-    setLoadedId(null);
     if (!query.trim() || phase === "collecting" || phase === "synthesizing") return;
     if (!dsReady) return;  // selected data source not wired yet — button is disabled
     // 「全部已接的」= 其余已接的几家一起核对核心数字；选了某一家 = 只用它（ADR-0072）
+    if (!archive.canLeave()) return;
+    archive.select(null);
     const crossSources = allOn ? all.crossFor(dataSource) : [];
     if (viaInsight) {
+      const stillHere = archive.watchView();
       setErrorMsg("");
       setReport("");
       setWarnings([]);
@@ -196,9 +184,11 @@ export default function Market() {
         const meta = await insightStart(mode === "asin" ? "market_asin" : "market_keyword",
           { query: query.trim(), site: marketplace, cross_sources: crossSources, agent });
         setJobHist((prev) => [meta, ...prev.filter((x) => x.id !== meta.id)]);
+        if (!stillHere()) return;
         setJobRunning(true);
         setJobId(meta.id);
       } catch (e) {
+        if (!stillHere()) return;
         setJobId(null);
         setErrorMsg(insightError(e, "没能开始生成"));
         setPhase("error");
@@ -222,6 +212,9 @@ export default function Market() {
     setErrorMsg("");
     setCross(null);
 
+    let text = "";
+    let source = dataSource;
+    let finished = false;
     try {
       if (dataSource.startsWith("web:")) {
         const step = dataSourceMeta(dataSource).onDemand ? "正在查本机记录，缺数据时用已授权的账号查询" : "正在读本机数据仓";
@@ -233,6 +226,7 @@ export default function Market() {
       await streamResearch(
         { mode, query: query.trim(), marketplace, data_source: dataSource, cross_sources: crossSources, agent },
         (evt: SseEvent) => {
+          if (ctrl.signal.aborted || finished) return;
           if (evt.type === "phase") {
             setPhase(evt.phase as Phase);
           } else if (evt.type === "progress") {
@@ -242,11 +236,13 @@ export default function Market() {
           } else if (evt.type === "attempt") {
             setAttemptingProvider(evt.provider);
           } else if (evt.type === "source") {
-            setActualDataSource(evt.actual as DataSourceId);
+            source = evt.actual as DataSourceId;
+            setActualDataSource(source);
             setActualSourceLabel(evt.label);
           } else if (evt.type === "token") {
             setProvider(evt.provider);
-            setReport((r) => r + evt.text);
+            text += evt.text;
+            setReport(text);
           } else if (evt.type === "warn") {
             setWarnings((w) => [...w, evt.detail]);
           } else if (evt.type === "error") {
@@ -257,19 +253,24 @@ export default function Market() {
             if (evt.data_source) setActualDataSource(evt.data_source as DataSourceId);
             if (evt.data_source_label) setActualSourceLabel(evt.data_source_label);
             setElapsedS(evt.elapsed_s);
+            finished = true;
             setPhase("done");
+            if (text) void archive.persist({
+              id: newReportId(), ts: Date.now(), mode, query: query.trim(), marketplace,
+              provider: evt.provider, data_source: evt.data_source || source, elapsed_s: evt.elapsed_s, report: text,
+            });
           }
         },
         ctrl.signal,
       );
     } catch (err: any) {
-      if (err?.name !== "AbortError") {
+      if (!finished && !ctrl.signal.aborted && err?.name !== "AbortError") {
         const raw = String(err?.message || err);
         // Browser fetch with a streaming response surfaces transport
         // failures as the unhelpful "TypeError: network error". Translate
         // that to something the user can act on.
         const friendly = /network error|Failed to fetch|TypeError/i.test(raw)
-          ? "与服务器的连接中断：可能是生成太久被反向代理掐断，也可能是服务在重启。已经跑完的那次会在历史记录里；没有就重跑一次。"
+          ? "与服务器的连接中断：可能是生成太久被反向代理掐断，也可能是服务在重启。请核对历史记录后再重试。"
           : raw;
         setErrorMsg(friendly);
         setPhase("error");
@@ -308,40 +309,39 @@ export default function Market() {
   };
 
   // ── History ───────────────────────────────────────────────────────────────
-  // Load on mount; migrate any leftover localStorage entries on first run
-  useEffect(() => {
-    const LEGACY_KEY = "ops-market-history";
-    fetchHistory().then(async (serverEntries) => {
-      // One-time migration: upload localStorage entries not already on the server
-      try {
-        const raw = localStorage.getItem(LEGACY_KEY);
-        if (raw) {
-          const local: any[] = JSON.parse(raw);
-          const serverIds = new Set(serverEntries.map((e) => e.id));
-          const toMigrate = local.filter((e) => e.id && !serverIds.has(e.id));
-          for (const e of toMigrate) {
-            await saveHistoryEntry({
-              id: e.id,
-              mode: e.mode,
-              query: e.query,
-              marketplace: e.marketplace,
-              provider: e.provider ?? "",
-              data_source: e.data_source ?? "sorftime",
-              elapsed_s: e.elapsedS ?? e.elapsed_s ?? 0,
-              ts: e.ts,
-              report: e.report ?? "",
-            }).catch(() => {});
-          }
-          localStorage.removeItem(LEGACY_KEY);
-          if (toMigrate.length > 0) {
-            // Reload merged list from server
-            return fetchHistory();
-          }
-        }
-      } catch {}
-      return serverEntries;
-    }).then((entries) => setHistory(entries.map(toLocal))).catch(() => {});
-  }, []);
+  // 旧浏览器缓存没有用户标识，须由本人确认归属，全部回读一致才移除。
+  const legacyKey = "ops-market-history";
+  const [legacy, setLegacy] = useState(() => {
+    try { return localStorage.getItem(legacyKey); } catch { return null; }
+  });
+  const [importing, setImporting] = useState(false);
+  const [importError, setImportError] = useState(false);
+  const importLegacy = async () => {
+    if (!legacy || importing) return;
+    setImporting(true);
+    try {
+      const records: (HistoryEntry & { elapsedS?: number })[] = JSON.parse(legacy);
+      if (!Array.isArray(records) || records.length > 60) throw new Error();
+      const receipts = [];
+      for (const e of records) {
+        if (!e.id || !e.report || !Number.isSafeInteger(e.ts)) throw new Error();
+        receipts.push(await saveHistoryEntry({
+          id: e.id, mode: e.mode, query: e.query, marketplace: e.marketplace, ts: e.ts, report: e.report,
+          provider: e.provider ?? "", data_source: e.data_source ?? "sorftime", elapsed_s: e.elapsedS ?? e.elapsed_s ?? 0,
+        }));
+      }
+      const latest = await archive.refresh();
+      if (!latest || !receipts.every((r, i) => latest.some(x => x.id === r.id && x.version === r.version &&
+          x.report === records[i].report)) || localStorage.getItem(legacyKey) !== legacy) throw new Error();
+      localStorage.removeItem(legacyKey);
+      setLegacy(null);
+    } catch {
+      setImportError(true);
+      void archive.refresh();
+    } finally {
+      setImporting(false);
+    }
+  };
 
   useEffect(() => {
     insightKinds().then((k) => setInsightOn(!!k.configured)).catch(() => {});
@@ -349,12 +349,13 @@ export default function Market() {
       setJobHist(list);
       // 上次离开时还在跑的那份：回来直接接着看进度（自动化带 ?q= 进来的不抢）
       const live = list.find((j) => j.status === "queued" || j.status === "running");
-      if (live && !linked.get("q")) openJob(live);
+      if (live && archive.untouched() && !linked.get("q")) openJob(live);
     }).catch(() => {});
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const openJob = (j: InsightJobMeta) => {
+    if (!archive.canLeave()) return;
     const p = j.params as { keyword?: string; asin?: string; site?: string };
     setMode(j.kind === "market_asin" ? "asin" : "keyword");
     setQuery(p.asin || p.keyword || "");
@@ -364,14 +365,17 @@ export default function Market() {
     setWarnings([]);
     setErrorMsg("");
     setJobRunning(j.status === "queued" || j.status === "running");
-    setLoadedId(null);
+    abortRef.current?.abort();
+    archive.select(null);
     setJobId(j.id);
     setHistoryOpen(false);
   };
 
   // 收起报告回到表单 + 历史列表（还在生成的任务后台照跑，历史里能再点开）
   const closeReport = () => {
-    setLoadedId(null);
+    if (!archive.canLeave()) return;
+    abortRef.current?.abort();
+    archive.select(null);
     setJobId(null);
     setReport("");
     setPhase("idle");
@@ -386,23 +390,10 @@ export default function Market() {
       ? { ...x, status: j.status, verdict: j.verdict, spent: j.spent, finished_at: j.finished_at, steps: j.steps } : x)));
   };
 
-  // Save when a report finishes（从历史打开的不算）
-  useEffect(() => {
-    if (phase !== "done" || !report || loadedId) return;
-    const ts = Date.now();
-    const apiEntry: import("../../api/market").HistoryEntry = {
-      id: ts.toString(),
-      mode, query, marketplace,
-      provider, data_source: actualDataSource, elapsed_s: elapsedS ?? 0,
-      ts, report,
-    };
-    saveHistoryEntry(apiEntry).catch(() => {});
-    setHistory((prev) => [toLocal(apiEntry), ...prev].slice(0, 60));
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase]);
-
-  const handleLoadHistory = (entry: LocalHistoryEntry) => {
-    setLoadedId(entry.id);
+  const handleLoadHistory = (entry: HistoryEntry) => {
+    if (!archive.canLeave()) return;
+    abortRef.current?.abort();
+    archive.select(entry);
     setJobId(null);
     setMode(entry.mode);
     setQuery(entry.query);
@@ -416,7 +407,7 @@ export default function Market() {
     }
     setActualDataSource(loadedSource);
     setActualSourceLabel(dataSourceMeta(loadedSource, "market").name);
-    setElapsedS(entry.elapsedS);
+    setElapsedS(entry.elapsed_s);
     setReport(entry.report);
     setPhase("done");
     setWarnings([]);
@@ -425,33 +416,29 @@ export default function Market() {
   };
 
   const handleDeleteHistory = (id: string) => {
-    deleteHistoryEntry(id).catch(() => {});
-    setHistory((prev) => prev.filter((h) => h.id !== id));
+    void archive.remove(() => deleteHistoryEntry(id, history.find(row => row.id === id)?.version), id);
   };
 
-  const handleClearHistory = () => {
-    apiClearHistory().catch(() => {});
-    setHistory([]);
-    // 新报告逐份删（还在跑的留着，删了后台也停不下来）
+  const handleClearHistory = async () => {
+    if (!await archive.remove(() => apiClearHistory(history))) return;
     const done = jobHist.filter((j) => j.status !== "queued" && j.status !== "running");
-    done.forEach((j) => { insightDelete(j.id).catch(() => {}); });
-    setJobHist((prev) => prev.filter((j) => j.status === "queued" || j.status === "running"));
-    if (jobId && done.some((j) => j.id === jobId)) setJobId(null);
+    for (const j of done) await handleDeleteJob(j.id);
   };
 
-  const handleDeleteJob = (id: string) => {
-    insightDelete(id).catch(() => {});
+  const handleDeleteJob = async (id: string) => {
+    try { await insightDelete(id); } catch { setDeleteError(true); return; }
     setJobHist((prev) => prev.filter((j) => j.id !== id));
-    if (jobId === id) setJobId(null);
+    setJobId(current => current === id ? null : current);
   };
 
   // 抽屉里新报告和老记录按时间合成一列
-  const merged: ({ k: "job"; ts: number; j: InsightJobMeta } | { k: "old"; ts: number; e: LocalHistoryEntry })[] = [
+  const merged: ({ k: "job"; ts: number; j: InsightJobMeta } | { k: "old"; ts: number; e: HistoryEntry })[] = [
     ...jobHist.map((j) => ({ k: "job" as const, ts: new Date(j.created_at).getTime(), j })),
     ...history.map((e) => ({ k: "old" as const, ts: e.ts, e })),
   ].sort((a, b) => b.ts - a.ts);
 
   // 历史的每一行（components/ReportHistory 画）：新报告任务 + 老的流式记录
+  const archived = archive.active;
   const historyRows: HistoryRow[] = merged.map((row) => {
     if (row.k === "job") {
       const j = row.j;
@@ -462,8 +449,8 @@ export default function Market() {
                active: j.id === jobId, live, onOpen: () => openJob(j), onDelete: () => handleDeleteJob(j.id) };
     }
     const e = row.e;
-    return { key: e.id, mode: e.mode === "asin" ? "asin" : "keyword", title: e.query, site: e.marketplace, ts: e.ts,
-             facts: [dataSourceMeta((e.data_source || "sorftime") as DataSourceId, "market").name, e.provider, e.elapsedS > 0 ? `${e.elapsedS}s` : ""].filter(Boolean),
+    return { key: "h" + e.id, mode: e.mode === "asin" ? "asin" : "keyword", title: e.query, site: e.marketplace, ts: e.ts,
+             facts: [dataSourceMeta((e.data_source || "sorftime") as DataSourceId, "market").name, e.provider, e.elapsed_s > 0 ? `${e.elapsed_s}s` : ""].filter(Boolean),
              active: !jobId && loadedId === e.id, onOpen: () => handleLoadHistory(e), onDelete: () => handleDeleteHistory(e.id) };
   });
   const liveJobs = jobHist.filter((j) => j.status === "queued" || j.status === "running").length;
@@ -485,6 +472,12 @@ export default function Market() {
         meta={isRunning ? <MetaItem tone="warn">生成中 · <span className="dsx-num">{liveTimer}s</span></MetaItem> : <MetaItem>一个关键词或 ASIN，出一份多维度的市场调研报告</MetaItem>}
         actions={<HistoryButton count={merged.length} live={liveJobs} pressed={!idle && historyOpen} onClick={() => toggleHistory(idle, setHistoryOpen)} />} />
 
+      {deleteError && <Notice tone="bad">部分报告任务删除未确认，请刷新后核对。</Notice>}
+      {archive.listNotice}
+      {legacy && <Notice tone="warn" action={<button className="market-btn" disabled={importing}
+        onClick={importLegacy}>确认属于当前账号并导入</button>}>
+        {importError ? "有记录未确认导入，已保留本机副本。" : "浏览器留有旧版报告，无法自动识别归属。"}
+      </Notice>}
       <section className="dsx-card mkx-hero">
         <div className="mkx-top">
           <Segmented<typeof mode> value={mode} onChange={(m) => { if (!isRunning) { setMode(m); setQuery(""); } }} options={[
@@ -529,7 +522,7 @@ export default function Market() {
             {EXAMPLE_QUERIES[mode].map((ex) => (
               <button key={ex} onClick={() => setQuery(ex)}>{ex}</button>
             ))}
-            
+
           </div>
         )}
         {dsReady && dataSource.startsWith("web:") && (
@@ -634,6 +627,7 @@ export default function Market() {
               </div>
             )}
           </div>
+          {phase === "done" && archive.controls}
           <div ref={reportRef} className="market-report-body">
             {!report && phase === "synthesizing" ? (
               <div aria-busy="true" aria-live="polite">
@@ -646,6 +640,10 @@ export default function Market() {
               </div>
             ) : (
               <>
+                {archived && <p className="cmx-sub">
+                  历史报告 · {new Date(archived.ts).toLocaleString("zh-CN")} · {archived.data_source?dataSourceMeta(archived.data_source as DataSourceId, "market").name:"来源未记录"}。
+                  仅反映当时已采集的样本。未记录的采集时间、样本量和名次无法追溯。
+                </p>}
                 <MarkdownReport text={report} />
                 {phase === "synthesizing" && <span className="cursor-blink">▋</span>}
               </>
@@ -674,83 +672,12 @@ function triggerDownload(content: string, filename: string, mime: string) {
   saveText(content, filename, mime);
 }
 
-// CSV: extract all markdown tables; fall back to section-content structure if none found.
-function markdownToCsv(text: string): string {
-  const lines = text.split("\n");
-  const sections: Array<{ heading: string; headers: string[]; rows: string[][] }> = [];
-  let currentHeading = "";
-  let i = 0;
-
-  while (i < lines.length) {
-    const line = lines[i];
-    if (/^#{1,3} /.test(line)) {
-      currentHeading = line.replace(/^#+\s*/, "").trim();
-    }
-    if (line.startsWith("|") && i + 1 < lines.length && lines[i + 1].match(/^\|[\s\-|:]+\|$/)) {
-      const headers = parseCells(line).map(stripMd);
-      i += 2;
-      const rows: string[][] = [];
-      while (i < lines.length && lines[i].startsWith("|")) {
-        rows.push(parseCells(lines[i]).map(stripMd));
-        i++;
-      }
-      sections.push({ heading: currentHeading, headers, rows });
-      continue;
-    }
-    i++;
-  }
-
-  if (sections.length === 0) {
-    // No tables: export report as section → content pairs
-    return exportReportStructure(lines);
-  }
-
-  const out: string[] = ["﻿"]; // UTF-8 BOM for Excel
-  for (const sec of sections) {
-    if (sec.heading) out.push(`# ${sec.heading}`);
-    out.push(sec.headers.map(csvCell).join(","));
-    for (const row of sec.rows) out.push(row.map(csvCell).join(","));
-    out.push("");
-  }
-  return out.join("\r\n");
-}
-
-function exportReportStructure(lines: string[]): string {
-  const out: string[] = ["﻿章节,内容"];
-  let heading = "";
-  const buf: string[] = [];
-
-  const flush = () => {
-    const content = buf.join(" ").trim();
-    if (heading || content) out.push(csvCell(heading) + "," + csvCell(content));
-    buf.length = 0;
-  };
-
-  for (const line of lines) {
-    if (/^#{1,3} /.test(line)) {
-      flush();
-      heading = line.replace(/^#+\s*/, "").trim();
-    } else if (line.trim() && !line.startsWith("|")) {
-      buf.push(stripMd(line));
-    }
-  }
-  flush();
-  return out.join("\r\n");
-}
-
 function stripMd(text: string): string {
   return text
     .replace(/\*\*(.+?)\*\*/g, "$1")
     .replace(/\*(.+?)\*/g, "$1")
     .replace(/`(.+?)`/g, "$1")
     .trim();
-}
-
-function csvCell(s: string): string {
-  if (s.includes(",") || s.includes('"') || s.includes("\n") || s.includes("\r")) {
-    return '"' + s.replace(/"/g, '""') + '"';
-  }
-  return s;
 }
 
 interface HtmlChartSpec {
@@ -856,7 +783,7 @@ function markdownToHtml(text: string): string {
     }
 
     // Table
-    if (line.startsWith("|") && i + 1 < lines.length && lines[i + 1].match(/^\|[\s\-|:]+\|$/)) {
+    if (line.startsWith("|") && i + 1 < lines.length && isTableDivider(lines[i + 1])) {
       const headers = parseCells(line);
       i += 2;
       const rows: string[][] = [];
@@ -999,7 +926,7 @@ function buildHtmlWithCharts(text: string, chartSpecs: HtmlChartSpec[]): string 
       continue;
     }
 
-    if (line.startsWith("|") && i + 1 < lines.length && lines[i + 1].match(/^\|[\s\-|:]+\|$/)) {
+    if (line.startsWith("|") && i + 1 < lines.length && isTableDivider(lines[i + 1])) {
       const headers = parseCells(line);
       i += 2;
       const rows: string[][] = [];
@@ -1089,11 +1016,4 @@ function esc(s: string): string {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
-}
-
-
-/* Markdown 表格行 → 单元格。MarkdownReport 已改为复用 lib/reportFormat 的共享版，
-   但本页另有三处表格解析（导出 CSV / 图表取数）还在用它，所以这个帮手留在这里。 */
-function parseCells(line: string): string[] {
-  return line.split("|").slice(1, -1).map((c) => c.trim());
 }

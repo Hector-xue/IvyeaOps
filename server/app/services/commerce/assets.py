@@ -52,11 +52,18 @@ def _read(pid, source):
     raise ServiceError(422, "无法读取项目成图，请检查文件、格式与大小")
 
 
-def issue(pid, item, *, public):
+def issue(pid, item, *, public, main=False):
     if not (item.get("human_reviewed") and (item.get("render_qa") or {}).get("ready")):
         raise ServiceError(422, "请在套图步骤完成成图质检和人工核对")
     source = str(item.get("final_url") or "").split("?")[0]
     data, _ = _read(pid, source)
+    if main:
+        # Review the exact bytes about to be bound to this receipt. Older reviews
+        # and the order of selections can differ from the current storyboard.
+        from app.services.listing_image_compositor import technical_quality
+        qa = technical_quality(data, str(item.get("size") or "1600x1600"), white_main=True)
+        if not qa["ready"]:
+            raise ServiceError(422, "主图质检失败，" + "，".join(i["message"] for i in qa["issues"]))
     key = secrets.token_urlsafe(32)
     owner = ("public:" if public else "desk:") + pid
     with ledger.db(True) as c:

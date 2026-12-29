@@ -18,6 +18,8 @@ _WINDOWS = sys.platform.startswith("win")
 import psutil
 from pydantic import BaseModel
 
+from .monitor_disks import DiskInfo, volumes
+
 logger = logging.getLogger("ivyea.services.system_monitor")
 
 # Cached last net IO sample for rate calculation.
@@ -44,16 +46,6 @@ class MemInfo(BaseModel):
     percent_used_raw: float   # (total-free)/total — matches 腾讯云控制台显示口径
 
 
-class DiskInfo(BaseModel):
-    total: int
-    used: int
-    free: int
-    percent: float               # df/psutil: used / (used+avail), excludes reserved
-    total_hardware: int          # raw disk capacity from /sys/block/* (matches 腾讯云)
-    percent_hardware: float      # used / total_hardware (matches 腾讯云控制台)
-    mount: str
-
-
 class NetInfo(BaseModel):
     bytes_sent_total: int
     bytes_recv_total: int
@@ -66,6 +58,9 @@ class Snapshot(BaseModel):
     cpu: CpuInfo
     memory: MemInfo
     disk: DiskInfo
+    disks: List[DiskInfo]
+    disk_scope: str
+    disk_scan_failed: bool
     network: NetInfo
     uptime_seconds: int
 
@@ -110,49 +105,6 @@ def _memory() -> MemInfo:
     )
 
 
-def _default_mount() -> str:
-    # "/" on POSIX; the current drive root (e.g. "C:\\") on Windows, where "/"
-    # doesn't exist and psutil.disk_usage("/") would raise.
-    return os.path.abspath(os.sep)
-
-
-def _disk(mount: str | None = None) -> DiskInfo:
-    mount = mount or _default_mount()
-    d = psutil.disk_usage(mount)
-    # Find the block device backing this mount, then read raw capacity from
-    # /sys/block/<dev>/size (sectors × 512). This is what cloud consoles report.
-    total_hw = d.total  # fallback = filesystem total
-    try:
-        # Resolve mount → device (e.g. /dev/vda1)
-        with open("/proc/mounts", "r", encoding="utf-8") as f:
-            for line in f:
-                parts = line.split()
-                if len(parts) >= 2 and parts[1] == mount:
-                    dev = parts[0]  # e.g. /dev/vda1
-                    base = os.path.basename(dev)
-                    # Strip trailing digits to find parent disk (vda1 → vda)
-                    parent = base.rstrip("0123456789")
-                    if parent and parent != base:
-                        sys_path = f"/sys/block/{parent}/size"
-                        if os.path.isfile(sys_path):
-                            with open(sys_path, "r", encoding="utf-8") as sf:
-                                sectors = int(sf.read().strip())
-                                total_hw = sectors * 512
-                    break
-    except OSError:
-        logger.debug("line.split 失败（旁路，已忽略）", exc_info=True)
-    pct_hw = 100.0 * d.used / total_hw if total_hw else d.percent
-    return DiskInfo(
-        total=d.total,
-        used=d.used,
-        free=d.free,
-        percent=d.percent,
-        total_hardware=total_hw,
-        percent_hardware=round(pct_hw, 1),
-        mount=mount,
-    )
-
-
 def _network() -> NetInfo:
     # Only count real public-facing interfaces — exclude lo/docker/veth/br to
     # match 腾讯云控制台 (which only reports eth0 traffic).
@@ -187,10 +139,14 @@ def _network() -> NetInfo:
 
 
 def snapshot() -> Snapshot:
+    disks, scope, failed = volumes()
     return Snapshot(
         cpu=_cpu(),
         memory=_memory(),
-        disk=_disk(),
+        disk=disks[0],
+        disks=disks,
+        disk_scope=scope,
+        disk_scan_failed=failed,
         network=_network(),
         uptime_seconds=int(time.time() - psutil.boot_time()),
     )

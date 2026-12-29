@@ -21,6 +21,8 @@ from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from app.core import permissions as module_permissions
 from app.core.config import settings
 from app.core.errors import ServiceError
+from app.services import ops_arguments
+from app.services.tool_outcome import HINTS, clean_errors, exception_code, ops_state, safe_detail
 from app.services.capabilities import cards, grants, policy, registry, results, table, tasks
 from app.services.agent_context import bound_workspace_roots as _show_image_roots
 from app.services.agent_context import current_principal as _principal
@@ -45,6 +47,13 @@ class OpsTool:
     handler: Handler
     destructive: bool = False
     long_running: bool = False
+    argument_model: type[ops_arguments.Arguments] | None = None
+
+    @classmethod
+    def typed(cls, name: str, module: str, title: str, description: str,
+              model: type[ops_arguments.Arguments], handler: Handler, **options: Any) -> OpsTool:
+        return cls(name, module, title, description, model.model_json_schema(), handler,
+                   argument_model=model, **options)
 
 
 def issue_bridge_token(mode: str = "none", principal: dict[str, Any] | None = None) -> str:
@@ -55,7 +64,9 @@ def issue_bridge_token(mode: str = "none", principal: dict[str, Any] | None = No
     """
     if mode not in policy.MODES or mode == "user":
         mode = "none"
+    from app.core.security import current_session
     return _serializer.dumps({"principal": principal or _principal(), "mode": mode,
+                              "session": current_session.get(),
                               "jti": grants.new_jti(), "iat": int(time.time())})
 
 
@@ -74,6 +85,11 @@ class BridgeContext:
     principal: dict[str, Any]
     mode: str
     jti: str
+    session: str = ""
+
+    def revoked(self) -> bool:
+        from app.core.security import session_active
+        return grants.is_revoked(self.jti) or bool(self.session and not session_active(self.session))
 
     @property
     def owner(self) -> str:
@@ -82,6 +98,45 @@ class BridgeContext:
 
 def owner_of(principal: dict[str, Any]) -> str:
     return str(principal.get("email") or principal.get("id") or "")
+
+
+def _current(principal: dict[str, Any]) -> dict[str, Any]:
+    """签发时权限是上界。后台、兼容工具和结果重读也必须核实现有身份。"""
+    from app.core import users
+    from app.core.security import ADMIN_ID
+    from app.services.capabilities.invoke import resolve_user_id
+    try:
+        uid = resolve_user_id(principal)
+    except InvokeError as exc:
+        raise ServiceError(403, "无法核实账号，请重新登录") from exc
+    if uid == ADMIN_ID and principal.get("role") == "admin":
+        return {**principal, "id": uid}
+    row = users.get_by_id(uid) if isinstance(uid, int) else None
+    if not row or row["status"] != "active" or (principal.get("email") and principal["email"] != row["email"]):
+        raise ServiceError(403, "账号无效或已停用，请核对授权")
+    allowed = set(row.get("permissions") or [])
+    return {**principal, "id": uid, "role": "user", "email": row["email"],
+            "permissions": [k for k in principal.get("permissions") or [] if k in allowed]}
+
+
+def _valid_access(ctx: BridgeContext, module: str) -> bool:
+    if ctx.revoked() or not _can_access(module, ctx.principal):
+        return False
+    try:
+        return _can_access(module, _current(ctx.principal))
+    except ServiceError:
+        return False
+
+
+def result_owner(principal: dict[str, Any]) -> str:
+    # 临时分页和长任务号分区。脱离了原授权的结果保留原文件，不再交给新授权。
+    from app.services import warehouse
+    from app.services.bi import ownership, warehouse as bi_store
+    from app.services.data_gateway import state
+    scopes = ownership.identities()
+    return ownership.digest([principal.get("id"), principal.get("role"), owner_of(principal),
+                             sorted(principal.get("permissions") or []), scopes, bi_store.result_scope(scopes),
+                             state.result_scope(), warehouse.enabled(), warehouse.store.result_epoch()])
 
 
 def bridge_context(token: str) -> BridgeContext:
@@ -95,18 +150,21 @@ def bridge_context(token: str) -> BridgeContext:
     if not isinstance(principal, dict) or not principal.get("role"):
         raise ServiceError(status_code=401, detail="IvyeaAgent bridge token missing principal")
     jti = str(data.get("jti") or "")
-    if grants.is_revoked(jti):
+    from app.core.security import session_active
+    session = str(data.get("session") or "")
+    if ((jti and not jti.startswith("b2-")) or grants.is_revoked(jti)
+            or (session and not session_active(session))):
         raise ServiceError(status_code=401, detail="这一轮已经结束，工具桥已收回")
     mode = str(data.get("mode") or "none")
     return BridgeContext(
-        principal={
+        principal=_current({
             "id": principal.get("id"),
             "role": principal.get("role", "user"),
             "email": principal.get("email", ""),
             "permissions": list(principal.get("permissions") or []),
             "position": principal.get("position", ""),
-        },
-        mode=mode if mode in policy.MODES else "none", jti=jti)
+        }),
+        mode=mode if jti and mode in policy.MODES else "none", jti=jti, session=session)
 
 
 def principal_from_token(token: str) -> dict[str, Any]:
@@ -114,8 +172,11 @@ def principal_from_token(token: str) -> dict[str, Any]:
 
 
 def activate_bridge(token: str) -> BridgeContext:
-    from app.core.security import current_user
+    from app.core.security import current_session, current_user
     ctx = bridge_context(token)
+    if not ctx.jti:
+        raise ServiceError(401, "请重新发起对话以取得当前授权")
+    current_session.set(ctx.session)
     current_user.set(ctx.principal)
     return ctx
 
@@ -410,11 +471,19 @@ async def _listing_projects(args: dict[str, Any]) -> Any:
 
 async def _listing_create_project(args: dict[str, Any]) -> Any:
     from app.services.listing import projects
-    return await projects.create_project(projects.CreateProjectReq(
-        asin=str(args.get("asin") or "").strip().upper(),
-        marketplace=str(args.get("marketplace") or "US").strip().upper(),
-        supplier_url=str(args.get("supplier_url") or "") or None,
-    ))
+    asin = args.get("asin")
+    if not isinstance(asin, str):
+        raise InvokeError("请填写 ASIN 字符串", 422, "bad_arguments")
+    try:
+        return await projects.create_project(projects.CreateProjectReq(
+            asin=asin,
+            marketplace=str(args.get("marketplace") or "US").strip().upper(),
+            supplier_url=str(args.get("supplier_url") or "") or None,
+        ))
+    except ServiceError as exc:
+        if exc.status_code != 422:
+            raise
+        raise InvokeError(exc.detail, 422, "bad_arguments") from exc
 
 
 async def _listing_get_project(args: dict[str, Any]) -> Any:
@@ -533,58 +602,53 @@ async def _lingxing_status(args: dict[str, Any]) -> Any:
 
 
 async def _lingxing_dashboard(args: dict[str, Any]) -> Any:
-    from app.services import lingxing_console
-    return await lingxing_console.dashboard(
-        sids=str(args.get("sids") or ""),
-        days=int(args.get("days") or 7),
-    )
+    from app.services.data_gateway import store_scope
+    return _limit(await store_scope.board(args, "ads"))
 
 
 async def _store_inventory(args: dict[str, Any]) -> Any:
-    """我的店铺·库存：断货 / 快断货 / 冗余 + 补货估算。只读。"""
-    from app.services import store_insights_service as store
-    sids = [int(x) for x in str(args.get("sids") or "").replace("，", ",").split(",") if x.strip().isdigit()] or None
-    res = await store.inventory(sids, target_days=int(args.get("target_days") or 60),
-                                warn_days=int(args.get("warn_days") or 21))
-    # 给模型的只留在售的，老 SKU 全零行对它没有信息量还占上下文
-    res["rows"] = [r for r in res["rows"] if not r.get("dormant")][:300]
-    return _limit(res)
+    from app.services.data_gateway import store_scope
+    return _limit(await store_scope.board(args, "inventory"))
 
 
 async def _store_profit(args: dict[str, Any]) -> Any:
-    """我的店铺·利润：按 ASIN 的毛利 / 毛利率 / TACoS，按店铺币种。只读。"""
-    from app.services import store_insights_service as store
-    sids = [int(x) for x in str(args.get("sids") or "").replace("，", ",").split(",") if x.strip().isdigit()] or None
-    res = await store.profit(sids, days=int(args.get("days") or 7))
-    res["rows"] = res["rows"][:300]
-    return _limit(res)
+    from app.services.data_gateway import store_scope
+    return _limit(await store_scope.board(args, "profit"))
 
 
 async def _bi_query(args: dict[str, Any]) -> Any:
-    """经营分析数据仓（本地库，不现查领星）。view=overview 给总览，其余给明细表。"""
-    from app.services.bi import query as bi_q
-    from app.services.bi import sync as bi_sync
-    start, end = bi_q.parse_range(str(args.get("start") or ""), str(args.get("end") or ""))
-    sids = [int(x) for x in str(args.get("sids") or "").replace("，", ",").split(",") if x.strip().isdigit()] or None
-    view = str(args.get("view") or "overview")
-    cov = bi_sync.status()["coverage"]
-    if not cov.get("rows"):
-        return {"empty": True, "note": "经营分析数据仓还是空的：到「经营分析」页开启自动同步，或领星连接失败（看 connection）。",
-                "connection": bi_sync.status()["connection"]}
-    if view == "overview":
-        res = bi_q.overview(start, end, sids)
-        res["series"] = [{k: d.get(k) for k in ("day", "amount", "order_items", "sessions_total", "spend",
-                                                "predict_gross_profit", "cvr", "tacos", "complete")}
-                         for d in res["series"]]
-        return _limit(res)
-    dim = view if view in bi_q.DIMS else "asin"
-    res = bi_q.table(dim, start, end, sids, sort=str(args.get("sort") or "amount"),
-                  desc=str(args.get("order") or "desc") != "asc", limit=int(args.get("limit") or 50),
-                  q=str(args.get("q") or ""))
-    return _limit(res)
+    from app.services.data_gateway import store_scope
+    return _limit(store_scope.bi(args))
 
 
-_WAIT_S = 240   # 见 _lingxing_optimizer 的说明：nginx 对 /api/ 读超时 300 秒，等得比它久代理会先断
+def _bi_parameters(*, diagnosis=False):
+    """工具的枚举与日表查询共用，避免模型猜测日期维度、排序字段和币种。"""
+    from app.services.bi import fx, query, values
+    fields = {
+        "source": {**_str("web 本机账号 / api 领星 API。省略跟随本人店铺来源，两套店铺独立"),
+                   "enum": ["web", "api"]},
+        "start": _str("本期首日 YYYY-MM-DD，含首尾，最多 366 天。省略默认近 30 天"),
+        "end": _str("本期末日 YYYY-MM-DD，单日与 start 相同。省略默认截至昨日"),
+        "sids": _str("逗号分隔的店铺编号字符串，网页为负、API 为正。未指定表示该来源全部授权店铺"),
+        "currency": {**_str("仅在需要折算时指定目标币种，按 ECB 历史参考价折算，缺价不估算"),
+                     "enum": list(fx.TARGETS)},
+        "report_currency": {**_str("筛选原报表币种，不折算。与 currency 互斥"), "enum": list(values.CURRENCIES)},
+    }
+    if diagnosis:
+        return _obj(**fields, top={**_int("各取几个拖累和拉动的 ASIN", default=8), "minimum": 1})
+    return _obj(
+        **fields,
+        view={**_str("每日趋势用 overview 的 series。单品用 asin 和 q", default="overview"),
+              "enum": ["overview", *sorted(query.DIMS)]},
+        sort={**_str("明细排序字段", default="amount"), "enum": sorted(query.SORTABLE)},
+        order={**_str("明细排序方向", default="desc"), "enum": ["asc", "desc"]},
+        limit={**_int("明细每页行数", default=50), "minimum": 1, "maximum": 5000},
+        offset={**_int("明细续查使用 next_offset，保持其余条件不变", default=0), "minimum": 0},
+        q=_str("仅用于明细，搜索 ASIN 或标题"),
+    )
+
+
+_WAIT_S = 240  # 在代理的 300 秒超时前交回后台任务编号
 
 
 async def _wait_insight(job_id: str) -> dict[str, Any]:
@@ -593,7 +657,11 @@ async def _wait_insight(job_id: str) -> dict[str, Any]:
     from app.services.insight import jobs
     deadline = _time.monotonic() + _WAIT_S
     while True:
-        job = jobs.get(job_id) or {}
+        job = jobs.get(job_id)
+        # 本工具只允许续查关键词策略，不能借用户目录下其他任务的编号跨板块取报告。
+        if (not job or job.get("kind") != "keyword_strategy"
+                or "keyword_strategy" not in jobs.KINDS):
+            raise ServiceError(404, "找不到任务，请核对原任务编号")
         if job.get("status") in ("done", "failed", "cancelled") or _time.monotonic() >= deadline:
             return job
         await asyncio.sleep(2)
@@ -635,16 +703,8 @@ async def _keyword_strategy(args: dict[str, Any]) -> Any:
 
 
 async def _bi_margin_diagnosis(args: dict[str, Any]) -> Any:
-    """毛利率为什么变了：经营分析数据仓里把本期 vs 上一期的毛利率变化拆到 ASIN。只读、不扣点。"""
-    from app.services.bi import diagnose
-    from app.services.bi import sync as bi_sync
-    if not bi_sync.status()["coverage"].get("rows"):
-        return {"empty": True, "note": "经营分析数据仓还是空的：到「经营分析」页开启自动同步，或领星连接失败（看 connection）。",
-                "connection": bi_sync.status()["connection"]}
-    sids = [int(x) for x in str(args.get("sids") or "").replace("，", ",").split(",") if x.strip().isdigit()] or None
-    res = diagnose.margin_diagnosis(str(args.get("start") or ""), str(args.get("end") or ""), sids,
-                                    top=int(args.get("top") or 8))
-    return _limit(res)
+    from app.services.data_gateway import store_scope
+    return _limit(store_scope.bi(args, diagnosis=True))
 
 
 async def _launch_check(args: dict[str, Any]) -> Any:
@@ -675,7 +735,9 @@ async def _launch_check(args: dict[str, Any]) -> Any:
         job_id = meta["id"]
     deadline = _time.monotonic() + _WAIT_S
     while True:
-        job = engine.get(job_id) or {}
+        job = engine.get(job_id)
+        if job is None:
+            raise ServiceError(404, "找不到任务，请核对原任务编号")
         if job.get("status") in ("done", "failed", "cancelled") or _time.monotonic() >= deadline:
             break
         await asyncio.sleep(2)
@@ -734,6 +796,10 @@ async def _lingxing_optimizer(args: dict[str, Any]) -> Any:
 
 async def _lingxing_operate_tickets(args: dict[str, Any]) -> Any:
     from app.services import lingxing_console
+    from app.services.data_gateway import store_scope, ad_tasks
+    mode, rev, _ = store_scope.resolve(args)
+    if rev:
+        return {"source": mode, "items": ad_tasks.tasks(rev)["items"][:int(args.get("limit") or 50)]}
     return lingxing_console.list_tickets(int(args.get("limit") or 50))
 
 
@@ -808,11 +874,14 @@ async def _lingxing_operate(args: dict[str, Any]) -> Any:
                         "要让我直接执行，请到「系统配置 → 领星」把执行档位切到「自主执行」。"}
     try:
         done = await lxo.confirm_ticket(str(tid), decided_by="agent")
-        return {**(done or {}), "executed": True,
-                "note": "已按「自主执行」档直接执行完成，可在工单页回滚。"}
+        if not done or done.get("status") != "executed":
+            return {**ticket, **(done or {}), "executed": False,
+                    "status": (done or {}).get("status") or "uncertain", "note": HINTS["unknown"]}
+        return {**done, "executed": True, "note": "已收到执行回执，可在工单页核对。"}
     except Exception as exc:  # noqa: BLE001
-        return {**(ticket or {}), "executed": False, "error": str(exc),
-                "note": "工单已建但执行失败，去工单页看原因。"}
+        current = lxo.get_ticket(str(tid)) or ticket
+        return {**current, "executed": current.get("status") == "executed",
+                "error": safe_detail(str(exc)), "note": HINTS["unknown"]}
 
 
 TOOLS: tuple[OpsTool, ...] = (
@@ -824,54 +893,28 @@ TOOLS: tuple[OpsTool, ...] = (
         asin=_str("10 位 ASIN"), marketplace=_str(default="US"),
     ), _home_pulse, destructive=True, long_running=True),
     OpsTool("market_history", "market", "市场调研历史", "读取市场调研板块历史报告。", _obj(), _market_history),
-    OpsTool("market_generate_report", "market", "生成市场调研报告",
-            "对关键词或 ASIN 跑完整市场调研：按 data_source 采集 Sorftime 或卖家精灵数据 + AI 合成完整报告，"
-            "并保存到「市场调研」板块历史（用户在该板块即可看到）。用户要做市场调研/出报告时用它，"
-            "不要用 market_collect_data（那只采数据不出报告）。", _obj(
-                mode=_str("keyword 或 asin", default="keyword"),
-                query=_str("关键词或 ASIN"),
-                marketplace=_str("站点，如 US/UK/DE", default="US"),
-                data_source=_str("sorftime 或 sellersprite", default="sorftime")),
-            _market_generate_report, long_running=True),
-    OpsTool("market_collect_data", "market", "市场数据采集", "按关键词或 ASIN 从指定数据源采集原始市场数据，不调用二次 AI 合成。", _obj(
-        mode=_str("keyword 或 asin", "keyword"), query=_str("关键词或 ASIN"), marketplace=_str(default="US"),
-        data_source=_str("sorftime 或 sellersprite", default="sorftime"),
-    ), _market_collect, long_running=True),
+    OpsTool.typed("market_generate_report", "market", "生成市场调研报告",
+                  "按关键词或 ASIN 从指定来源采集数据，调用 AI 合成报告并保存至市场调研历史。"
+                  "只需要原始数据时请用 market_collect_data。",
+                  ops_arguments.Market, _market_generate_report, long_running=True),
+    OpsTool.typed("market_collect_data", "market", "市场数据采集",
+                  "按关键词或 ASIN 从指定来源采集原始市场数据，不调用二次 AI 合成。",
+                  ops_arguments.Market, _market_collect, long_running=True),
     OpsTool("playbook_history", "playbook", "打法历史", "读取打法/Launch Playbook 历史报告。", _obj(), _playbook_history),
-    OpsTool("image_generate", "tools", "AI 作图",
-            "按提示词生成图片（也可传参考图做图生图）。**用户提出任何作图/出图/"
-            "画一张/生成主图之类的需求时用它** —— 这台机器上已经配好了生图链路。"
-            "返回 task_id，再用 image_status 查结果。", _obj(
-                prompt=_str("画面描述，越具体越好；中文英文都行"),
-                size=_str("尺寸，如 1024x1024 / 1024x1536", default="1024x1024"),
-                n=_int("生成张数，1-4", default=1),
-                image_urls=_arr(_str(), "原图（给了就是图生图/改图，会保留原图内容）。"
-                                        "用户附图时系统会给你一个 ivyea-ref:// 句柄，"
-                                        "原样填进来即可；也接受 http(s) 图片地址，"
-                                        "比如上一轮出的图 —— 那就是在它基础上继续改")),
-            _image_generate, long_running=True),
-    OpsTool("image_status", "tools", "作图任务状态",
-            "查询 image_generate 提交的任务，完成后返回图片地址。", _obj(
-                task_id=_str("image_generate 返回的任务 ID")),
-            _image_status),
-    OpsTool("show_image", "tools", "给用户看图",
-            "把工作区里的一张图片**展示给用户**。你自己截的图、跑出来的图表、"
-            "读到的产品图，想让用户亲眼看看就用它 —— 光用文字描述用户是看不见的。"
-            "返回一个站内地址，你必须把 `![说明](地址)` 写进回答正文，网页上才会渲染成图。"
-            "只能读已绑定目录的工作区里的文件。（作图请用 image_generate，这个工具只负责展示已有文件。）",
-            _obj(
-                path=_str("图片文件路径，要在某个已绑定目录的工作区里"),
-                caption=_str("一句话说明，会变成图的 alt 文字")),
-            _show_image),
-    OpsTool("playbook_generate_report", "playbook", "生成打法推荐",
-            "对关键词或 ASIN 跑完整打法/Launch 推荐：按 data_source 采集 Sorftime 或卖家精灵数据 + AI 合成,"
-            "并保存到「打法推荐」板块历史。用户要打法/Launch 方案时用它。", _obj(
-                mode=_str("keyword 或 asin", default="keyword"),
-                query=_str("关键词或 ASIN"),
-                marketplace=_str("站点，如 US/UK/DE", default="US"),
-                price=_str("售价，可空"), cost=_str("成本，可空"),
-                data_source=_str("sorftime 或 sellersprite", default="sorftime")),
-            _playbook_generate_report, long_running=True),
+    OpsTool.typed("image_generate", "tools", "AI 作图",
+                  "提交生图任务，附参考图时改图。需要已配置的生图能力，可能消耗额度。"
+                  "返回 task_id 后用 image_status 查结果，请勿重复提交。",
+                  ops_arguments.ImageGenerate, _image_generate, long_running=True),
+    OpsTool.typed("image_status", "tools", "作图任务状态",
+                  "查询 image_generate 提交的任务，完成后返回图片地址。",
+                  ops_arguments.ImageStatus, _image_status),
+    OpsTool.typed("show_image", "tools", "给用户看图",
+                  "把已绑定工作区内的图片复制到会话图库。请把返回的站内地址写成 ![说明](地址) 放入回答正文。"
+                  "需要生成新图时请用 image_generate。",
+                  ops_arguments.ShowImage, _show_image),
+    OpsTool.typed("playbook_generate_report", "playbook", "生成打法推荐",
+                  "按关键词或 ASIN 从指定来源采集数据，调用 AI 合成 Launch 方案并保存至打法推荐历史。",
+                  ops_arguments.Playbook, _playbook_generate_report, long_running=True),
     OpsTool("asin_audit_start", "tools", "启动 ASIN 深度审计", "启动分析工具中的 ASIN 深度审计任务，返回 job_id。", _obj(
         asin=_str("10 位 ASIN"), marketplace=_str(default="US"), mode=_str("full 或 rewrite_only", "full"), runner=_str("auto/ivyea-agent/hermes/codex/claude", "auto"),
     ), _asin_audit_start, destructive=True, long_running=True),
@@ -888,7 +931,7 @@ TOOLS: tuple[OpsTool, ...] = (
     OpsTool("listing_projects", "listing", "Listing 项目列表", "列出 Listing 工作台项目。", _obj(), _listing_projects),
     OpsTool("listing_create_project", "listing", "创建 Listing 项目", "按 ASIN 创建 Listing 工作台项目。", _obj(
         asin=_str("10 位 ASIN"), marketplace=_str(default="US"), supplier_url=_str("可选供应商链接"),
-    ), _listing_create_project, destructive=True),
+    ) | {"required": ["asin"]}, _listing_create_project, destructive=True),
     OpsTool("listing_get_project", "listing", "Listing 项目详情", "读取一个 Listing 项目详情。", _obj(project_id=_str("项目 ID")), _listing_get_project),
     OpsTool("listing_scrape", "listing", "采集 Listing 数据", "为 Listing 项目采集 Amazon 页面数据和主图。", _obj(project_id=_str("项目 ID")), _listing_scrape, destructive=True, long_running=True),
     OpsTool("listing_copy_jobs", "listing", "Listing 文案任务列表", "列出 Listing 批量文案任务。", _obj(), _listing_copy_jobs),
@@ -924,24 +967,27 @@ TOOLS: tuple[OpsTool, ...] = (
     OpsTool("monitor_token_usage", "servmon", "Token 用量", "读取 Token 用量和模型成本概览。", _obj(), _monitor_token_usage),
     OpsTool("skill_tools_list", "skill-hub", "Skill 工具列表", "列出 Skill Tools 板块可运行工具。", _obj(query=_str("搜索词"), category=_str("分类"), limit=_int(default=30)), _skill_tools_list),
     OpsTool("lingxing_status", "lingxing", "领星状态", "读取领星集成开关和后端配置状态。", _obj(), _lingxing_status),
-    OpsTool("bi_query", "lingxing", "经营分析查询", "查本地经营分析数据仓（领星产品表现按天入库）：view=overview 给区间总览（本期/上期/每日趋势/按店铺/涨跌贡献最大的 ASIN），view=asin|parent|store 给明细表（可 sort=amount|spend|acos|tacos|cvr|margin|refund_rate|amount_delta，order=asc|desc，q 搜 ASIN/标题）。金额已统一折算币种。比率均为「总和÷总和」。", _obj(view=_str("overview / asin / parent / store", default="overview"), start=_str("YYYY-MM-DD，空=截至昨天近30天"), end=_str("YYYY-MM-DD"), sids=_str("逗号分隔 SID，空=全部"), sort=_str(default="amount"), order=_str(default="desc"), limit=_int(default=50), q=_str("搜索 ASIN/标题")), _bi_query),
+    OpsTool("bi_query", "lingxing", "经营分析查询 · 本机数据仓销售看板",
+            "查本机经营历史优先用此工具，自动核对授权，无需传 revision。可查销售额、销量、广告花费、ACOS、TACOS、ROAS、"
+            "退款率和退货率。start 和 end 是本期，自动对比紧邻等长上期。用 sids 限定店铺。单品使用 view=asin 及 q=商品ASIN。"
+            "overview 给两期合计、每日趋势、店铺和涨跌贡献最大的 ASIN。asin、parent、store 明细有上期销量、订单毛利、"
+            "结算毛利和退款率（_prev），用 next_query 续查。按报表币种分别读取。比率为总和÷总和，订单项未去重为独立订单。"
+            "缺数、过期或币种不明的指标不可用于建议。", _bi_parameters(), _bi_query),
     OpsTool("bi_margin_diagnosis", "lingxing", "毛利率变化拆解",
-            "回答「利润率 / 毛利率为什么降了（或涨了）」：用经营分析数据仓把本期与上一期（等长）的毛利率变化逐 ASIN 拆成"
+            "回答「估算订单毛利率为什么降了（或涨了）」：用经营分析数据仓把本期与上一期（等长）的毛利率变化逐 ASIN 拆成"
             "「单品毛利率效应」和「结构效应」（两者相加正好等于总变化），列出拖累 / 拉动最多的 ASIN 和店铺，"
-            "并给出同期 TACoS、退款率、促销折扣、客单价的变化。只读、不扣点。数字全部程序算，回答时直接引用。",
-            _obj(start=_str("YYYY-MM-DD，空=截至昨天近30天"), end=_str("YYYY-MM-DD"),
-                 sids=_str("逗号分隔 SID，空=全部"), top=_int("列出几个拖累/拉动的 ASIN", default=8)),
-            _bi_margin_diagnosis),
+            "并给出同期 TACoS、退款率、促销折扣、订单项均额的变化。只读、不扣点。数字全部程序算，回答时直接引用。",
+            _bi_parameters(diagnosis=True), _bi_margin_diagnosis),
     OpsTool("keyword_strategy", "playbook", "关键词策略",
             "回答「该竞价哪些关键词」「帮我出一套广告关键词」：给 ASIN 或种子词，自动判断市场定位（阶段 / 价格段），"
-            "从 Sorftime 反查本品和竞品流量词、拓展词，加上已配的卖家精灵 / 自定义源（如 Helium 10）和店铺真实搜索词，"
+            "从 Sorftime 反查本品和竞品流量词、拓展词，加上已配的卖家精灵 / 自定义源（如 Helium 10）和店铺真实搜索词。店铺搜索词只列复核候选，不能直接认定本品成交或否词。"
             "程序分成精准核心 / 词组 / 广泛长尾 / 品牌防守 / 竞品品牌词 / 竞品 ASIN 定投，最多 150 个词 + 否定词 + 建议出价 + 广告批量表。"
             "约扣 6~12 点 Sorftime。最多等 4 分钟，没跑完返回 job_id，带上再调即可。",
             _obj(query=_str("ASIN 或种子关键词"), mode=_str("asin 或 keyword；不填按 query 自动判断"),
                  marketplace=_str("站点，如 US/UK/DE/JP", default="US"),
                  competitors=_str("竞品 ASIN，逗号分隔，最多 3 个；不填自动取首页月销最高的"),
                  price=_str("售价（站点币种），和 target_acos 一起填才会按利润压出价"),
-                 target_acos=_str("目标 ACoS %"), sid=_int("店铺 SID：用它近 7 天真实搜索词出否定词"),
+                 target_acos=_str("目标 ACoS %"), sid=_int("店铺 SID：用近 7 天完整搜索词生成复核候选"),
                  job_id=_str("续查上一次没跑完的任务；填了就不再启动新任务")),
             _keyword_strategy, long_running=True),
     OpsTool("launch_check", "tools", "新品可行性评估",
@@ -954,24 +1000,24 @@ TOOLS: tuple[OpsTool, ...] = (
                  freight=_str("头程（站点币/件）"), target_margin=_str("目标毛利率 %，默认 30"),
                  patents=_str("传 1 查专利（额外 60 点）"), job_id=_str("续查上一次没跑完的任务")),
             _launch_check, long_running=True),
-    OpsTool("store_inventory", "lingxing", "店铺库存与补货", "读取所有店铺的 FBA 库存：断货 / 快断货 / 冗余 SKU 和补货量估算（日均 = 可售 ÷ 可售天数）。连不上领星时返回最近一次缓存并在 stale 里写明原因。", _obj(sids=_str("逗号分隔 SID，空=全部"), target_days=_int("补到能撑多少天", default=60), warn_days=_int("低于多少天算快断货", default=21)), _store_inventory, long_running=True),
-    OpsTool("store_profit", "lingxing", "店铺 ASIN 利润", "读取近 1~7 天按 ASIN 的毛利、毛利率、TACoS（领星利润报表口径），金额按各店币种、不跨币种相加。", _obj(sids=_str("逗号分隔 SID，空=全部"), days=_int("1~7", default=7)), _store_profit, long_running=True),
-    OpsTool("lingxing_dashboard", "lingxing", "领星广告大盘", "读取领星广告数据大盘。", _obj(sids=_str("逗号分隔 SID，空=全部"), days=_int(default=7)), _lingxing_dashboard, long_running=True),
+    OpsTool("store_inventory", "lingxing", "店铺库存与补货", "读取所有店铺的 FBA 库存：断货 / 快断货 / 冗余 SKU 和补货量估算（日均 = 可售 ÷ 可售天数）。连不上领星时返回最近一次缓存并在 stale 里写明原因。", _obj(source=_str("web 本机账号 / api 领星 API。省略跟随本人店铺来源，两套店铺独立"), sids=_str("逗号分隔 SID，空=全部"), target_days=_int("补到能撑多少天", default=60), warn_days=_int("低于多少天算快断货", default=21)), _store_inventory, long_running=True),
+    OpsTool("store_profit", "lingxing", "店铺 ASIN 利润", "读取近 1~7 天按 ASIN 的毛利、毛利率、TACoS（领星利润报表口径），金额按各店币种、不跨币种相加。", _obj(source=_str("web 本机账号 / api 领星 API。省略跟随本人店铺来源，两套店铺独立"), sids=_str("逗号分隔 SID，空=全部"), days=_int("1~7", default=7)), _store_profit, long_running=True),
+    OpsTool("lingxing_dashboard", "lingxing", "领星广告大盘", "读取领星广告数据大盘。", _obj(source=_str("web 本机账号 / api 领星 API。省略跟随本人店铺来源，两套店铺独立"), sids=_str("逗号分隔 SID，空=全部"), days=_int(default=7)), _lingxing_dashboard, long_running=True),
     OpsTool("lingxing_optimizer", "lingxing", "领星规则优化候选", "运行领星店铺广告规则引擎，生成候选操作。最多等 4 分钟；没跑完会返回 run_id，带上它再调用即可取结果。", _obj(sid=_int("店铺 SID"), days=_int(default=0), run_id=_str("续查上一次未跑完的运行 ID；填了就不再启动新运行")), _lingxing_optimizer, long_running=True),
     OpsTool("lingxing_datasets", "lingxing", "领星数据集清单",
             "列出可读的领星数据集和每个数据集要哪些参数。**读数据前先看这个**。",
             _obj(), _lingxing_datasets),
     OpsTool("lingxing_read", "lingxing", "读领星数据",
             "按数据集读领星原始数据：广告活动 / 广告组 / 关键词 / 定向 / 各类报表 / "
-            "搜索词报表 / FBA 库存 / ASIN 利润。**用户问任何领星的具体数据都用它**。", _obj(
+            "搜索词报表 / FBA 库存 / ASIN 利润。仅用于原始数据集。本机经营数据仓、跨日销售和经营比率用 bi_query，先核实来源和店铺。", _obj(
                 dataset=_str("数据集 key，如 sp_search_term_report"),
                 params={"type": "object",
                         "description": '该数据集要求的参数，如 {"sid":1863,"report_date":"2026-08-15"}'},
                 force=_str("传 1 跳过缓存直连领星")),
             _lingxing_read, long_running=True),
     OpsTool("lingxing_operate", "lingxing", "领星写操作",
-            "改广告：活动预算/启停、关键词竞价、定向竞价、广告组默认竞价、加词、否词。"
-            "先建工单再按档位走 —— 「逐项确认」档停下等人点，「自主执行」档直接做完（可回滚）。", _obj(
+            "改广告活动预算（campaign_budget）、启停、关键词竞价、定向竞价、广告组默认竞价、加词、否词。"
+            "先建工单。「逐项确认」档等待人工确认，「自主执行」档可能直接修改广告。结果不明需核账，禁止重复提交。", _obj(
                 op_type=_str("campaign_budget / keyword_bid / target_bid / adgroup_bid / "
                              "add_keyword / negate_keyword"),
                 sid=_int("店铺 SID"),
@@ -984,7 +1030,7 @@ TOOLS: tuple[OpsTool, ...] = (
                 match_type=_str("匹配方式，如 EXACT / negativeExact"),
                 reason=_str("为什么要改 —— 会写进审计")),
             _lingxing_operate, destructive=True, long_running=True),
-    OpsTool("lingxing_operate_tickets", "lingxing", "领星操作工单", "列出领星操作工单。", _obj(limit=_int(default=50)), _lingxing_operate_tickets),
+    OpsTool("lingxing_operate_tickets", "lingxing", "领星操作工单", "列出领星操作工单。", _obj(source=_str("web 本机账号 / api 领星 API。省略跟随本人店铺来源，两套店铺独立"), limit=_int(default=50)), _lingxing_operate_tickets),
     OpsTool("lingxing_operate_enable", "lingxing", "开启领星操作开关", "开启领星可写态；实际写入仍需三重复核和人工确认。", _obj(), _lingxing_operate_enable, destructive=True),
     OpsTool("lingxing_operate_disable", "lingxing", "关闭领星操作开关", "关闭领星可写态，恢复只读。", _obj(), _lingxing_operate_disable, destructive=True),
 )
@@ -1055,6 +1101,23 @@ def _catalog(principal: dict[str, Any]) -> list[tuple[dict[str, Any], str]]:
     return out
 
 
+def _module_matches(row, module):
+    # 权限仍由 _catalog 按原始模块检查。模型可按界面板块或原模块发现已授权的只读工具。
+    if not module or module in (row["module"], row.get("board")):
+        return True
+    name = row["name"]
+    if name not in STORE_READS:
+        return False
+    board = _CARD_BOARD.get(name)
+    if board and module in (board, table.BOARDS[board][0]):
+        return True
+    if module in ("领星广告", "广告分析", "广告大盘"):
+        return name in ("bi_query", "lingxing_dashboard")
+    if module in ("库存利润", "库存", "补货"):
+        return name in ("store_inventory", "store_profit", "bi_query")
+    return module in ("数据仓", "本机数据仓") and name in ("bi_query", "bi_margin_diagnosis")
+
+
 def list_tools(module: str = "", query: str = "", principal: dict[str, Any] | None = None,
                limit: int = 0, brief: bool = False) -> dict[str, Any]:
     """能力目录。
@@ -1067,9 +1130,12 @@ def list_tools(module: str = "", query: str = "", principal: dict[str, Any] | No
     q = (query or "").strip()
     hits: list[tuple[float, dict[str, Any]]] = []
     for row, hay in _catalog(principal):
-        if module and module not in (row["module"], row.get("board")):
+        if not _module_matches(row, module):
             continue
-        sc = registry.score(q, f"{row.get('board', '')} {row['title']} {row['name']}", hay)
+        label = f"{row.get('board', '')} {row['title']} {row['name']}"
+        if row["name"] == "bi_query":
+            label += " 本机看板 领星 API warehouse 销售额 销量 对比 广告数据 广告效率 退款率 退货率 订单毛利 结算毛利 环比 ACOS TACOS ROAS CTR CPC CVR"
+        sc = registry.score(q, label, hay)
         if q and sc <= 0:
             continue
         hits.append((sc, row))
@@ -1144,7 +1210,7 @@ def prepare_call(name: str, arguments: dict[str, Any] | None, ctx: BridgeContext
     if desc is None:
         return _missing(name)
     title, board, page = desc
-    if not _can_access(board, ctx.principal):
+    if not _valid_access(ctx, board):
         return {"ok": False, "error": "permission_denied", "tool": name, "module": board,
                 "detail": "你的账号没有这个板块的权限。"}
     risk = risk_of(name)
@@ -1166,36 +1232,132 @@ def prepare_call(name: str, arguments: dict[str, Any] | None, ctx: BridgeContext
     return out
 
 
+STORE_READS = {"bi_query", "bi_margin_diagnosis", "lingxing_dashboard", "store_profit",
+               "store_inventory", "lingxing_operate_tickets"}
+
+
 async def _execute(name: str, args: dict[str, Any], principal: dict[str, Any]) -> dict[str, Any]:
     cap = registry.get(name)
     tool = _TOOL_BY_NAME.get(name)
-    owner = owner_of(principal)
+    owner = result_owner(principal)
     try:
+        if name in STORE_READS and tool is not None and cap is None:
+            # 旧读工具没有统一的参数模型。不能把未识别的过滤条件丢掉后查询全部店铺。
+            props = tool.parameters["properties"]
+            invalid_text = any(args.get(k) is not None and not isinstance(args[k], str)
+                               for k in ("source", "view", "q", "start", "end", "currency", "report_currency"))
+            if invalid_text or args.keys() - props.keys():
+                raise ServiceError(422, "未执行查询，存在不支持的筛选参数或格式，请核对 " + "、".join(props))
+        if name in STORE_READS and not args.get("source"):
+            from app.services.data_gateway.store_scope import preferred
+            args = {**args, "source": preferred(principal)}
+        if name == "bi.status" and args.get("source") == "web" and args.get("revision", "") == "":
+            # 任务台没有页面保存的版本号。与 bi_query 同样核对当前历史读权，再由真实接口复核。
+            # 显式提供的版本号原样交给接口，过期或切换账号时不得重绑。
+            from app.services.data_gateway.store_scope import resolve
+            _, revision, _ = resolve({"source": "web"})
+            args = {**args, "revision": revision}
         if cap is not None:
             result = await invoke(cap, args, principal)
             meta = {k: v for k, v in cap.public().items() if k not in ("parameters", "description")}
         else:
+            if tool.argument_model:
+                args = tool.argument_model.checked(args)
             result = tool.handler(args)
             if inspect.isawaitable(result):
                 result = await result
             meta = {k: v for k, v in _public_tool(tool).items() if k not in ("parameters", "description")}
     except InvokeError as exc:
         return {"ok": False, "error": exc.code, "status_code": exc.status,
-                "detail": _jsonable(exc.detail), "tool": name}
-    except ServiceError as exc:
-        return {"ok": False, "error": "http_error", "status_code": exc.status_code,
-                "detail": exc.detail, "tool": name}
-    except Exception as exc:  # noqa: BLE001 —— 一个工具坏了不能带崩这一轮对话
-        logger.warning("能力执行失败 %s：%s", name, exc, exc_info=True)
-        return {"ok": False, "error": "tool_error", "detail": str(exc), "tool": name}
+                "detail": safe_detail(_jsonable(exc.detail)), "tool": name}
+    except Exception as exc:  # 单个执行器故障通过工具回执反馈
+        write = name in ("image_generate", "lingxing_operate") or risk_of(name) in ("R2", "R3")
+        code = exception_code(exc, write=write and not isinstance(exc, ValueError))
+        if isinstance(exc, ServiceError):
+            return {"ok": False, "error": code if code != "failed" else "http_error",
+                    "status_code": exc.status_code, "detail": HINTS[code] if code == "unknown" else safe_detail(exc.detail),
+                    "tool": name}
+        logger.warning("能力执行失败 %s %s", name, type(exc).__name__)
+        return {"ok": False, "error": code if code != "failed" else "tool_error",
+                "detail": HINTS[code] if code == "unknown" else safe_detail(str(exc)), "tool": name}
+    result = _jsonable(result)
+    state = ops_state((cap.legacy if cap else "") or name, result)
+    if state:
+        result = clean_errors(result)
     try:
-        shaped, more = results.shape(owner, _jsonable(result))
+        shaped, more = results.shape(owner, result)
     except OSError as exc:
         logger.warning("结果存档失败 %s：%s", name, exc)
         shaped, more = _jsonable(result), {}
-    out = {"ok": True, "tool": meta, "result": shaped}
+    if name in STORE_READS | {"bi.overview", "bi.table", "store.profit", "store.inventory", "ads.board"} and isinstance(result, dict) and isinstance(shaped, dict):
+        # 先列范围与汇总，避免巡视的字数上限把币种、时间窗和完整性标志挤掉。
+        header = {k: _jsonable(result[k]) for k in (
+            "source", "source_warning", "quality", "metric_quality", "note", "missing_fields", "units", "stale", "basis", "start", "end", "window",
+            "currency", "sids", "other_currency_coverage", "dim", "q", "prev_start", "prev_end", "prev_quality", "prev_complete_days",
+            "prev_missing_dates", "prev_missing_fields", "comparison_note",
+            "days", "requested_days", "complete_days", "missing_dates",
+            "empty", "mixed_currency", "provisional", "summary", "totals", "prev_totals",
+            "origin", "metric_note", "attribution_window", "offset", "next_offset", "total", "detail_note",
+        ) if k in result}
+        if more and isinstance(result.get("fx"), dict):
+            fx = result["fx"]
+            header["fx_summary"] = {k: fx[k] for k in ("target", "source", "sha256", "missing")}
+            header["fx_summary"].update(count=len(fx["quotes"]), path="fx.quotes")
+        if more:
+            header["detail_note"] = "只显示部分明细，请按范围查询，勿据此推算合计。"
+            if "next_offset" in header:
+                # 查询本身分页后，模型上下文还可能再次裁切。只越过实际完整送达的行。
+                shown = shaped.get("rows")
+                if (more.get("path") == "rows" and shown and shown == result["rows"][:len(shown)]):
+                    header["next_offset"] = header["offset"] + len(shown)
+                    header["detail_note"] = "本页按大小截短，保持筛选条件，按 next_offset 续查。勿把本页当作全量。"
+                else:
+                    header["next_offset"] = None
+                    header["detail_note"] = "本页未完整送达，分页暂停，请先读取存档或缩小范围。"
+        if "preview" in shaped:
+            if name in ("bi_query", "bi.overview") and "totals" in header:
+                # 超过大小的经营概览保留两期准确合计，完整日表、店铺和异动仍可分页读。
+                previous = result.get("prev")
+                if previous:
+                    header["prev"] = {k: _jsonable(previous[k]) for k in ("start", "end", "totals")}
+                if result.get("movers"):
+                    # 保留程序按完整集合计算的两侧贡献榜。每侧最多五项，完整明细仍可续读。
+                    fields = ("sid", "asin", "amount", "amount_prev", "amount_delta", "volume", "volume_prev",
+                              "predict_gross_profit", "predict_gross_profit_prev", "previous_only")
+                    header["movers"] = {
+                        side: [{k: r[k] for k in fields if k in r} for r in result["movers"][side][:5]]
+                        for side in ("up", "down")
+                    }
+                    header["detail_note"] = "两期合计和涨跌榜来自完整查询。各榜最多五项，不能用榜单代替全部商品。"
+                shaped = {}
+            else:
+                header["quality"] = "partial" if header.get("quality") == "complete" else header.get("quality", "partial")
+                header.setdefault("note", "报表超过本次读取范围，请按店铺或日期缩小范围")
+        shaped = {**header, **{k: v for k, v in shaped.items() if k not in header}}
+    out = {"ok": state in ("", "pending", "submitted"), "tool": meta}
+    if state:
+        out.update(state=state, detail=HINTS[state])
+        if not out["ok"]:
+            out["error"] = state
+    out["result"] = shaped
+    if name == "bi_query" and isinstance(shaped, dict) and shaped.get("next_offset") is not None:
+        out["next_query"] = {**args, "start": shaped["start"], "end": shaped["end"], "offset": shaped["next_offset"]}
     if more:
+        if name in ("bi_query", "bi_margin_diagnosis") and more.get("result_id") and isinstance(result, dict):
+            # 路径相对于存档根，不能带 result 前缀。仅列举确实存在的经营列表。
+            paths = {}
+            for key in ("series", "prev.series", "stores", "rows", "movers.up", "movers.down",
+                        "fx.quotes", "drags", "lifts", "co_movements"):
+                try:
+                    section = results.resolve(result, key)
+                except ValueError:
+                    continue
+                if isinstance(section, list):
+                    paths[key] = len(section)
+            more["paths"] = paths
         out["truncated"] = more
+    if state:
+        return out
     try:
         card = cards.build(name, meta.get("title") or name, _CARD_BOARD.get(name) or meta.get("module") or "",
                            _CARD_PAGE.get(name) or meta.get("page") or "", _jsonable(result))
@@ -1219,7 +1381,7 @@ def _audit(name: str, risk: str, ctx_mode: str, principal: dict[str, Any], res: 
         return
     from app.core import audit
     audit.record("console", "call", target=name, outcome="ok" if res.get("ok") else "error",
-                 detail={"risk": risk, "mode": ctx_mode,
+                 detail={"risk": risk, "mode": ctx_mode, "state": res.get("state"),
                          "error": str(res.get("error") or "")[:200]},
                  actor_id=str(principal.get("id") or ""), actor_name=owner_of(principal))
 
@@ -1243,6 +1405,8 @@ async def call_tool(name: str, arguments: dict[str, Any] | None = None,
     if verdict == policy.DENY:
         return {"ok": False, "error": "not_allowed", "tool": name, "risk": risk,
                 "detail": policy.deny_reason(risk, mode), "page": desc[2]}
+    if ctx and not _valid_access(ctx, desc[1]):
+        return {"ok": False, "error": "permission_denied", "detail": HINTS["permission_denied"], "tool": name}
     if verdict == policy.ASK:
         allowed = risk == "R2" and grants.session_allowed(ctx.jti, name)
         if not allowed and not grants.consume(grant, ctx.jti, name, args):
@@ -1250,9 +1414,43 @@ async def call_tool(name: str, arguments: dict[str, Any] | None = None,
                     "detail": "这一步要用户在审批卡上批准，且批准后参数不能再改。"
                               "如果界面没有弹卡，说明 IvyeaAgent 版本过旧，请先更新。"}
 
-    async def _go() -> dict[str, Any]:
-        res = await _execute(name, args, principal)
-        _audit(name, risk, mode, principal, res)
-        return res
+    try:
+        owner = result_owner(_current(principal))
+    except ServiceError:
+        return {"ok": False, "error": "permission_denied", "tool": name, "detail": HINTS["permission_denied"]}
 
-    return await tasks.run(owner_of(principal), _go(), wait)
+    async def _go() -> dict[str, Any]:
+        from app.core.security import current_user
+        try:
+            active = _current(principal)
+        except ServiceError:
+            active = None
+        if (not active or not _can_access(desc[1], active) or (ctx and ctx.revoked())
+                or result_owner(active) != owner):
+            return {"ok": False, "error": "permission_denied", "tool": name, "detail": HINTS["permission_denied"]}
+        token = current_user.set(active)
+        try:
+            res = await _execute(name, args, active)
+            _audit(name, risk, mode, active, res)
+            try:
+                current = _current(active)
+            except ServiceError:
+                current = None
+            denied = {"ok": False, "error": "permission_denied", "tool": name, "detail": "授权已变化，请核对操作回执"}
+            if not current or not _can_access(desc[1], current) or (ctx and ctx.revoked()):
+                return denied
+            if result_owner(current) != owner:
+                # 清理和开关操作本身会使旧结果失效。只允许返回固定格式的本次回执。
+                receipt = {"data_sources.warehouse_clear": ("cleared", int),
+                           "data_sources.warehouse_switch": ("enabled", bool)}.get(name)
+                payload = res.get("result")
+                if receipt and res.get("ok") and isinstance(payload, dict):
+                    key, expected = receipt
+                    if type(payload.get(key)) is expected:
+                        return {"ok": True, "tool": res["tool"], "result": {key: payload[key]}}
+                return denied
+            return res
+        finally:
+            current_user.reset(token)
+
+    return await tasks.run(owner, _go(), wait)

@@ -202,24 +202,25 @@ function groupStarts<O extends { group?: string }>(options: O[]): Set<number> {
   return out;
 }
 
-export function Select<T extends string | number>({ value, onChange, options, icon, label, width }: {
+export function Select<T extends string | number>({ value, onChange, options, icon, label, width, disabled }: {
   value: T; onChange: (v: T) => void;
   /** disabled：列出来但不能选（没就绪的数据源 / 智能体），原因写在 sub 里 */
   options: { value: T; label: ReactNode; sub?: ReactNode; group?: string; disabled?: boolean }[];
-  icon?: string; label?: ReactNode; width?: number;
+  icon?: string; label?: ReactNode; width?: number; disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useDismiss(open, () => setOpen(false));
   const cur = options.find((o) => o.value === value);
   return (
     <div className="dsx-pop-wrap" ref={ref}>
-      <button type="button" className={"dsx-picker" + (open ? " open" : "")} onClick={() => setOpen((o) => !o)}
+      <button type="button" disabled={disabled} aria-expanded={open} aria-haspopup="listbox"
+              className={"dsx-picker" + (open ? " open" : "")} onClick={() => setOpen((o) => !o)}
               style={width ? { minWidth: width } : undefined}>
         {icon && <Icon name={icon} size={15} />}
         <span className="dsx-picker-label">{label ?? (cur?.group ? <>{cur.group} · {cur.label}</> : cur?.label)}</span>
         <Icon name="chev-down" size={14} className="dsx-picker-chev" />
       </button>
-      {open && (
+      {open && !disabled && (
         <div ref={keepInView} className="dsx-pop dsx-menu" role="listbox">
           {(() => {
             const starts = groupStarts(options);

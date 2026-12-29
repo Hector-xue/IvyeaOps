@@ -32,7 +32,8 @@ def evaluate(key, before, after, *, min_clicks=15, min_orders=3, target=0):
     """只用可比的两个完整七天窗口。在没有销售额时不把 ACOS 算作 0。"""
     if not before or not after or min(before["clicks"], after["clicks"]) < max(15, min_clicks):
         return None
-    spend, orders = after["cost"] - before["cost"], after["orders"] - before["orders"]
+    spend = Decimal(str(after["cost"])) - Decimal(str(before["cost"]))
+    orders = after["orders"] - before["orders"]
     if RULES[key][3]:
         if before["orders"] < max(3, min_orders) or not target:
             return None
@@ -42,7 +43,7 @@ def evaluate(key, before, after, *, min_clicks=15, min_orders=3, target=0):
                     after["cost"] * before["sales"] < before["cost"] * after["sales"]))
         won = (improved or (before["orders"] == after["orders"] == 0 and spend < 0)) and (
             after["orders"] >= before["orders"] * .9)
-    return {"won": bool(won), "saved": round(-spend, 2), "orders_delta": int(orders)}
+    return {"won": bool(won), "saved": float(-spend), "orders_delta": int(orders)}
 
 
 def impact(intent, clicks7):
@@ -65,7 +66,7 @@ def allowance(spend14, scores):
     if len(scores) >= 30:
         pct = next((cap for rate, cap in ((.95, 20), (.9, 15), (.8, 10)) if good >= rate * len(scores)), 5)
     average = sum(Decimal(str(v)) for v in spend14) / 14 if len(spend14) == 14 else Decimal(0)
-    return {"pct": pct, "daily_average": round(float(average), 2),
+    return {"pct": pct, "daily_average": float(average) if len(spend14) == 14 else None,
             "cap": max(0, int((average * pct).to_integral_value(rounding=ROUND_DOWN)))}
 
 

@@ -2,6 +2,7 @@ import Icon from "../../components/Icon";
 import { Button, MetaItem, Notice, PageHeader } from "../../components/ds";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useConfirm } from "../../components/ConfirmDialog";
+import { SourcePicker } from "../../components/insight/AnalysisPickers";
 import SheetSelect from "../../components/SheetSelect";
 import { marketplaceOptions } from "../../lib/marketplaces";
 import {
@@ -246,21 +247,9 @@ function AsinAuditPanel() {
           ]}
         /></label>
         {sources.length > 0 && (
-          <label className="tlx-f"><span>数据源</span>
-          <SheetSelect
-            className="inp"
-            value={source}
-            onChange={setSource}
-            disabled={isRunning}
-            title="取证优先用哪家数据源"
-            style={{ width: 150 }}
-            options={sources.map((s) => ({
-              value: s.id,
-              label: s.ready ? s.label : `不可用 · ${s.label}`,
-              sub: s.ready ? undefined : s.note,
-              disabled: !s.ready,
-            }))}
-          /></label>
+          <div className="tlx-f tlx-source">
+            <SourcePicker opts={null} list={sources} value={source} onChange={setSource} disabled={isRunning} />
+          </div>
         )}
         <label className="tlx-f"><span>交给谁跑</span>
         <SheetSelect

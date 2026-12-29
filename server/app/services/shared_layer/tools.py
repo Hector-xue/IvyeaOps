@@ -22,6 +22,8 @@ import re
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Optional
 
+from app.services.tool_outcome import HINTS, exception_code, safe_detail
+
 logger = logging.getLogger("ivyea.services.shared_layer.tools")
 
 Handler = Callable[[dict], Awaitable[Any]]
@@ -104,7 +106,10 @@ async def _memory_search(args: dict) -> Any:
     from app.services import ivyea_agent_service as ia
     query = str(args.get("query") or "").strip()
     limit = _int(args.get("limit"), 8, 1, 30)
-    entries = ((await asyncio.to_thread(ia.memory_list)) or {}).get("entries") or []
+    payload = await asyncio.to_thread(ia.memory_list)
+    if not _valid_agent(payload, "entries"):
+        return _failure(payload)
+    entries = payload["entries"]
     q = _terms(query)
     scored = []
     for e in entries:
@@ -141,6 +146,11 @@ async def _memory_save(args: dict) -> Any:
     category = str(args.get("category") or "project").strip()
     if category not in _MEMORY_CATEGORIES:
         raise ValueError(f"category 只能是 {' / '.join(_MEMORY_CATEGORIES)}")
+    for key, limit in (("name", 120), ("content", 8000), ("keywords", 300), ("description", 300)):
+        if key in args and (not isinstance(args[key], str) or len(args[key].strip()) > limit):
+            raise ValueError(f"{key} 必须是最多 {limit} 字的文本")
+    if not isinstance(args.get("replace", False), bool):
+        raise ValueError("replace 必须为布尔值")
     op = "update" if args.get("replace") else "add"
     return await asyncio.to_thread(ia.memory_write, {
         "operation": op, "name": name[:120], "content": content[:8000], "category": category,
@@ -202,6 +212,9 @@ async def _keyword_research(args: dict) -> Any:
     data, errors = await sorftime_service.keyword_pipeline(
         str(args.get("keyword") or ""), str(args.get("marketplace") or "US"))
     # errors 一起回：数据源半瘫时对面得知道哪几块缺了，别拿不完整的当完整的用
+    if errors:
+        code = "partial" if data else "failed"
+        return {"ok": False, "error": code, "detail": HINTS[code], "data": data, "errors": safe_detail(errors)}
     return {"data": data, "errors": errors}
 
 
@@ -278,7 +291,7 @@ _TOOLS: tuple[Tool, ...] = (
                   "tool": {"type": "string", "description": "只看这几个工具的完整参数说明，逗号分隔"}}, ["source"]),
          "read", _datasource_tools, "数据"),
     Tool("ivyea_datasource_call",
-         "调用数据源的原生工具取真实数据（密钥由 IvyeaOps 保管，不经过你）。"
+         "调用已登记的只读取数工具，可能消耗供应商额度。先核实适用站点、授权和工具参数。"
          "例：source=sorftime, tool=keyword_detail, arguments={keyword, keyword_support_site}。",
          _schema({"source": {"type": "string"}, "tool": {"type": "string"},
                   "arguments": {"type": "object", "description": "该工具的参数"}}, ["source", "tool"]),
@@ -305,21 +318,60 @@ def _text(text: str, *, is_error: bool = False) -> dict:
     return {"content": [{"type": "text", "text": text}], "isError": is_error}
 
 
+_AGENT_FIELDS = {"ivyea_memory_get": "entry", "ivyea_memory_save": "",
+                 "ivyea_knowledge_card": "card", "ivyea_knowledge_search": "results"}
+
+
+def _valid_agent(value: Any, field: str) -> bool:
+    if not isinstance(value, dict) or value.get("ok") is not True:
+        return False
+    if not field:
+        return True
+    item = value.get(field)
+    if field in ("entries", "results"):
+        return isinstance(item, list) and all(isinstance(row, dict) for row in item)
+    return isinstance(item, dict) and isinstance(item.get("body"), str)
+
+
+def _failure(value: Any) -> dict:
+    if not isinstance(value, dict) or value.get("ok") is not False:
+        return {"ok": False, "error": "unknown", "detail": HINTS["unknown"]}
+    code = str(value.get("error") or "failed")
+    if code not in HINTS:
+        code = "failed"
+    return {"ok": False, "error": code, "detail": HINTS[code],
+            "message": safe_detail(str(value.get("message") or HINTS[code]))}
+
+
 async def call(name: str, args: dict) -> dict:
-    """执行一个工具，返回 MCP 的 content 结构。工具异常变成 MCP 错误结果，不是 500。"""
+    """HTTP 正常应答与业务执行分开。保留可供客户端反序列化的错误及部分结果。"""
     tool = TOOLS.get(name)
     if tool is None:
         return _text(f"未知工具：{name}", is_error=True)
     from app.services.ivyea_agent_service import IvyeaAgentError
     try:
-        result = await tool.handler(args if isinstance(args, dict) else {})
-    except (ValueError, LookupError, PermissionError) as exc:
-        return _text(str(exc), is_error=True)
-    except IvyeaAgentError as exc:
-        # 知识库和记忆存放在 IvyeaAgent 里：它没起来时说清楚是谁没起来，别让对面以为是自己调错了
-        return _text(f"知识库 / 记忆存放在 IvyeaAgent，它现在连不上：{exc}。"
-                     "到 IvyeaOps 系统配置 → 智能体 启动它", is_error=True)
-    except Exception as exc:  # noqa: BLE001 —— 对面要的是一句能看懂的错，不是断连
-        logger.exception("共享层工具执行失败 %s", name)
-        return _text(f"{type(exc).__name__}: {exc}", is_error=True)
-    return _text(json.dumps(result, ensure_ascii=False, default=str))
+        if not isinstance(args, dict):
+            raise ValueError("arguments 应为对象")
+        if args.keys() - tool.input_schema["properties"].keys():
+            raise ValueError("请按工具声明传参，不接受额外字段")
+        for key in tool.input_schema.get("required", []):
+            if not isinstance(args.get(key), str) or not args[key].strip():
+                raise ValueError(f"{key} 应为非空字符串")
+        result = await tool.handler(args)
+        if name in _AGENT_FIELDS and not _valid_agent(result, _AGENT_FIELDS[name]):
+            result = _failure(result)
+        if name == "ivyea_ads_findings" and result["status"] != "done":
+            code = {"failed": "failed", "cancelled": "cancelled", "queued": "pending",
+                    "running": "pending", "uploaded": "pending"}.get(result["status"], "unknown")
+            result.update(ok=False, error=code, detail=HINTS[code])
+        if name == "ivyea_datasource_tools" and result.get("missing"):
+            code = "partial" if result.get("tools") else "not_found"
+            result.update(ok=False, error=code, detail=HINTS[code])
+    except Exception as exc:  # CancelledError 由上层处理
+        code = exception_code(exc, write=tool.scope == "write" and not isinstance(exc, ValueError))
+        detail = HINTS[code]
+        if not isinstance(exc, IvyeaAgentError) and code in ("bad_arguments", "failed", "not_found", "permission_denied"):
+            detail += "。" + safe_detail(str(exc))
+        result = {"ok": False, "error": code, "detail": detail}
+    failed = isinstance(result, dict) and (result.get("ok") is False or result.get("isError") is True)
+    return _text(json.dumps(result, ensure_ascii=False, default=str), is_error=failed)

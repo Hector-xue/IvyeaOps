@@ -14,4 +14,18 @@
 .ads-pick input,.ads-proof-tools input[type=checkbox] {accent-color:var(--x-brand)}
 .ads-pick input {margin-top:4px}
 
-@media (max-width:640px){.ads-proof-tools .dsx-seg,.ads-toolbar .dsx-seg{flex-wrap:wrap;max-width:100%}}
+/* 只调整「关键词」到「活动」这一组。其他工具栏沿用通用分段控件。 */
+@media (max-width: 640px) {
+  .ads-proof-tools > .dsx-seg { width: 100%; min-width: 0; }
+  :root .content .ads-proof-tools > .dsx-seg > button:not(#ds-x) {
+    flex: 1 0 auto;
+    justify-content: center;
+    min-height: 32px;
+    padding-inline: 3px !important;
+  }
+}
+@media (max-width: 359px) {
+  .ads-proof-tools > .dsx-seg { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .ads-proof-tools > .dsx-seg > button { grid-column: span 2; }
+  .ads-proof-tools > .dsx-seg > button:nth-child(n+4) { grid-column: span 3; }
+}

@@ -11,7 +11,7 @@ export type WebOrder={id:string;actor:string;expires:number;created:number;statu
     campaign?:Plan;ticket?:string;intent?:string;fields?:Record<string,string>;before?:StoreRow;image_count:number;confirm_text:string;
     action?:string;row?:StoreRow;plan?:{before?:number;after?:number}}};
 export type Frame=LoginView&{key:string;seq:number;closed?:boolean;order?:WebOrder;hint:string;warning?:string;upload?:boolean};
-export type Profile={listing:ShopProduct;market:StoreRow;period?:string[];finance_period?:string[];settlement?:StoreRow;
+export type Profile={ad_notes?:Record<string,string>;listing:ShopProduct;market:StoreRow;period?:string[];finance_period?:string[];settlement?:StoreRow;
   products:StoreRow[];queries:StoreRow[];keywords:StoreRow[];targets:StoreRow[];fetched:Record<string,number>};
 export type WordReport={fetched:number;cached:boolean;complete:boolean;total?:number;rows:{keyword:string;search_volume?:number;bid?:number;organic?:{page:number;pos:number};ad?:{page:number;pos:number}}[]};
 const base="/data-sources/operations";

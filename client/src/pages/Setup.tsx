@@ -22,6 +22,7 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { lazyRetry } from "../lib/lazyRetry";
 import { useNavigate } from "react-router-dom";
 import { completeSetup, installAgentStreamUrl, type SetupChecks } from "../api/setup";
+import { ImageChoices } from "../components/ImageSource";
 import { patchSettings } from "../api/settings";
 import { ivyeaKnowledgeSearch } from "../api/ivyeaKnowledge";
 import { errText } from "../lib/errText";
@@ -409,6 +410,7 @@ function StepApiKeys({
   onNext: () => void;
 }) {
   const [img, setImg] = useState({ image_base_url: "", image_api_key: "", image_model: "" });
+  const [source,choose]=useState<"agent"|"api">(checks.image_source||"agent");
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
 
@@ -416,8 +418,8 @@ function StepApiKeys({
     setSaving(true);
     setErr("");
     try {
-      const patch: Record<string, string> = {};
-      for (const [k, v] of Object.entries(img)) if (v.trim()) patch[k] = v.trim();
+      const patch: Record<string, string> = {image_source:source};
+      if(source==="api") for (const [k, v] of Object.entries(img)) if (v.trim()) patch[k] = v.trim();
       if (Object.keys(patch).length > 0) {
         await patchSettings(patch as any);
       }
@@ -433,10 +435,10 @@ function StepApiKeys({
     <>
       <div style={S.title}>生图模型</div>
       <div style={S.sub}>
-        Listing 出图和图片翻译要用。没有可以跳过，以后在系统配置 → 生图模型里补。
+        Listing、Bot、任务台和图片翻译共用。可先跳过，以后在「系统配置 → 生图模型」中设置。
       </div>
-
-      {([
+      <ImageChoices value={source} onChange={choose}/>
+      {source==="api"&&([
         ["image_base_url", "接口地址", "https://api.example.com/v1", "任何兼容 OpenAI /images/generations 的平台，到 /v1 为止。", "text"],
         ["image_api_key", "API Key", "sk-...", "", "password"],
         ["image_model", "模型名称", "gpt-image-2", "照平台文档填它的生图模型名。", "text"],
@@ -448,7 +450,7 @@ function StepApiKeys({
             type={type}
             value={img[k]}
             onChange={(e) => setImg((x) => ({ ...x, [k]: e.target.value }))}
-            placeholder={checks.image_set ? "已配置（留空不修改）" : ph}
+            placeholder={checks.image_api_set ? "已配置（留空不修改）" : ph}
             autoComplete="off"
           />
           {hint && <div style={S.hint}>{hint}</div>}

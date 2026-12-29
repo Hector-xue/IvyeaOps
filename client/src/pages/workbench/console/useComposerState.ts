@@ -24,7 +24,11 @@ export function useComposerState(notify: Notify, setModel: (m: string) => void) 
   const [picked, setPicked] = useState<ComposerRef[]>([]);
   const [images, setImages] = useState<string[]>([]);
 
-  const patch = useCallback((p: Partial<ComposerValue>) => setComposer((c) => ({ ...c, ...p })), []);
+  const patch = useCallback((p: Partial<ComposerValue>) => setComposer(c => {
+    const next = { ...c, ...p };
+    if (next.approval === "readonly") next.goal = false;
+    return next;
+  }), []);
 
   /**
    * 点正文里的图 → 收进输入框，作为下一轮的原图。

@@ -52,26 +52,30 @@ async def run_tool(
     user: str = Depends(require_user),
 ) -> StreamingResponse:
     """Execute a skill with user-provided parameters（SSE 流式返回）。"""
-    return streaming_response(encode(_svc.run_events(body.skill_name, body.params, user)))
+    # 在路由注入任务台协议。工具目录本身需要读取技能列表，不能反向依赖工具桥。
+    from app.services.console_bridge import turns
+    from app.services.shared_layer import business
+    return streaming_response(encode(_svc.run_events(body.skill_name, body.params, user,
+                                                     access=business, attempt=turns._attempt)))
 
 
 # ── Execution history ───────────────────────────────────────────────────────
 
 @router.get("/runs")
-def list_runs(skill_name: str, limit: int = 50) -> list[dict]:
+def list_runs(skill_name: str, limit: int = 50, user: str = Depends(require_user)) -> list[dict]:
     """List recent runs for a skill (newest first). skill_name in query because
     skill names contain forward slashes."""
-    return _svc.list_runs(skill_name=skill_name, limit=limit)
+    return _svc.list_runs(skill_name=skill_name, limit=limit, user=user)
 
 
 @router.get("/runs/{run_id}")
-def get_run(run_id: str, skill_name: str) -> dict:
-    return _svc.get_run(run_id=run_id, skill_name=skill_name)
+def get_run(run_id: str, skill_name: str, user: str = Depends(require_user)) -> dict:
+    return _svc.get_run(run_id=run_id, skill_name=skill_name, user=user)
 
 
 @router.delete("/runs/{run_id}")
-def delete_run(run_id: str, skill_name: str) -> dict:
-    return _svc.delete_run(run_id=run_id, skill_name=skill_name)
+def delete_run(run_id: str, skill_name: str, user: str = Depends(require_user)) -> dict:
+    return _svc.delete_run(run_id=run_id, skill_name=skill_name, user=user)
 
 
 @router.post("/enrich")

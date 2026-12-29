@@ -41,18 +41,10 @@ if errorlevel 1 (
   echo   Firewall rule already present.
 )
 
-echo Checking whether IvyeaOps is already running ...
-powershell -NoProfile -Command "try{ $r=Invoke-WebRequest 'http://127.0.0.1:8001/api/health' -TimeoutSec 2 -UseBasicParsing; if($r.StatusCode -eq 200){exit 0} }catch{}; exit 1"
-if %errorlevel% equ 0 (
-  echo.
-  echo [NOTE] IvyeaOps is ALREADY running - probably only on 127.0.0.1.
-  echo        For LAN sharing, close that other window first, then run THIS file.
-  echo.
-)
-
 echo ============================================================
 echo   IvyeaOps - LAN SHARE MODE
 echo.
+echo   After successful startup:
 echo   This computer  : http://127.0.0.1:8001
 echo   Other devices  : http://%LANIP%:8001
 echo.
@@ -64,10 +56,9 @@ echo   Keep this window OPEN = server running. Close it = stop.
 echo   If your LAN IP changes later, just run this file again.
 echo ============================================================
 echo.
-start "" /b powershell -NoProfile -Command "Start-Sleep 6; Start-Process 'http://127.0.0.1:8001'"
-".venv\Scripts\python.exe" -m uvicorn app.main:app --host 0.0.0.0 --port 8001
+".venv\Scripts\python.exe" -m ivyeaops_asgi --host 0.0.0.0 --port 8001
 echo.
 echo [Server stopped]
 echo If you saw WinError 10048, port 8001 is already in use. Fix:
-echo   netstat -ano ^| findstr :8001     then     taskkill /PID ^<pid^> /F
+echo   Use the stop script for this installation.
 pause

@@ -43,7 +43,7 @@ logger = logging.getLogger("ivyea.services.agent_backends.claude")
 
 # 只声明 ops 里**真的接通了**的：续聊（--resume）、逐步审批 / 提问卡（stdin 控制协议）、
 # 跑着时插话都接上了（claude_control）。按轮回退没有：Claude 不记文件快照。
-_CAPS = Capabilities(text=True, vision=True, tools=True, sessions=True, permissions=True,
+_CAPS = Capabilities(scoped_mcp=True, text=True, vision=True, tools=True, sessions=True, permissions=True,
                      questions=True, rewind=False, inject=True, native_skills=True)
 #: claude 要用的凭据变量（child_env 默认会剥掉所有像凭据的名字）
 _ALLOW_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL",
@@ -143,6 +143,28 @@ def _image_blocks(images: list[str]) -> list[dict]:
     return blocks
 
 
+def _receipt_text(content: Any) -> str:
+    """大表不进步骤，但保留完整回执状态和是否收到了结果，供本轮任务号核对。"""
+    if isinstance(content, list):
+        content = "".join(str(c.get("text") or "") for c in content if isinstance(c, dict))
+    text = str(content or "")
+    if len(text) <= _TOOL_RESULT_KEEP:
+        return text
+    try:
+        body = json.loads(text)
+    except ValueError:
+        body = None
+    if not isinstance(body, dict) or "ok" not in body:
+        return text[:_TOOL_RESULT_KEEP]
+    summary = {k: body[k] for k in ("ok", "isError", "state", "error", "pending", "task_id") if k in body}
+    if "tool" in body:
+        summary["tool"] = True
+    if "result" in body:
+        summary["result"] = None
+    brief = json.dumps(summary)
+    return brief if len(brief) <= _TOOL_RESULT_KEEP else '{"isError":true,"state":"unknown"}'
+
+
 class _StreamJson:
     """claude stream-json 的增量解析：文字增量、整块文字、工具事件、最终结果。"""
 
@@ -187,11 +209,8 @@ class _StreamJson:
         elif et == "user":
             for block in (ev.get("message") or {}).get("content") or []:
                 if isinstance(block, dict) and block.get("type") == "tool_result":
-                    content = block.get("content")
-                    if isinstance(content, list):
-                        content = "".join(str(c.get("text") or "") for c in content if isinstance(c, dict))
                     self.events.append({"type": "tool_result", "is_error": bool(block.get("is_error")),
-                                        "content": str(content or "")[:_TOOL_RESULT_KEEP],
+                                        "content": _receipt_text(block.get("content")),
                                         "tool_use_id": str(block.get("tool_use_id") or "")})
         elif et == "rate_limit_event":
             info = ev.get("rate_limit_info") or {}
@@ -207,10 +226,15 @@ class _StreamJson:
         res = self.result
         failed = res is None or res.get("is_error") or res.get("subtype") not in (None, "success")
         if failed:
+            if any(e.get("type") == "tool_use" for e in self.events):
+                raise AgentError("claude", "本轮已调用工具，结果未确认，请核对回执后再决定是否重试", kind="unconfirmed")
             detail = str((res or {}).get("result") or run.stderr.strip()[-400:] or "")
             if self.limited or limits.looks_like_limit(detail):
                 raise limits.limit_error("claude", "Claude Code", "" if self.limited else detail[:200],
                                          resets_at=self.resets_at)
+        if not failed and run.returncode not in (0, None):
+            raise AgentError("claude", f"Claude Code 回执与退出码 {run.returncode} 不一致，请先核对任务记录",
+                             kind="unconfirmed")
         if res is None:
             tail = run.stderr.strip()[-400:]
             raise AgentError("claude", f"Claude Code 没给出结果（退出码 {run.returncode}）"
@@ -241,11 +265,8 @@ def chat_events(ev: dict) -> list[dict[str, Any]]:
     elif et == "user":
         for block in (ev.get("message") or {}).get("content") or []:
             if isinstance(block, dict) and block.get("type") == "tool_result":
-                content = block.get("content")
-                if isinstance(content, list):
-                    content = "".join(str(c.get("text") or "") for c in content if isinstance(c, dict))
                 out.append({"kind": "tool_end", "id": str(block.get("tool_use_id") or ""),
-                            "ok": not block.get("is_error"), "content": str(content or "")[:_TOOL_RESULT_KEEP]})
+                            "ok": not block.get("is_error"), "content": _receipt_text(block.get("content"))})
     return out
 
 
@@ -390,7 +411,7 @@ class ClaudeBackend:
                 *_mcp_args(server), *mode_args]
         if req.resume:
             argv += ["--resume", req.resume]
-        system = ops_port.guide(req.system)
+        system = ops_port.guide(req.system, skill=req.skill)
         if not req.write:
             # 不说清楚的话，模型会在正文里「演」一段工具调用的文本（实测），界面上就是一坨假代码
             system += READONLY_NOTE
@@ -469,6 +490,8 @@ class ClaudeBackend:
             argv.append("--include-partial-messages")     # 有人看进度才要逐字增量
         if req.write:
             argv += ["--permission-mode", "bypassPermissions"]
+            if not req.persist:
+                argv.append("--no-session-persistence")
         else:
             # 只开 ops 共享层这一组工具：取数、查知识库、读技能，碰不到本机文件和命令
             argv += ["--tools", "", "--permission-mode", "dontAsk", "--no-session-persistence"]

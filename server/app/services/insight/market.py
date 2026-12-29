@@ -160,6 +160,8 @@ def _build_keyword(kw: str, site: str, cur: str, detail: Any, trend: Any, ext: A
 
     secs: List[Dict[str, Any]] = []
     secs.append(D.section("结论", [
+        D.note(f"类目商品样本 {len(products)} 条，按返回样本估算价格带与竞争格局。"
+               "未提供的名次不补位，未核实全榜前只作样本解读。"),
         D.stats([D.stat(s["label"], s["value"], s["rule"], s["tone"]) for s in signals], cols=5),
         D.note(f"程序结论：{v['label']}（{v['text']}）。规则：{v['rule']}。", v["tone"]),
     ], desc="五个信号灯，每个都写了规则；结论按红绿灯个数机械判定", key="verdict"))

@@ -436,6 +436,12 @@ async def self_check() -> Dict[str, Any]:
     """Run the real online test for every *configured* item; return a matrix so
     the admin sees green/red per item (no more 'saved but errors at runtime')."""
     async def _one(key: str, label: str) -> Dict[str, Any]:
+        if key == "image_base_url":
+            from app.services import image_model
+            if image_model.source() == "agent":
+                image = await asyncio.to_thread(image_model.status)
+                return {"key": key, "label": "内置生图", "status": "ok" if image["image_ready"] else "err",
+                        "detail": image["agent_problem"] or image["image_label"] + " · 仅检测能力，未出图"}
         if not _hub_get(key):
             return {"key": key, "label": label, "status": "skip", "detail": "未配置"}
         try:

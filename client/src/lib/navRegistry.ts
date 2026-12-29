@@ -72,13 +72,13 @@ export const BOARDS: BoardEntry[] = [
   // ── 新壳一级项 ────────────────────────────────────────────────────────────
   {
     to: "/console", icon: "console", label: "任务台", group: "console",
-    pathLabel: "~/任务台", fullPage: true, ready: true,
+    pathLabel: "~/任务台", admin: true, key:"agents", fullPage: true, ready: true,
   },
   {
     // Bot 中控台：一句目标拆成任务白板，自动派给本机各家智能体 / ops 程序，验收、找人、汇报。
     // 进去之后侧栏整条换成它自己的（layouts/sidebarSlots）。旧壳不加 —— 旧壳要和改造前一模一样。
     to: "/bots", icon: "bots", label: "Bot 中控台", desc: "一句目标拆成任务白板，自动派给各家智能体干完再汇报",
-    group: "console", pathLabel: "~/Bot 中控台", admin: false, key: "agents", ready: true,
+    group: "console", pathLabel: "~/Bot 中控台", admin: true, key: "agents", ready: true,
   },
   {
     to: "/capabilities", icon: "capability", label: "能力市场", group: "capability",
@@ -91,13 +91,13 @@ export const BOARDS: BoardEntry[] = [
   },
   {
     to: "/approvals", icon: "approval", label: "待审批", group: "automation",
-    pathLabel: "~/待审批", admin: false, key: "agents", ready: true,
+    pathLabel: "~/待审批", admin: true, key: "agents", ready: true,
   },
   {
     // 原「定时任务」：按业务线看各个自动化环节（定时任务模板、后台同步、买家来信……）。
     // 旧路由 /schedules 跳到这里。
     to: "/automation", icon: "schedule", label: "自动化", group: "automation",
-    pathLabel: "~/自动化", admin: false, key: "agents", ready: true,
+    pathLabel: "~/自动化", admin: true, key: "agents", ready: true,
   },
 
   // ── 工具（旧壳「工具」段，顺序不变）───────────────────────────────────────
@@ -276,6 +276,7 @@ export function isFullPage(pathname: string): boolean {
 export type Visibility = { isAdmin: boolean; permissions: string[] };
 
 export function canSee(b: BoardEntry, v: Visibility): boolean {
+  if(b.to==="/capabilities") return v.isAdmin || v.permissions.some(k=>k==="agents" || k==="skill-hub");
   return v.isAdmin || !b.admin || (!!b.key && v.permissions.includes(b.key));
 }
 

@@ -6,6 +6,8 @@ import asyncio
 import json
 import re
 import time
+import zlib
+from dataclasses import dataclass
 from urllib.parse import parse_qs, urlsplit
 
 from app.core.errors import ServiceError
@@ -18,7 +20,41 @@ ORIGIN = "https://www.sellersprite.com"
 REVERSE = ORIGIN + "/v3/keyword-reverse"
 MINER = ORIGIN + "/v3/keyword-miner"
 SOURCE = member.SPRITE
+
+
+@dataclass
+class _Search:
+    task: asyncio.Task
+    waiters: int = 0
+
+
 _pending = {}
+
+
+def _require_current(grant, current):
+    # 同账号重新授权可沿用历史数据，但旧的等待者和读取线程不能继续工作。
+    if not current["enabled"] or any(grant[k] != current[k] for k in ("rev", "changed", "node")):
+        raise ServiceError(409, "卖家精灵授权已更换")
+
+
+async def _shared(key, fetch):
+    search = _pending.get(key)
+    if search is None:
+        search = _pending[key] = _Search(asyncio.create_task(fetch()))
+    search.waiters += 1
+    try:
+        return await asyncio.shield(search.task)
+    finally:
+        search.waiters -= 1
+        if not search.waiters:
+            del _pending[key]
+            if not search.task.done():
+                search.task.cancel()
+                await asyncio.gather(search.task, return_exceptions=True)
+            elif not search.task.cancelled():
+                # 查询恰好在最后一位调用者取消时失败，也要接收它的异常。
+                search.task.exception()
+
 
 _GRID = r"""()=>{
 const visible=e=>e&&e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden';
@@ -47,9 +83,12 @@ for (const grid of [...document.querySelectorAll('.el-table')].filter(visible)){
  }
  candidates.push(out);
 }
-const p=[...document.querySelectorAll('.el-pagination')].find(visible);
-const m=p?.innerText.match(/([\d,]+)\s*-\s*([\d,]+)\s*\/\s*([\d,]+)/);
-return candidates.length===1?{rows:candidates[0],bounds:m?m.slice(1).map(s=>Number(s.replace(/,/g,''))):null}:null
+const pagers=[...document.querySelectorAll('.el-pagination')].filter(visible).map(p=>{
+ const m=p.innerText.match(/([\d,]+)\s*-\s*([\d,]+)\s*\/\s*([\d,]+)/);
+ return m?m.slice(1).map(s=>Number(s.replace(/,/g,''))):null;
+});
+const conflict=new Set(pagers.map(p=>JSON.stringify(p))).size>1;
+return candidates.length===1?{rows:candidates[0],bounds:pagers[0]||null,conflict}:null
 }"""
 
 
@@ -89,7 +128,7 @@ def normalize(row):
     return result
 
 
-def _read(page, query, site, reverse, check):
+def _read(page, query, site, reverse, check, batches=None, *, full=False, progress=None):
     from ivyea_agent.desk.member import mapping
 
     target = REVERSE if reverse else MINER
@@ -115,74 +154,99 @@ def _read(page, query, site, reverse, check):
     def guard():
         check()
         guest = web_query._sprite_guard(page, target, site, selecting=reverse)
-        if guest or (reverse and select.input_value(timeout=12000).strip() not in labels):
-            raise ReadUnavailable(409, "未能核对卖家精灵站点或登录状态")
+        if guest:
+            raise ServiceError(409, "卖家精灵要求登录，请重新授权")
+        if reverse and select.input_value(timeout=12000).strip() not in labels:
+            raise ReadUnavailable(409, "未能核对卖家精灵站点")
 
     guard()
-    before = page.evaluate(_GRID)
+    before = site_browser.grid_signature(page.evaluate(_GRID))
     box.fill(query)
     guard()
     if box.input_value(timeout=12000).strip() != query:
         raise ReadUnavailable(409, "查询条件改变")
+    check()
     button.click()
-    rows, seen = [], set()
+    rows, seen, has_volume = [], set(), False
     total = None
     while True:
         prev = None
         for _ in range(68):
             page.wait_for_timeout(450)
-            check()
+            guard()
             if reverse and parse_qs(urlsplit(page.url).query).get("q") != [query]:
                 continue
             grid = page.evaluate(_GRID)
+            signature = site_browser.grid_signature(grid)
             if (
                 grid
-                and grid != before
-                and grid == prev
-                and (not grid["bounds"] or grid["bounds"][0] == len(rows) + 1)
+                and signature != before
+                and signature == prev
+                and (not grid["bounds"] or grid["bounds"][0] == len(seen) + 1)
             ):
                 break
-            prev = grid
+            prev = signature
+            del grid
         else:
             raise ReadUnavailable(409, "词表没有稳定显示，已保留原有数据。请核对站点与查询条件")
         guard()
         if box.input_value(timeout=12000).strip() != query:
             raise ReadUnavailable(409, "反查或挖掘的查询条件发生变化")
         bounds = grid["bounds"]
+        if grid.get("conflict"):
+            raise ReadUnavailable(409, "网页显示了互相矛盾的关键词分页，已保留原有数据")
+        if total is not None and not bounds:
+            raise ReadUnavailable(409, "关键词分页标记丢失，已保留原有数据")
         if bounds:
             first, last, size = bounds
             if (total is not None and total != size) or last - first + 1 != len(grid["rows"]) or last > size:
                 raise ReadUnavailable(409, "关键词分页与实际行数不一致")
             total = size
+        batch = []
         for raw in grid["rows"]:
             row = normalize(raw)
             key = row["keyword"].casefold()
             if key in seen:
                 raise ReadUnavailable(409, "关键词分页存在重复，已保留原有数据")
             seen.add(key)
-            rows.append(row)
+            has_volume |= row["search_volume"] is not None
+            batch.append(row)
+        if batches is None:
+            rows.extend(batch)
+        else:
+            # 浏览器存活期间，每页仅保留压缩后的已核对字段和去重索引。
+            # 网页没有跨会话快照标识，不把中断前后的散页拼成完整结果。
+            batches.append(zlib.compress(json.dumps(batch, ensure_ascii=False).encode(), 1))
+        del batch
         # 挖掘用于扩充种子词，保留结果页实际覆盖。反查跟随可用分页读到末尾。
-        if not reverse or not bounds or last == total:
+        if progress:
+            progress(len(seen), total)
+        if full and (not bounds or total > 20000):
+            raise ReadUnavailable(409, "无法确认完整词表或超过两万行")
+        if (not reverse and not full) or not bounds or last == total:
             break
         pager = page.locator(".el-pagination:visible").first
         nxt = pager.locator("button.btn-next:visible:enabled")
         if nxt.count() != 1:
             break
-        check()
-        before = grid
+        before = signature
+        del grid
+        site_browser.prepare_sprite_page(page, check)
+        guard()
         nxt.click()
     if not reverse and query.casefold() not in seen:
         raise ReadUnavailable(409, "未找到与输入完全相同的关键词，请核对原词")
-    if not any(r["search_volume"] is not None for r in rows):
+    if not has_volume:
         raise ReadUnavailable(409, "未能核实月搜索量列，已保留上一次数据")
-    return {"rows": rows, "total": total, "complete": total == len(rows), "site": site, "query": query}
+    return {"rows": rows, "total": total, "complete": total == len(seen), "site": site, "query": query}
 
 
 async def ready(grant):
     end = time.monotonic() + member.TERMS_TIMEOUT
     while time.monotonic() < end:
         cfg = member.permission(SOURCE)
-        if not warehouse.enabled() or cfg["rev"] != grant["rev"]:
+        _require_current(grant, cfg)
+        if not warehouse.enabled():
             raise ServiceError(409, "账号或数据仓已变化，已停止取数")
         with member._db() as c:
             active = c.execute(
@@ -201,27 +265,40 @@ async def get(grant, query, site, *, reverse=False, force=False):
     query, site = routing.normalize(name, query if reverse else "", "" if reverse else query, site)
     if not member.direct(SOURCE, grant) or site not in member.SITES or not warehouse.enabled():
         raise ServiceError(409, "请检查卖家精灵授权和站点")
-    if member.permission(SOURCE)["rev"] != grant["rev"]:
-        raise ServiceError(409, "卖家精灵授权已更换")
+    _require_current(grant, member.permission(SOURCE))
     addr = cache.address(SOURCE, grant["rev"], "web_reverse" if reverse else "web_mining", query.casefold(), site)
     hit = None if force else cache.get(addr, cache.schedule()[name] * policy.DAY)
     if hit:
+        _require_current(grant, member.permission(SOURCE))
         cache.hit(SOURCE, 0)
         return {**hit[0]["data"], "fetched": hit[1], "cached": True}
-    key = asyncio.get_running_loop(), addr[0]
+    key = asyncio.get_running_loop(), addr[0], grant["changed"]
 
     async def fetch():
         await ready(grant)
 
         def read(session, check):
+            from ivyea_agent.desk.member import browser
             try:
                 saved = json.loads(session)
+                batches = [] if reverse else None
                 with site_browser.window(SOURCE, storage=saved["storage"]) as page:
-                    data = _read(page, query, site, reverse, check)
+                    check()
+                    data = _read(page, query, site, reverse, check, batches)
+                    check()
                     saved["storage"] = site_browser.capture_session("sellersprite", page)
-                    return data, json.dumps(saved)
-            except ReadUnavailable:
+                if batches:
+                    for block in batches:
+                        check()
+                        data["rows"].extend(json.loads(zlib.decompress(block)))
+                return data, json.dumps(saved)
+            except ServiceError:
                 raise
+            except browser.Halt as exc:
+                site_browser.check_warning(exc)
+                if any(word in str(exc) for word in ("登录", "验证", "警告")):
+                    raise ServiceError(409, "卖家精灵要求登录或验证，请在我的账号重新授权") from None
+                raise ReadUnavailable(409, "无法核实词表页面或站点，请检查查询条件") from None
             except Exception as exc:
                 raise ReadUnavailable(
                     409, "词表加载或站点核对失败，请检查卖家精灵页面和登录状态", type(exc).__name__
@@ -229,7 +306,9 @@ async def get(grant, query, site, *, reverse=False, force=False):
 
         claim = member._reserve(SOURCE, grant, time.time())
         data = await member._browser(SOURCE, grant, claim, read, timeout=member.TERMS_TIMEOUT)
+        _require_current(grant, member.permission(SOURCE))
         now = time.time()
+        related = []
         if not reverse:
             from .providers import card
 
@@ -240,26 +319,26 @@ async def get(grant, query, site, *, reverse=False, force=False):
                     **{k: main[k] for k in sprite_fields.EXTRA["keyword"] if k in main},
                 }
                 other = cache.address(SOURCE, grant["rev"], routing.KEYWORD, query, site)
-                if not cache.remember(
-                    other,
-                    {
-                        "data": card(SOURCE, routing.KEYWORD, query, site, metrics),
-                        "channel": "visible-grid",
-                        "revision": 1,
-                        "warnings": [],
-                    },
-                    now,
-                ):
-                    raise ServiceError(503, "本机关键词保存失败")
-        if not cache.remember(addr, {"data": data, "channel": "visible-grid", "revision": 1}, now):
-            raise ServiceError(503, "本机词表保存失败")
+                related.append((*other, {
+                    "data": card(SOURCE, routing.KEYWORD, query, site, metrics),
+                    "channel": "visible-grid",
+                    "revision": 1,
+                    "warnings": [],
+                }))
+
+        def preserve_complete(old):
+            if old["data"].get("complete"):
+                raise ServiceError(409, "反查分页未读完，已保留上次完整词表")
+
+        # 与撤权串行。同一网页访问只登记一次，整张词表、主词卡片和日观测一起提交。
+        with member._db(True) as db:
+            _require_current(grant, member._get(db, SOURCE))
+            if not cache.remember(addr, {"data": data, "channel": "visible-grid", "revision": 1}, now,
+                                  related=related,
+                                  verify_previous=preserve_complete if reverse and not data["complete"] else None):
+                raise ServiceError(503, "本机词表保存失败")
         return {**data, "cached": False, "fetched": now}
 
-    if key not in _pending:
-        task = asyncio.create_task(fetch())
-        _pending[key] = task
-        task.add_done_callback(lambda t: _pending.pop(key, None))
-    result = await asyncio.shield(_pending[key])
-    if grant["rev"] != member.permission(SOURCE)["rev"]:
-        raise ServiceError(409, "授权已更换")
+    result = await _shared(key, fetch)
+    _require_current(grant, member.permission(SOURCE))
     return result

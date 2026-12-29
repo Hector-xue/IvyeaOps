@@ -85,6 +85,8 @@ class WarehouseSession:
     async def own_terms(self, asin, site):
         result = await sprite_terms.get(self.grant, asin, site, reverse=True)
         self.record("关键词反查", result)
+        # 反查页只给排名观测，搜索量不能还原该商品的自然或广告实访。
+        self.calls[-1]["rank_observation"] = True
         return {
             "terms": result["rows"],
             "core": [],
@@ -110,7 +112,7 @@ class WarehouseSession:
         }
 
     async def rival_terms(self, asins, site):
-        return {a: (await self.own_terms(a, site))["terms"] for a in asins}
+        return {a: (await self.own_terms(a, site))["terms"] for a in dict.fromkeys(asins)}
 
     async def extends(self, seeds, site):
         rows = []
@@ -125,8 +127,14 @@ class WarehouseSession:
                 )
         return rows
 
+    def _history(self, capability, query, site):
+        sprite_terms._require_current(self.grant, member.permission(SOURCE))
+        series = observations(self.grant["rev"], capability, query, site)
+        sprite_terms._require_current(self.grant, member.permission(SOURCE))
+        return series
+
     async def keyword_trend(self, kw, site):
-        samples = observations(self.grant["rev"], routing.KEYWORD, kw, site)
+        samples = self._history(routing.KEYWORD, kw, site)
         months = {
             d[:7]: r["detail"]["monthly_search_volume"]
             for d, r in samples
@@ -137,7 +145,7 @@ class WarehouseSession:
     async def asin_daily(self, asin, site):
         from datetime import date
 
-        data = observations(self.grant["rev"], routing.ASIN, asin, site)
+        data = self._history(routing.ASIN, asin, site)
         # 仅选相邻日的滚动观察，不把月销量换算成某天的销量。
         daily = []
         for d, r in data:
@@ -197,6 +205,7 @@ class WarehouseSource:
         if not ok:
             raise ValueError(why)
         grant = member.permission(SOURCE)
+        if not member.direct(SOURCE, grant):
+            raise ValueError("配对电脑只支持单品、单词查询，批量分析需工作台网页登录")
         yield WarehouseSession(grant, on_spent)
-        if member.permission(SOURCE)["rev"] != grant["rev"]:
-            raise ValueError("账号已更换，已丢弃本次分析")
+        sprite_terms._require_current(grant, member.permission(SOURCE))

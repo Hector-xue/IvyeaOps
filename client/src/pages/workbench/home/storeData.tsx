@@ -16,7 +16,9 @@ function warehouseReads(revision:string):typeof live {
     fetchInventory: (o={})=>read<InventoryResult>("inventory",{target_days:o.targetDays,warn_days:o.warnDays}),
     fetchProfit: ()=>read<ProfitResult>("profit",{}),
     fetchAdsBoard: (o={})=>read<AdsBoard>("ads",{sid:o.sids||undefined, report:o.report,days:o.days}),
-    fetchPromotions: (o={})=>read<PromoBoard>("promo",{include_ended:o.includeEnded}),
+    fetchPromotions: (o={})=>read<PromoBoard>("promo",{
+      include_ended:o.includeEnded, zone:Intl.DateTimeFormat().resolvedOptions().timeZone,
+    }),
   };
 }
 
@@ -27,9 +29,10 @@ export function useStoreReads() {
   return {reads, warehouse};
 }
 
-export function StoreRefresh({children, scope="settlement"}:{children:ReactNode;scope?:"settlement"|"fba"|CampaignScope|AdDetailScope}) {
+export function StoreRefresh({children, scope="settlement"}:{children:ReactNode;scope?:"settlement"|"fba"|"promotion_calendar"|CampaignScope|AdDetailScope}) {
   const {warehouse, reload} = useLingXing();
   if (!warehouse) return <>{children}</>;
+  if (warehouse.historyOnly) return null;
   if (!warehouse.builtin) return <span>需在本机登录领星才能刷新网页报表</span>;
   return <WarehouseRefresh key={warehouse.revision+scope} revision={warehouse.revision} scope={scope}
     reload={()=>{warehouse.updated();void reload();}}/>;

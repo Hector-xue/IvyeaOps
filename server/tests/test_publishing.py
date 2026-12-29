@@ -43,7 +43,9 @@ def sandbox(monkeypatch, tmp_path):
         c.execute("INSERT INTO listing_projects(id, asin, marketplace) VALUES('p','B0REFERENCE','US')")
     c.close()
     (common.IMAGES_DIR / "p").mkdir(parents=True)
-    Image.new("RGB", (5, 5), "red").save(common.IMAGES_DIR / "p" / "photo.png")
+    main = Image.new("RGB", (1600, 1600), "white")
+    main.paste("red", (400, 100, 1200, 1500))
+    main.save(common.IMAGES_DIR / "p" / "photo.png")
     common.update_project("p", scrape_data=json.dumps({"title": "Competitor", "manual": {"description": "Own"}}),
                           copy_result=json.dumps({"titles": ["Choice"], "bullets_a": ["One"]}),
                           creative_sets=json.dumps({"gallery": {"images": [
@@ -228,3 +230,37 @@ def test_restore_goes_through_new_preview_and_stops_on_drift(sandbox, monkeypatc
     seen = order["payload"]["params"]["attributes"]
     rollback = pub.restore_preview("p", order["id"], "admin")
     assert rollback["status"] == "preview" and rollback["payload"]["params"]["attributes"] == old
+
+
+@pytest.mark.parametrize("intent", ["create", "edit"])
+def test_main_photo_is_rechecked_before_issue(intent, sandbox):
+    # 理应沿用历史上传及手审状态，但旧版本允许 5×5 红图作为主图，现行规则必须独立审核实物。
+    Image.new("RGB", (5, 5), "red").save(common.IMAGES_DIR / "p" / "photo.png")
+    draft = pub.Draft(**dict(DRAFT, intent=intent, change=["main_product_image_locator"]))
+    with pytest.raises(ServiceError, match="主图"):
+        pub.preview("p", draft, "owner")
+    assert not sandbox
+
+
+def test_reordered_gallery_checks_first_selected_image(sandbox):
+    image = Image.new("RGB", (1600, 1600), "white")
+    image.paste("red", (400, 100, 1200, 1500))
+    image.putpixel((0, 888), (255, 254, 255))
+    image.save(common.IMAGES_DIR / "p" / "other.png")
+    gallery = {"images": [{"final_url": f"/api/listing/images/p/{name}.png", "human_reviewed": True,
+                           "render_qa": {"ready": True}} for name in ("photo", "other")]}
+    common.update_project("p", creative_sets=json.dumps({"gallery": gallery}))
+    with pytest.raises(ServiceError, match="主图"):
+        pub.preview("p", pub.Draft(**dict(DRAFT, images=[1, 0])), "owner")
+    assert not sandbox
+
+
+def test_pre_upgrade_preview_requires_new_media_check(sandbox):
+    order = pub.preview("p", pub.Draft(**DRAFT), "owner")
+    payload = order["payload"]
+    del payload["main_image_check"]
+    with ledger.db(True) as c:
+        c.execute("UPDATE orders SET payload=? WHERE id=?", (ledger.dump(payload), order["id"]))
+    with pytest.raises(ServiceError, match="重新预览"):
+        pub.submit("p", order["id"], "owner", DRAFT["sku"])
+    assert all(call[0] != "listing.submit" for call in sandbox)

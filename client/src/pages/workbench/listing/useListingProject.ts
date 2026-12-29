@@ -83,8 +83,8 @@ export interface ListingState {
   runAnalyze: () => Promise<void>;
   runCopy: (extraNotes?: string, competitorAsins?: string[]) => Promise<void>;
   runPlan: (params: { target_count: number; deliverable: string; visual_tone: string; language: string; brief: string; color_scheme?: string }) => Promise<void>;
-  runRenderImage: (deliverable: string, index: number) => Promise<void>;
-  runRenderSet: (deliverable: string, onlyMissing?: boolean) => Promise<void>;
+  runRenderImage: (deliverable: string, index: number, source?: string) => Promise<void>;
+  runRenderSet: (deliverable: string, onlyMissing?: boolean, source?: string) => Promise<void>;
   runReviewSet: (deliverable: string) => Promise<void>;
   applyPlan: (deliverable: "gallery" | "aplus", plan: Plan) => void;
   persistPlan: (deliverable: "gallery" | "aplus", plan: Plan) => Promise<Plan>;
@@ -398,14 +398,14 @@ export function useListingProject(notify: (tone: ToastTone, text: string) => voi
     if (id) await startAction(() => api.startPlan(id, { color_scheme: "", ...params }), "套图策划");
   }, [startAction]);
 
-  const runRenderImage = useCallback(async (deliverable: string, index: number) => {
+  const runRenderImage = useCallback(async (deliverable: string, index: number, source?: string) => {
     const id = activeRef.current;
-    if (id) await startAction(() => api.startRenderImage(id, { deliverable, index }), "生成");
+    if (id) await startAction(() => api.startRenderImage(id, { deliverable, index, expected_source: source }), "生成");
   }, [startAction]);
 
-  const runRenderSet = useCallback(async (deliverable: string, onlyMissing = false) => {
+  const runRenderSet = useCallback(async (deliverable: string, onlyMissing = false, source?: string) => {
     const id = activeRef.current;
-    if (id) await startAction(() => api.startRenderSet(id, { deliverable, only_missing: onlyMissing }), "整套生成");
+    if (id) await startAction(() => api.startRenderSet(id, { deliverable, only_missing: onlyMissing, expected_source: source }), "整套生成");
   }, [startAction]);
 
   const runReviewSet = useCallback(async (deliverable: string) => {

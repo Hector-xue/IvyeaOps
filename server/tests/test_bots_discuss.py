@@ -121,3 +121,27 @@ def test_cancel(fake, monkeypatch):
         discuss.delete(OWNER, d["id"])
         assert discuss.load(OWNER, d["id"]) is None
     asyncio.run(go())
+
+
+@pytest.mark.parametrize("empty", [True, False])
+def test_missing_or_malformed_discussion_cannot_become_a_mission(fake, monkeypatch, empty):
+    async def gen(bot, system, prompt, *args, **kwargs):
+        if "主持人" in system and "你是这场讨论的主持人" in system:
+            return json.dumps({"conclusion": "ok", "disagreements": [] if empty else "no", "goal": "start"})
+        return "   " if empty else "my input"
+
+    monkeypatch.setattr(runner, "generate", gen)
+
+    async def go():
+        bots = _agents()[:2]
+        did = discuss.start(OWNER, "核对利润指标的来源", bots, 1, bots[0], RS)["id"]
+        for _ in range(200):
+            d = discuss.load(OWNER, did)
+            if d["status"] != "running":
+                break
+            await asyncio.sleep(0.02)
+        assert d["status"] == "failed" and d["error"]
+        with pytest.raises(discuss.DiscussError):
+            await discuss.to_mission(OWNER, did, "override")
+
+    asyncio.run(go())

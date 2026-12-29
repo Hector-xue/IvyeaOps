@@ -5,7 +5,7 @@ import { useNavigate } from "react-router-dom";
 import { Button, Notice, Pill, Skeleton } from "../../../components/ds";
 import Icon from "../../../components/Icon";
 import {
-  insightCancel, insightDownloadUrl, insightError, insightJob, type InsightJob, type Tone,
+  insightCancel, downloadInsight, type InsightFormat, insightError, insightJob, type InsightJob, type Tone,
 } from "../../../api/insight";
 import { StepList } from "../selection/Report";
 import { StepDots } from "../selection/ui";
@@ -123,6 +123,11 @@ function Head({ job, onBack, askPrompt }: { job: InsightJob; onBack?: () => void
   const navigate = useNavigate();
   const doc = job.result!.doc;
   const Action = JOB_ACTIONS[job.kind];
+  const [failed, setFailed] = useState(false);
+  const download = (fmt: InsightFormat) => {
+    setFailed(false);
+    void downloadInsight(job.id, fmt).catch(() => setFailed(true));
+  };
   const ask = () => {
     const q = askPrompt ? askPrompt(job)
       : `附件是一份「${doc.title}」报告（数字都由程序从数据源算出）。请先读完，再回答我的问题：`;
@@ -154,10 +159,11 @@ function Head({ job, onBack, askPrompt }: { job: InsightJob; onBack?: () => void
           {job.finished_at ? ` · ${new Date(job.finished_at).toLocaleString("zh-CN", { hour12: false })}` : ""}
         </span>
         <span className="sel-head-dl">
-          <a className="dsx-btn ghost sm" href={insightDownloadUrl(job.id, "html")} download title="一个文件，浏览器直接打开就是这份报告（含图表），可打印"><Icon name="download" size={14} />HTML</a>
-          <a className="dsx-btn ghost sm" href={insightDownloadUrl(job.id, "md")} download><Icon name="download" size={14} />Markdown</a>
-          <a className="dsx-btn ghost sm" href={insightDownloadUrl(job.id, "xlsx")} download title="每张表一个工作表，数字是原始数值，可以再算"><Icon name="download" size={14} />Excel</a>
-          <a className="dsx-btn ghost sm" href={insightDownloadUrl(job.id, "json")} download><Icon name="download" size={14} />JSON</a>
+          {failed && <span role="alert">下载失败，请核对登录状态后重试。</span>}
+          <button type="button" className="dsx-btn ghost sm" onClick={() => download("html")} title="一个文件，浏览器直接打开就是这份报告（含图表），可打印"><Icon name="download" size={14} />HTML</button>
+          <button type="button" className="dsx-btn ghost sm" onClick={() => download("md")}><Icon name="download" size={14} />Markdown</button>
+          <button type="button" className="dsx-btn ghost sm" onClick={() => download("xlsx")} title="每张表一个工作表，数字是原始数值，可以再算"><Icon name="download" size={14} />Excel</button>
+          <button type="button" className="dsx-btn ghost sm" onClick={() => download("json")}><Icon name="download" size={14} />JSON</button>
         </span>
       </div>
     </section>

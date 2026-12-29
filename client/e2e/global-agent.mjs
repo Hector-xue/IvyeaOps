@@ -75,7 +75,7 @@ async function run() {
     assert.ok(!modelRows.some((t) => t.includes("IvyeaAgent")), "IvyeaAgent 的模型在「IvyeaAgent 设置」里配，不在这里");
 
     const chip = ".cc-chip-model .cc-chip-label";
-    assert.equal(await text(send, chip), "deepseek-v4-pro", "IvyeaAgent 是全局时模型位显示它的主脑");
+    assert.equal(await text(send, chip), "deepseek-flash", "IvyeaAgent 是全局时模型位显示它的主脑");
 
     // 2
     await tap(send, `${row("claude")} [data-act='select']`);
@@ -113,7 +113,7 @@ async function run() {
     assert.ok((await evaluate(send, `document.querySelector(".cc-chip-model").title`)).includes("Claude Code · opus-x"),
       "悬停提示写全「谁 · 模型」");
     await tap(send, `${row("ivyea")} [data-act='select']`);
-    await waitFor(send, `(document.querySelector(${q(chip)})?.innerText || "") === "deepseek-v4-pro"`, "切回 IvyeaAgent 后模型位马上变回");
+    await waitFor(send, `(document.querySelector(${q(chip)})?.innerText || "") === "deepseek-flash"`, "切回 IvyeaAgent 后模型位马上变回");
     assert.equal(await evaluate(send, `!!document.querySelector(".cc-chip-model .cc-chip-chev")`), true,
       "IvyeaAgent 认逐轮模型，下拉回来");
     await tap(send, `${row("claude")} [data-act='select']`);       // 后面几步按 Claude 是全局来看

@@ -37,6 +37,8 @@ TERM = {
     **AD,
     "state": "已启用",
     "bid": 1,
+    "attribution_days": 7,
+    "attribution_settled": True,
     "match": "精准",
     "word": "table light",
     "clicks": 38,
@@ -234,7 +236,7 @@ def test_pending_receipt_prevents_double_handling(rev, monkeypatch):
     monkeypatch.setattr(
         shop_reports,
         "snapshot",
-        lambda _, kind: {"rows": [TERM] if kind == "keywords_7d" else [], "period": PERIOD, "fetched": 123},
+        lambda _, kind: {"rows": [TERM] if kind == "keywords_7d" else [], "period": PERIOD, "fetched": 1791547200},
     )
     advice = ad_advice.build(rev, "keywords_7d", 30)
     ad_tasks.create(rev, "keywords_7d", 30, advice["fingerprint"], [advice["items"][0]["id"]], False, "admin")

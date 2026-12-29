@@ -8,6 +8,8 @@ from datetime import date, timedelta
 from app.core import marketplaces, hub_settings
 from app.core.errors import ServiceError
 from app.services import lingxing_data, lingxing_operate, lingxing_service
+from app.services.bi.values import number
+from app.services.report_currency import declared, verify_ad_page
 from . import ad_advice, ad_followup, shop_reports, state
 
 
@@ -62,14 +64,17 @@ async def verified_payload(item):
     if plan.get("op") not in ("keyword_bid", "campaign_budget"):
         raise ServiceError(409, "请在领星网页核对这项投放")
     result = await lingxing_data.fetch_dataset("sellers", {}, force=True, caller="web_ticket_check")
-    stores = [marketplaces.store_meta(x) for x in result["rows"]]
+    roster = result.get("rows")
+    if (result.get("partial") or result.get("stale") or result.get("errors") or not isinstance(roster, list)
+            or (result.get("total") is not None and str(result["total"]) != str(len(roster)))):
+        raise ServiceError(409, "广告账号名册不完整，请核实后再提交")
+    stores = [marketplaces.store_meta(x) for x in roster]
     matches = [
         s["sid"]
         for s in stores
         if s["has_ads"]
         and s["code"] == r["site"]
         and s["name"] in (r["shop"], r["shop"] + "-" + r["site"])
-        and s["currency"] == r["currency"]
     ]
     if len(matches) != 1 or type(matches[0]) is not int or matches[0] <= 0:
         raise ServiceError(409, "未匹配到唯一的领星广告店铺与站点，保留人工工单")
@@ -82,33 +87,48 @@ async def verified_payload(item):
     keyword = plan["op"] == "keyword_bid"
     target = r["id" if keyword else "campaign_id"]
     op = lingxing_operate.OP_TYPES[plan["op"]]
-    offset = 0
-    seen = set()
-    while True:
+    seen, matched, expected = set(), [], None
+    scope = lingxing_data._cache_scope(op["snapshot_dataset"])
+    for offset in range(0, 30000, 300):
         result = await lingxing_data.fetch_dataset(
             op["snapshot_dataset"],
             {"sid": sid, "length": 300, "offset": offset},
             force=True,
             caller="web_ticket_check",
         )
-        rows = result["rows"]
-        matched = [x for x in rows if str(x.get(op["snapshot_id"])) == target]
-        if matched or len(rows) < 300:
+        try:
+            rows = verify_ad_page(result, sid, offset, 300, expected=expected)
+        except ValueError as exc:
+            raise ServiceError(409, str(exc)) from exc
+        expected = result.get("total")
+        for x in rows:
+            identifier = str(x.get(op["snapshot_id"]) or "")
+            if not identifier or identifier in seen:
+                raise ServiceError(409, "领星返回重复或缺失编号，未能核对广告对象")
+            seen.add(identifier)
+            if identifier == target:
+                matched.append(x)
+        if len(rows) < 300 or str(offset + len(rows)) == str(expected):
             break
-        fingerprint = ad_advice.digest([x.get(op["snapshot_id"]) for x in rows])
-        if fingerprint in seen:
-            raise ServiceError(409, "领星返回重复页，未能核对广告对象")
-        seen.add(fingerprint)
-        offset += len(rows)
+    else:
+        raise ServiceError(409, "领星返回的广告对象超过核对上限")
+    if scope != lingxing_data._cache_scope(op["snapshot_dataset"]):
+        raise ServiceError(409, "广告账户授权已变化，请重新核对")
     if len(matched) != 1:
         raise ServiceError(409, "未找到唯一对应的 SP 广告对象，请人工核查")
     entity = matched[0]
+    try:
+        currency = declared(entity)
+        current = number(entity.get(op["snapshot_value"]), "spend")
+    except ValueError as exc:
+        raise ServiceError(409, "广告对象币种或金额无效") from exc
     if (
-        entity.get("state") != "enabled"
+        not currency or currency != r.get("currency")
+        or entity.get("state") != "enabled"
         or entity.get("keyword_text" if keyword else "name") != item["name"]
         or str(entity.get("campaign_id")) != r["campaign_id"]
         or (keyword and str(entity.get("ad_group_id")) != r["group_id"])
-        or float(entity.get(op["snapshot_value"]) or 0) != plan["before"]
+        or current is None or current != plan["before"]
     ):
         raise ServiceError(409, "广告对象、状态或原值与报表不符，请刷新重查")
     return {

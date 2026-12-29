@@ -1,4 +1,5 @@
 import axios from "axios";
+import { announceLoginChange, bindContext, expireBoundDocument, protectContext } from "./sessionContext";
 
 export const api = axios.create({
   baseURL: "/api",
@@ -6,12 +7,14 @@ export const api = axios.create({
   timeout: 30000,
 });
 
-// If a request returns 401, redirect to login.
+protectContext(api, /^\/(bi|asin|store|insight|deep-analysis|data|data-sources|lingxing|auth\/logout)(\/|$)/);
+
+// Initial authentication may redirect. Bound windows must never auto-adopt a different account.
 api.interceptors.response.use(
   (resp) => resp,
   (err) => {
     if (err.response && err.response.status === 401) {
-      if (!window.location.pathname.startsWith("/login")) {
+      if (!window.location.pathname.startsWith("/login") && !expireBoundDocument()) {
         window.location.href = "/login";
       }
     }
@@ -41,6 +44,7 @@ export type AuthUser = { username: string; role: "admin" | "user"; permissions?:
 
 export async function login(username: string, password: string) {
   const { data } = await api.post<AuthUser>("/auth/login", { username, password });
+  announceLoginChange();
   return data;
 }
 
@@ -51,10 +55,12 @@ export async function register(email: string, password: string) {
 
 export async function logout() {
   await api.post("/auth/logout");
+  announceLoginChange();
 }
 
 export async function me() {
-  const { data } = await api.get<AuthUser>("/auth/me");
+  const { data, headers } = await api.get<AuthUser>("/auth/me");
+  bindContext(headers["x-ops-context"]);
   return data;
 }
 
@@ -615,6 +621,19 @@ export async function adAuditDelete(jobId: string) {
 
 // --- Monitor ---
 
+export type MonitorDisk = {
+  mount: string;
+  fstype?: string;
+  read_only?: boolean | null;
+  status?: "ok" | "low_space" | "unmounted" | "inaccessible" | "failed";
+  total: number | null;
+  used: number | null;
+  free: number | null;
+  percent: number | null;
+  total_hardware: number | null;
+  percent_hardware: number | null;
+};
+
 export type MonitorSnapshot = {
   cpu: {
     percent: number;
@@ -630,15 +649,10 @@ export type MonitorSnapshot = {
     percent: number;
     percent_used_raw: number;
   };
-  disk: {
-    total: number;
-    used: number;
-    free: number;
-    percent: number;
-    total_hardware: number;
-    percent_hardware: number;
-    mount: string;
-  };
+  disk: MonitorDisk;
+  disks?: MonitorDisk[];
+  disk_scope?: "container" | "local";
+  disk_scan_failed?: boolean;
   network: {
     bytes_sent_total: number;
     bytes_recv_total: number;

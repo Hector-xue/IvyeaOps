@@ -15,6 +15,7 @@
 """
 from __future__ import annotations
 
+from contextlib import closing
 import hashlib
 import logging
 import secrets
@@ -22,6 +23,8 @@ import sqlite3
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+from app.core import risk_audit
 
 logger = logging.getLogger("ivyea.services.mcp_tokens")
 
@@ -80,23 +83,28 @@ def issue(name: str, *, scopes: Optional[List[str]] = None,
         "created_at": now,
         "expires_at": now + ttl_days * 86400 if ttl_days > 0 else None,
     }
-    with _connect() as conn:
+    with closing(_connect()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        before = conn.total_changes
         conn.execute(
             "INSERT INTO mcp_tokens(id, name, token_hash, scopes, created_at, expires_at)"
             " VALUES(?,?,?,?,?,?)",
             (row["id"], row["name"], row["token_hash"], row["scopes"],
              row["created_at"], row["expires_at"]))
 
-    from app.core import audit
-    audit.record("mcp", "token.issue", target=row["name"],
-                 detail={"scopes": wanted, "ttl_days": ttl_days})
+        if conn.total_changes != before + 1:
+            raise sqlite3.IntegrityError("令牌签发异常")
+        risk_audit.stage(conn, "mcp", "token.issue", row["id"], "ok", once=True,
+                         detail={"scopes": wanted, "ttl_days": ttl_days})
+        conn.commit()
+        risk_audit.flush(conn)
     return {**row, "token": token}      # 明文只此一次
 
 
 def verify(token: str, *, need: str = "read", ip: str = "") -> Optional[dict]:
     """校验令牌并记录使用。不通过返回 None（调用方一律回 401，不解释原因 ——
     "令牌过期了"和"令牌不存在"的区别，对攻击者是有用信息，对正常用户没用）。"""
-    if not token or not token.startswith(_PREFIX):
+    if not token or not token.startswith(_PREFIX) or (_db().parent / ".restore-quarantine").exists():
         return None
     now = int(time.time())
     with _connect() as conn:
@@ -105,23 +113,26 @@ def verify(token: str, *, need: str = "read", ip: str = "") -> Optional[dict]:
             (_hash(token),)).fetchone()
         if not row:
             return None
-        if row["expires_at"] and row["expires_at"] < now:
+        if row["expires_at"] and row["expires_at"] <= now:
             return None
         if need not in (row["scopes"] or "").split(","):
             return None
-        conn.execute("UPDATE mcp_tokens SET last_used_at = ?, last_used_ip = ? WHERE id = ?",
-                     (now, (ip or "")[:45], row["id"]))
+        changed = conn.execute("UPDATE mcp_tokens SET last_used_at = ?, last_used_ip = ? WHERE id = ?"
+                               " AND revoked = 0 AND (expires_at IS NULL OR expires_at > ?)",
+                               (now, (ip or "")[:45], row["id"], int(time.time())))
+        if changed.rowcount != 1:
+            return None
         return dict(row)
 
 
 def peek(token: str) -> Optional[dict]:
     """令牌还活着吗（没吊销、没过期）。不记使用、不看 scope —— 共享层判断要不要重签用。"""
-    if not token or not token.startswith(_PREFIX):
+    if not token or not token.startswith(_PREFIX) or (_db().parent / ".restore-quarantine").exists():
         return None
     with _connect() as conn:
         row = conn.execute("SELECT * FROM mcp_tokens WHERE token_hash = ? AND revoked = 0",
                            (_hash(token),)).fetchone()
-    if not row or (row["expires_at"] and row["expires_at"] < int(time.time())):
+    if not row or (row["expires_at"] and row["expires_at"] <= int(time.time())):
         return None
     return {k: v for k, v in dict(row).items() if k != "token_hash"}
 
@@ -136,11 +147,16 @@ def listing() -> List[dict]:
 
 
 def revoke(token_id: str) -> bool:
-    with _connect() as conn:
+    with closing(_connect()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        before = conn.total_changes
         cur = conn.execute("UPDATE mcp_tokens SET revoked = 1 WHERE id = ? AND revoked = 0",
                            (token_id,))
         ok = cur.rowcount > 0
-    if ok:
-        from app.core import audit
-        audit.record("mcp", "token.revoke", target=token_id)
+        if ok:
+            if conn.total_changes != before + 1:
+                raise sqlite3.IntegrityError("令牌撤权异常")
+            risk_audit.stage(conn, "mcp", "token.revoke", token_id, "ok", once=True)
+        conn.commit()
+        risk_audit.flush(conn)
     return ok

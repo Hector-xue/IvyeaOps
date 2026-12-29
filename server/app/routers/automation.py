@@ -1,7 +1,7 @@
 """自动化页：GET /api/automation/overview · /steps/{id} · 启停 / 立即跑 / 试运行与正常。
 
 读：有「智能体会话」板块权限的人都能看（和原来的定时任务页同一道门）。
-改：只给管理员——这里的开关会改系统配置（领星自动建议、BI 同步、收信……）和别人建的任务。
+个人忽略、恢复只影响自己。系统配置修改只给管理员——这里的开关会改系统配置（领星自动建议、BI 同步、收信……）和别人建的任务。
 """
 from __future__ import annotations
 
@@ -33,6 +33,20 @@ class ModeBody(BaseModel):
 def overview(force: bool = False, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
     who, admin = _who(info)
     return auto.overview(principal=who, force=force, is_admin=admin)
+
+
+class ReminderBody(BaseModel):
+    keys: list[str]
+    ignored: bool
+
+
+@router.post("/reminders")
+def reminders(body: ReminderBody, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    who, admin = _who(info)
+    try:
+        return auto.set_reminders(who, admin, body.keys, body.ignored)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.get("/digest")
@@ -98,6 +112,7 @@ class MuteBody(BaseModel):
 class ActionBody(BaseModel):
     item_id: str
     index: int = 0
+    check_task: str = ""
 
 
 def _guard(fn):
@@ -125,7 +140,7 @@ def run_detail(run_id: str, info: Dict[str, Any] = Depends(require_user_info)) -
 @router.post("/runs/{run_id}/act")
 async def act(run_id: str, body: ActionBody, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
     try:
-        return await auto.do_action(run_id, body.item_id, body.index, dict(info))
+        return await auto.do_action(run_id, body.item_id, body.index, dict(info), check_task=body.check_task)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="没有这个按钮，刷新一下再试") from exc
     except auto.StepError as exc:

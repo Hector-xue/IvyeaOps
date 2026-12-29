@@ -22,7 +22,7 @@ import uuid
 from typing import Any, AsyncGenerator, Dict, List
 
 from app.core.errors import ServiceError
-from app.services import sif_service
+from app.services import report_history, sif_service
 
 logger = logging.getLogger("ivyea.services.deep_analysis")
 
@@ -41,22 +41,27 @@ def history_connect() -> sqlite3.Connection:
     path = history_db_path()
     conn = sqlite3.connect(path, isolation_level=None, timeout=10.0)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    if path not in _HIST_INITED:
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS deep_history (
-                id        TEXT PRIMARY KEY,
-                tool      TEXT NOT NULL,
-                title     TEXT NOT NULL DEFAULT '',
-                query     TEXT NOT NULL,
-                country   TEXT NOT NULL DEFAULT 'US',
-                provider  TEXT NOT NULL DEFAULT '',
-                elapsed_s REAL NOT NULL DEFAULT 0,
-                ts        INTEGER NOT NULL,
-                report    TEXT NOT NULL DEFAULT ''
-            )
-        """)
-        _HIST_INITED.add(path)
+    try:
+        report_history.enable_wal(conn)
+        if path not in _HIST_INITED:
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS deep_history (
+                    id        TEXT PRIMARY KEY,
+                    tool      TEXT NOT NULL,
+                    title     TEXT NOT NULL DEFAULT '',
+                    query     TEXT NOT NULL,
+                    country   TEXT NOT NULL DEFAULT 'US',
+                    provider  TEXT NOT NULL DEFAULT '',
+                    elapsed_s REAL NOT NULL DEFAULT 0,
+                    ts        INTEGER NOT NULL,
+                    report    TEXT NOT NULL DEFAULT ''
+                )
+            """)
+            report_history.initialize_managed(conn, path, "deep_history")
+            _HIST_INITED.add(path)
+    except Exception:
+        conn.close()
+        raise
     return conn
 
 
@@ -65,40 +70,28 @@ def save_history(*, tool: str, title: str, query: str, country: str = "US", prov
                  entry_id: str = "") -> str:
     ts = int(ts if ts is not None else time.time())
     entry_id = entry_id or uuid.uuid4().hex
-    with history_connect() as conn:
-        conn.execute(
-            "INSERT OR REPLACE INTO deep_history "
-            "(id,tool,title,query,country,provider,elapsed_s,ts,report) VALUES (?,?,?,?,?,?,?,?,?)",
-            (entry_id, tool, title, query, country, provider, elapsed_s, ts, report))
-        conn.execute("DELETE FROM deep_history WHERE id NOT IN "
-                     "(SELECT id FROM deep_history ORDER BY ts DESC LIMIT ?)", (HISTORY_MAX,))
-    return entry_id
+    return report_history.store(
+        history_connect, "deep_history", HISTORY_MAX, id=entry_id,
+        tool=tool, title=title, query=query, country=country, provider=provider,
+        elapsed_s=elapsed_s, ts=ts, report=report)["id"]
 
 
 def list_history() -> List[dict]:
-    with history_connect() as conn:
-        rows = conn.execute(
-            "SELECT id,tool,title,query,country,provider,elapsed_s,ts,report "
-            "FROM deep_history ORDER BY ts DESC LIMIT ?", (HISTORY_MAX,)).fetchall()
-    return [dict(r) for r in rows]
+    rows = report_history.read(history_connect, "deep_history", HISTORY_MAX)
+    for row in rows:
+        del row["version"]
+    return rows
 
 
 def delete_history(entry_id: str) -> dict:
-    with history_connect() as conn:
-        conn.execute("DELETE FROM deep_history WHERE id=?", (entry_id,))
-    return {"ok": True}
+    return report_history.delete(history_connect, "deep_history", entry_id)
 
 
 def history_mentioning(asin: str, limit: int = 20) -> List[Dict[str, Any]]:
     """查询对象里提到这个 ASIN 的分析记录（ASIN 详情页用）。"""
-    conn = history_connect()
-    try:
-        rows = conn.execute(
-            "SELECT id, tool, title, query, country, ts FROM deep_history "
-            "WHERE upper(query) LIKE ? ORDER BY ts DESC LIMIT ?", (f"%{asin}%", limit)).fetchall()
-    finally:
-        conn.close()
-    return [dict(r) for r in rows]
+    fields = ("id", "tool", "title", "query", "country", "ts")
+    rows = report_history.read(history_connect, "deep_history", limit, mention=asin)
+    return [{key: row[key] for key in fields} for row in rows]
 
 
 async def generate_report(tool: str, query: str, country: str = "US") -> dict:
@@ -146,7 +139,7 @@ async def generate_report(tool: str, query: str, country: str = "US") -> dict:
 # ── 1~3. 结构化工具（结果按 JSON 存进历史）─────────────────────────────────
 
 def _save_structured_history(tool: str, query: str, country: str,
-                             elapsed_s: float, data: dict) -> None:
+                             elapsed_s: float, data: dict) -> dict:
     """Persist a structured (JSON) tool result. provider='sorftime' + JSON
     report is what the frontend history view keys on to re-render the
     structured result view instead of a Markdown report."""
@@ -154,8 +147,10 @@ def _save_structured_history(tool: str, query: str, country: str,
         save_history(tool=tool, title=_DEEP_TOOLS.get(tool, tool), query=query,
                      country=country, provider="sorftime", elapsed_s=elapsed_s,
                      report=json.dumps(data, ensure_ascii=False))
-    except Exception:
-        logger.debug("save_history 失败（旁路，已忽略）", exc_info=True)
+    except Exception as exc:
+        logger.warning("分析已完成，历史未保存 (%s)", type(exc).__name__)
+        return {"ok": True, "data": data, "history_saved": False, "warning": "分析已完成，历史未保存，请保留本次结果"}
+    return {"ok": True, "data": data, "history_saved": True}
 
 
 async def keyword_competition(keyword: str, country: str = "US", asin: str = "") -> dict:
@@ -163,8 +158,7 @@ async def keyword_competition(keyword: str, country: str = "US", asin: str = "")
     start = time.time()
     try:
         data = await sif_service.keyword_competition(keyword, country, asin)
-        _save_structured_history("keyword", keyword, country, round(time.time() - start, 1), data)
-        return {"ok": True, "data": data}
+        return _save_structured_history("keyword", keyword, country, round(time.time() - start, 1), data)
     except Exception as exc:
         raise ServiceError(502, f"Sorftime 调用失败：{exc}")
 
@@ -174,8 +168,7 @@ async def competitor_lookup(asin: str, country: str = "US", time_type: str = "la
     start = time.time()
     try:
         data = await sif_service.competitor_keyword_signals(asin, country, time_type, time_value)
-        _save_structured_history("competitor", asin, country, round(time.time() - start, 1), data)
-        return {"ok": True, "data": data}
+        return _save_structured_history("competitor", asin, country, round(time.time() - start, 1), data)
     except Exception as exc:
         raise ServiceError(502, f"Sorftime 调用失败：{exc}")
 
@@ -185,8 +178,7 @@ async def traffic_diagnosis(asin: str, country: str = "US") -> dict:
     start = time.time()
     try:
         data = await sif_service.traffic_anomaly(asin, country)
-        _save_structured_history("traffic", asin, country, round(time.time() - start, 1), data)
-        return {"ok": True, "data": data}
+        return _save_structured_history("traffic", asin, country, round(time.time() - start, 1), data)
     except Exception as exc:
         raise ServiceError(502, f"Sorftime 调用失败：{exc}")
 
@@ -221,6 +213,8 @@ async def _native_events(phase: str, query: str, site: str, prompt: str,
                          country=site, provider=provider_used,
                          elapsed_s=elapsed, report=report)
         yield {"type": "done", "provider": provider_used or "hermes", "elapsed_s": elapsed}
+    except (report_history.HistoryUnavailable, report_history.HistoryConflict):
+        yield {"type": "error", "detail": "分析已完成，历史未保存，请保留本次结果"}
     except Exception as exc:
         yield {"type": "error", "detail": str(exc)}
 

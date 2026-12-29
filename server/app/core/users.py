@@ -9,6 +9,7 @@ status='pending' until an admin approves them.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sqlite3
@@ -35,7 +36,22 @@ def _connect() -> sqlite3.Connection:
 # Versioned migrations for this DB (see app/core/db_migrations). The baseline
 # schema below (+ the legacy position/permissions ALTERs) is "version 0";
 # append future breaking changes here.
-_MIGRATIONS: tuple = ()
+def _add_session_epoch(conn: sqlite3.Connection) -> None:
+    # 同一个 SQL 事务内变更令牌。即使一次停用和重新启用之间没有任何请求，
+    # 或旧代码只更新 status，旧会话也不能再次生效。
+    conn.execute("ALTER TABLE users ADD COLUMN auth_epoch TEXT NOT NULL DEFAULT ''")
+    conn.execute("UPDATE users SET auth_epoch=hex(randomblob(16))")
+    conn.execute("""
+        CREATE TRIGGER users_auth_epoch AFTER UPDATE OF status, password_hash, email, role ON users
+        WHEN NEW.status <> OLD.status OR NEW.password_hash <> OLD.password_hash
+             OR NEW.email <> OLD.email OR NEW.role <> OLD.role
+        BEGIN
+            UPDATE users SET auth_epoch=hex(randomblob(16)) WHERE id=NEW.id;
+        END
+    """)
+
+
+_MIGRATIONS = (_add_session_epoch,)
 
 
 def init_db() -> None:
@@ -60,6 +76,7 @@ def init_db() -> None:
             except sqlite3.OperationalError:
                 pass  # column already exists
         from app.core.db_migrations import apply_migrations
+        conn.execute("BEGIN IMMEDIATE")
         apply_migrations(conn, _MIGRATIONS)
 
 
@@ -67,9 +84,16 @@ def _hash(pw: str) -> str:
     return bcrypt.hashpw(pw.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
 
 
+class _Identity(dict):
+    """内部校验值不作为用户字段输出，也不进入 Cookie。"""
+    __slots__ = ("credential_version",)
+
+
 def _row(r: sqlite3.Row) -> Dict[str, Any]:
-    d = dict(r)
-    d.pop("password_hash", None)
+    d = _Identity(r)
+    stamp = (d["id"], d["email"], d["role"], d["status"], d["created_at"],
+             d.pop("auth_epoch"), d.pop("password_hash"))
+    d.credential_version = hashlib.sha256(json.dumps(stamp).encode()).hexdigest()
     # permissions is stored as a JSON array string; expose it as a list.
     raw = d.get("permissions")
     if isinstance(raw, str):
@@ -99,7 +123,7 @@ def create_user(email: str, password: str) -> Dict[str, Any]:
         if exists:
             raise ValueError("该邮箱已注册")
         cur = conn.execute(
-            "INSERT INTO users (email,password_hash,role,status,created_at) VALUES (?,?,?,?,?)",
+            "INSERT INTO users (email,password_hash,role,status,created_at,auth_epoch) VALUES (?,?,?,?,?,hex(randomblob(16)))",
             (email, _hash(password), "user", "pending", now),
         )
         uid = cur.lastrowid
@@ -145,16 +169,20 @@ def set_status(uid: int, status: str) -> None:
     now = int(time.time() * 1000)
     with _connect() as conn:
         if status == "active":
-            conn.execute("UPDATE users SET status=?, approved_at=? WHERE id=?", (status, now, uid))
+            cur = conn.execute("UPDATE users SET status=?, approved_at=? WHERE id=?", (status, now, uid))
         else:
-            conn.execute("UPDATE users SET status=? WHERE id=?", (status, uid))
+            cur = conn.execute("UPDATE users SET status=? WHERE id=?", (status, uid))
+        if cur.rowcount == 0:
+            raise ValueError("用户不存在")
 
 
 def reset_password(uid: int, new_password: str) -> None:
     if len(new_password) < 8:
         raise ValueError("密码至少 8 位")
     with _connect() as conn:
-        conn.execute("UPDATE users SET password_hash=? WHERE id=?", (_hash(new_password), uid))
+        cur = conn.execute("UPDATE users SET password_hash=? WHERE id=?", (_hash(new_password), uid))
+        if cur.rowcount == 0:
+            raise ValueError("用户不存在")
 
 
 def delete_user(uid: int) -> None:

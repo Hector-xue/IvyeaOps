@@ -6,13 +6,14 @@ docs/decisions/0062）。
 """
 from __future__ import annotations
 
-from typing import AsyncGenerator, List
+from typing import AsyncGenerator, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from app.core.security import require_user
+from app.routers._report_history import delete_version, history_call
 from app.routers._sse import encode as _encode, streaming_response
 from app.services import market_research as svc
 
@@ -22,6 +23,7 @@ router = APIRouter()
 
 class HistoryEntryIn(BaseModel):
     id: str = ""
+    expected_version: Optional[str] = None
     mode: str
     query: str
     marketplace: str
@@ -34,25 +36,22 @@ class HistoryEntryIn(BaseModel):
 
 @router.get("/history")
 def get_history(_user: str = Depends(require_user)) -> List[dict]:
-    return svc.list_history()
+    return history_call(svc.list_history)
 
 
 @router.post("/history")
 def add_history(entry: HistoryEntryIn, _user: str = Depends(require_user)) -> dict:
-    return {"id": svc.save_history(
-        mode=entry.mode, query=entry.query, marketplace=entry.marketplace,
-        provider=entry.provider, data_source=entry.data_source, elapsed_s=entry.elapsed_s, ts=entry.ts,
-        report=entry.report, entry_id=entry.id)}
+    return history_call(svc.write_history, **entry.model_dump())
 
 
 @router.delete("/history/{entry_id}")
-def delete_history_entry(entry_id: str, _user: str = Depends(require_user)) -> dict:
-    return svc.delete_history(entry_id)
+def delete_history_entry(entry_id: str, _user: str = Depends(require_user), request: Request = None) -> dict:
+    return history_call(svc.delete_history, entry_id, delete_version(request))
 
 
 @router.delete("/history")
-def clear_history(_user: str = Depends(require_user)) -> dict:
-    return svc.clear_history()
+def clear_history(_user: str = Depends(require_user), request: Request = None) -> dict:
+    return history_call(svc.clear_history, delete_version(request))
 
 
 # ── Research (SSE) ────────────────────────────────────────────────────────────

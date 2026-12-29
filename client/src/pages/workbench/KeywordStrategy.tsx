@@ -107,7 +107,7 @@ export default function KeywordStrategy() {
       shopProducts().then(v=>{if(alive)setLocalStore(v)}).catch(()=>{if(alive)setLocalStore(undefined)});
       return ()=>{alive=false};
     }
-    // 连了领星就能读店铺：选了店铺，否定词会用它近 7 天真实的「高点击 0 单」搜索词
+    // 店铺级报表无法证明搜索词归属某一商品。
     listSellers<Seller>()
       .then(setSellers)
       .catch(() => setSellers([]));
@@ -251,7 +251,7 @@ export default function KeywordStrategy() {
               </select></label>}
             {!local && sellers.length > 0 && (
               <label className="kws-f">
-                <span>用店铺的真实搜索词<i>近 7 天高点击 0 单的进否定，≥3 单的优先放进精准</i></span>
+                <span>店铺搜索词复核<i>7 天高点击零单或多单词仅供复核，不直接加入广告批量表</i></span>
                 <Select<string> icon="store" value={sid} onChange={setSid} options={storeOptions} />
               </label>
             )}

@@ -50,9 +50,10 @@ def env(tmp_path, monkeypatch):
 @pytest.fixture
 def http():
     from app.main import app
-    from app.core.security import require_user, require_admin
+    from app.core.security import require_user, require_admin, require_user_info
 
     saved = app.dependency_overrides.copy()
+    app.dependency_overrides[require_user_info] = lambda: {"role": "admin", "email": "admin"}
     app.dependency_overrides[require_admin] = lambda: "admin"
     app.dependency_overrides[require_user] = lambda: "admin"
     try:
@@ -244,6 +245,107 @@ def test_keyword_member_and_serial_interval(env):
             await fetch(source="web:helium10")
 
     asyncio.run(run())
+
+
+def test_paired_batch_requires_explicit_bounded_list_and_matching_grant(env, http):
+    path = "/api/data-sources/refresh"
+    enable(env)
+    args = {"scope": "paired_asin", "action": "paired_batch", "site": "US", "items": [ASIN],
+            "revision": member.permission(WEB)["rev"]}
+    assert http.post(path, json=args).status_code == 409
+    member.configure(WEB, enabled=True, node=env.node["id"], cap=None, approved=True, actor="admin", on_demand=True)
+    assert http.post(path, json=args).status_code == 409
+    args.update(revision=member.permission(WEB)["rev"])
+    for bad in ({"items": []}, {"items": [ASIN] * 11}, {"items": [ASIN, "https://example.invalid"]},
+                {"site": "CA"}, {"action": "enable"}, {"action": "run"}, {"scope": "market"},
+                {"scope": "paired_keyword", "items": ["lamp"]}, {"query": "other"}):
+        assert http.post(path, json={**args, **bad}).status_code in (409, 422)
+    assert not queue.list_tasks(limit=1)
+    assert http.post(path, json=args).json()["status"] == "queued"
+    assert http.post(path, json=args).status_code == 409
+    member.connect_browser(WEB, "example", actor="admin", cap=None, on_demand=True, previous=args["revision"])
+    args.update(revision=member.permission(WEB)["rev"])
+    assert http.post(path, json=args).status_code == 409
+    from app.services.data_gateway import refresh
+    assert not refresh._claim(WEB, time.time())
+
+
+@pytest.mark.parametrize("case", ["expired", "scope", "locked", "generation"])
+def test_paired_batch_rechecks_before_dispatch(env, http, case, monkeypatch):
+    from app.services.data_gateway import refresh, sprite_batch, state
+
+    member.configure(WEB, enabled=True, node=env.node["id"], cap=None, approved=True, actor="admin", on_demand=True)
+    args = {"scope": "paired_asin", "action": "paired_batch", "site": "US", "items": [ASIN],
+            "revision": member.permission(WEB)["rev"]}
+    assert http.post("/api/data-sources/refresh", json=args).json()["status"] == "queued"
+    job = refresh._claim(WEB, time.time())
+    if case == "expired":
+        monkeypatch.setattr(sprite_batch, "LIFETIME", 0)
+    elif case == "generation":
+        with state.db(True) as db:
+            db.execute("UPDATE permissions SET changed=changed+1 WHERE source=?", (WEB,))
+    else:
+        desk.hello(env.node, {"types": ["member.sellersprite"], "locked": case == "locked",
+                              "member_scopes": ["sellersprite:asin:" + ("CA" if case == "scope" else "US")]})
+    asyncio.run(refresh.run(job))
+    assert refresh.get("paired_asin", "US")["status"] == "failed"
+    assert not queue.list_tasks(limit=1)
+    assert not store.get(cache.address(WEB, args["revision"], routing.ASIN, ASIN, "US")[0])
+
+
+@pytest.mark.parametrize("keyword", [False, True])
+def test_paired_batch_stop_and_resume_reuses_only_committed_cards(env, http, keyword):
+    from app.services.data_gateway import refresh, state
+
+    path = "/api/data-sources/refresh"
+    kind = "keyword" if keyword else "asin"
+    desk.hello(env.node, {"types": ["member.sellersprite"], "member_scopes": [f"sellersprite:{kind}:US"]})
+    member.configure(WEB, enabled=True, node=env.node["id"], cap=None, approved=True, actor="admin", on_demand=True)
+    rev = member.permission(WEB)["rev"]
+    a, b = ("desk lamp", "desk light") if keyword else (ASIN, "B0ABC01235")
+    key = {"scope": "paired_" + kind, "site": "US"}
+    args = {**key, "action": "paired_batch", "revision": rev, "items": [a, a.swapcase(), b]}
+    method = routing.KEYWORD if keyword else routing.ASIN
+
+    def address(query):
+        return cache.address(WEB, rev, method, query, "US")[0]
+
+    def complete(task):
+        done(env, task, values={"monthly_search_volume": 0} if keyword else {"est_sales": 17})
+
+    async def process(stop):
+        job = refresh._claim(WEB, time.time())
+        runner = asyncio.create_task(refresh.run(job))
+        if stop:
+            first = await claim(env)
+            assert first["params"]["query"] == a and not desk._claim(env.node)
+            complete(first)
+            # 模拟首条冷却已结束，不修改真实时钟。
+            with state.db(True) as c:
+                c.execute("UPDATE permissions SET next=0 WHERE source=?", (WEB,))
+        second = await claim(env)
+        assert second["params"]["query"] == b and len(store.observations(address(a))) == 1
+        if stop:
+            refresh.change(**key, revision=rev, action="stop")
+        else:
+            complete(second)
+        await asyncio.wait_for(runner, 4)
+        if stop:
+            assert desk.detail(second["id"])["status"] == "cancelled"
+            assert not store.get(address(b)) and member.permission(WEB)["enabled"]
+
+    for stop in (True, False):
+        with state.db(True) as c:
+            c.execute("UPDATE permissions SET next=0 WHERE source=?", (WEB,))
+        assert http.post(path, json=args).json()["status"] == "queued"
+        asyncio.run(process(stop))
+    status = http.get(path, params=key).json()
+    assert status["total"] == status["done"] == 2 and status["status"] == "done"
+    assert len(queue.list_tasks(limit=10)) == 3
+    assert store.get(address(a)) and store.get(address(b))
+    result = asyncio.run(service.lookup("search_volume" if keyword else "monthly_sales",
+                                       **{kind: a}, source=WEB, cache_only=True))
+    assert result["data"]["search_volume" if keyword else "monthly_sales"] == (0 if keyword else 17)
 
 
 @pytest.mark.parametrize(
@@ -1531,16 +1633,29 @@ def test_warehouse_category_id_reuses_only_the_matching_live_sample(monkeypatch)
     asyncio.run(verify())
 
 
+def _test_board(monkeypatch, rev, seen, unit):
+    from app.services.data_gateway import sprite_rank
+
+    async def fetch(grant, site, progress, *, query="", path=""):
+        assert grant["rev"] == rev
+        if query:
+            seen.append(query)
+        topic = query or seen[-1]
+        key = {"mat": "1:22", "lamp": "1:11", "desk lamp": "1:11"}[topic]
+        assert not path or path == key
+        progress(1, 1, 1)
+        return {"items": [{"asin": ASIN, "parent_asin": "B0TEST1000", "parent_units_30d": len(seen)*unit,
+                           "path": key, "title": topic, "category_rank": 5, "category_name": topic}],
+                "pages": 1, "scanned": 1, "available": 1}
+    monkeypatch.setattr(sprite_rank, "fetch", fetch)
+
+
 def test_market_on_demand_and_daily_use_same_sample(http, monkeypatch):
-    from app.services.data_gateway import refresh, sprite_research
+    from app.services.data_gateway import refresh
     rev = member.connect_browser(WEB, "example", actor="admin", cap=10, on_demand=False, previous="")
     seen = []
 
-    async def research(grant, query, site):
-        seen.append((grant["rev"], query, site))
-        return [{"asin": ASIN, "parent_asin": "B0TEST1000", "parent_units_30d": len(seen)*215}]
-
-    monkeypatch.setattr(sprite_research, "research", research)
+    _test_board(monkeypatch, rev, seen, 215)
     path = "/api/data-sources/refresh"
     url = path + "?scope=market&site=US"
     args = {"scope":"market", "revision":rev, "site":"US", "query":"desk lamp", "action":"run"}
@@ -1554,7 +1669,7 @@ def test_market_on_demand_and_daily_use_same_sample(http, monkeypatch):
     assert http.post(path, json={**args, "query":"other"}).status_code == 409
     asyncio.run(refresh.run(refresh._claim(WEB, plan["due"])))
     assert http.get(url).json()["sample"][0]["units"] == 430
-    assert seen == [(rev,"desk lamp","US")]*2
+    assert seen == ["desk lamp"]*2
     member.connect_browser(WEB, "new", actor="admin", cap=10, on_demand=False, previous=rev)
     assert "sample" not in http.get(url).json() and not http.get(url).json()["enabled"]
 
@@ -1618,7 +1733,7 @@ def test_shop_reports_numbers_report_import_and_grant(http):
 
     rev = member.connect_browser(LX, "test", actor="admin", cap=None, on_demand=False, previous="")
     root = "/api/data-sources/lingxing-reports/"
-    row = {"店铺": "测试", "国家": "美国", "ASIN": ASIN, "MSKU": "SKU-X", "销量":"32",
+    row = {"店铺": "测试", "国家": "美国", "币种": "USD", "ASIN": ASIN, "MSKU": "SKU-X", "销量":"32",
            "销售额":"$1,000.00", "结算毛利润":"$\u200e-12.00", "毛利率":"-1.2%", "促销折扣":"$(3)",
            "广告费":"-$24", "广告销售额":"$120", "广告订单量":"0", "页面备注":"not-saved"}
     shop_reports.save(rev, "settlement", [row], pages=1, period=("2026-03-01","2026-03-03"))
@@ -1627,7 +1742,7 @@ def test_shop_reports_numbers_report_import_and_grant(http):
     result = data.json()
     assert result["period"]==["2026-03-01","2026-03-03"] and result["skipped"]==0
     assert result["rows"]==[{"shop": "测试","site": "US","currency": "USD","asin": ASIN,"msku": "SKU-X","units": 32,
-                                "sales": 1000,"profit": -12,"margin": -.012,"discount": -3,"ads_cost": 24,"ads_sales": 120,"ads_orders": 0,
+                                "sales": 1000,"profit": -12,"margin": -.012,"discount": -3,"signed_ads_cost": -24,"ads_cost": 24,"ads_sales": 120,"ads_orders": 0,
                                 "acos": .2,"roas": 5,"tacos": .024}]
     assert store_fields.numeric("-$-3","sales") is None
     assert store_fields.numeric("2.5","units") is None and store_fields.numeric("--","sales") is None
@@ -1755,22 +1870,24 @@ def test_warehouse_store_projections_and_shared_refresh(http, monkeypatch):
     assert queued["status"] == "queued" and action("settlement")["updated"] == queued["updated"]
     job = refresh._claim(LX, time.time())
     assert action("settlement")["status"] == "running"
-    row = {"店铺":"测试","站点":"US","ASIN":ASIN,"MSKU":"S-1","销售额":125,"毛利":25,
+    row = {"店铺":"测试","站点":"US","币种":"USD","ASIN":ASIN,"MSKU":"S-1","销售额":125,"毛利":25,
            "广告费":-10,"广告销售额":50,"广告订单":2}
     shop_reports.save(rev, "settlement", [row,{**row,"MSKU":"S-2"},{**row,"ASIN":"-","MSKU":"S-3"},
-                                         {**row,"站点":"CA","毛利":-1}],period=("2026-03-01","2026-03-07"))
+                                         {**row,"站点":"CA","币种":"CAD","毛利":-1}],period=("2026-03-01","2026-03-07"))
     refresh._record(job, "done", 1, 1, 0, "")
     assert action("settlement")["status"] == "done"
     profit = read("profit")
     assert profit["days"] == 7 and profit["without_asin"] == 1 and profit["summary"] == {"asins": 2, "losing": 1, "stores": 2}
     us = profit["rows"][1]
+    card = next(s for s in profit["stores"] if s["sid"] == us["sid"])
+    assert (card["sales"], card["ads_cost"], card["profit"], card["without_asin"]) == (375, 30, 75, 1)
     assert us["sales"] == 250 and us["tacos"] == .08 and us["margin"] == .2 and us["sid"] < 0
     ads = read("ads")
     assert len(ads["by_campaign"]) == 4 and ads["totals"]["spend"] is None
     assert ads["report"] == "settlement" and ads["totals"]["clicks"] is None
     single = read("ads",sid=us["sid"])
     assert single["totals"]["spend"] == 30 and single["totals"]["acos"] == .2
-    shop_reports.save(rev, "campaign",[{"广告活动":"测试广告","花费":20,"销售额":50,"点击量":10}])
+    shop_reports.save(rev, "campaign",[{"广告活动":"测试广告","币种":"USD","花费":20,"销售额":50,"点击量":10}])
     assert read("ads")["totals"]["cpc"] == 2
     assert read("ads",report="settlement")["report"] == "settlement"
     assert not read("promo")["items"]
@@ -1806,7 +1923,8 @@ def test_warehouse_store_projections_and_shared_refresh(http, monkeypatch):
         failed = refresh._claim(LX, time.time())
         refresh._record(failed, "failed", 1, 0, 1, "读取失败")
         assert action("fba")["status"] == "failed"
-        assert read("inventory")["rows"][0]["restock"] == 180
+        assert read("inventory")["quality"] == "stale"
+        assert read("inventory")["rows"][0]["restock"] is None
         assert action("fba", "run")["status"] == "queued"
     assert action("listing")["status"] == "queued"
     assert action("listing","stop")["status"] == "stopped" and action("listing")["status"] == "stopped"
@@ -1830,10 +1948,10 @@ def test_campaign_scopes_warehouse_and_refresh(http, monkeypatch):
     rev = member.connect_browser(LX, "fake", actor="admin", cap=None, on_demand=False, previous="")
     root = "/api/data-sources/"
     rows = [
-        {"活动编号":"17400000000000001","广告活动":"灯饰","状态":"已启用","店铺":"青屿","站点":"US",
+        {"币种":"USD","活动编号":"17400000000000001","广告活动":"灯饰","状态":"已启用","店铺":"青屿","站点":"US",
          "广告类型":"SP","投放方式":"自动","服务状态":"投放中","预算":"$30.00","花费":"$2.50","广告销售额":"$10",
          "广告订单":1,"广告销量":2,"直接销售额":7,"直接订单":1,"点击":5,"曝光量":100},
-        {"活动编号":"17400000000000002","广告活动":"灯饰","状态":"已暂停","店铺":"青屿","站点":"US",
+        {"币种":"USD","活动编号":"17400000000000002","广告活动":"灯饰","状态":"已暂停","店铺":"青屿","站点":"US",
          "花费":"--","广告销售额":"--","点击":0,"曝光量":0,"广告订单":0},
     ]
     ads_grid.verify_summary(rows, {"广告销售额":"$10","点击":5})
@@ -1851,7 +1969,7 @@ def test_campaign_scopes_warehouse_and_refresh(http, monkeypatch):
     def request(action):
         return http.post(root+"refresh", json={"scope":scope, "revision":rev, "action":action}).json()
 
-    shop_reports.save(rev, "campaign", [{"广告活动":"导入","花费":15}], origin="import")
+    shop_reports.save(rev, "campaign", [{"广告活动":"导入","币种":"USD","花费":15}], origin="import")
     assert read()["origin"] == "import" and not read(report="campaign", days=7)["by_campaign"]
     assert http.get(root+"lingxing-boards/ads", params={"revision":rev,"days":2}).status_code == 422
     assert request("ensure")["status"] == "queued"
@@ -1875,6 +1993,13 @@ def test_campaign_scopes_warehouse_and_refresh(http, monkeypatch):
     assert a["direct_orders"] == 1 and a["direct_sales"] == 7 and a["ad_units"] == 2
     assert a["serving_status"] == "投放中" and a["daily_budget"] == 30
     assert b["state"] == "已暂停" and b["spend"] is None and b["orders"] == 0
+    assert result["quality"] == "partial" and result["totals"]["acos"] is result["totals"]["cpc"] is None
+    assert a["acos"] == .25 and a["cpc"] == .5
+    complete = [rows[0], {**rows[1], "花费": 0, "广告销售额": 0}]
+    shop_reports.save(rev, scope, complete, period=["2026-01-01", "2026-01-07"])
+    result = read(report="campaign", days=7)
+    a,b = result["by_campaign"]
+    assert b["spend"] == 0 and result["quality"] == "complete" and result["incomplete"] == 0
     assert result["totals"]["acos"] == .25 and result["totals"]["cpc"] == .5
     assert read()["totals"] == result["totals"] and read(report="import")["totals"]["spend"] == 15
     assert not read(report="campaign", days=14)["by_campaign"]
@@ -1882,7 +2007,7 @@ def test_campaign_scopes_warehouse_and_refresh(http, monkeypatch):
         with pytest.raises(ServiceError):
             shop_reports.save(rev, scope, bad)
         assert read()["by_campaign"] == [a,b]
-    shop_reports.save(rev, "campaign_30d", [rows[0],{**rows[1],"站点":"CA","花费":"25"}])
+    shop_reports.save(rev, "campaign_30d", [rows[0],{**rows[1],"站点":"CA","币种":"CAD","花费":"25"}])
     assert read(days=30)["totals"]["spend"] is None
     assert read(days=30,sid=a["sid"])["totals"]["spend"] == 2.5
     plan = refresh.change(scope, "", rev, "enable", "08:45", "UTC")
@@ -1988,7 +2113,8 @@ def test_bi_web_routes_and_account_isolation(http, monkeypatch):
     assert "prev" not in result and not get("table")["rows"][0].get("amount_delta")
     assert result["totals"]["gross_profit"] is None and result["totals"]["settled_margin"] is None
     assert result["totals"]["acos"]==.25 and result["totals"]["cvr"]==.2
-    assert result["totals"]["buy_box"]==.95 and result["totals"]["margin"]==-.066667
+    assert result["totals"]["buy_box"]==.95 and round(result["totals"]["margin"], 6)==-.066667
+    assert result["totals"]["margin"] == -20 / 300
     assert get("overview",sids=next(s["sid"] for s in status["stores"] if s["country"]=="US"))["totals"]["amount"]==100
     assert get("table",dim="store")["total"]==2 and get("table",q="找不到")["total"]==0
     assert get("table",q=ASIN)["rows"][0]["item_name"]=="示例"
@@ -2083,6 +2209,41 @@ def test_bi_verified_inactive_dates_are_covered_without_inventing_rows(http, mon
     assert performance.missing(rev, f"{start}/{end}/0", False) == [start]
 
 
+@pytest.mark.skipif(os.getenv("IVYEA_TEST_BROWSER") != "1", reason="需启用本机 Chromium，下载中心由测试页面模拟")
+def test_performance_center_filters_by_creation_date_not_report_date():
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+    from app.services.data_gateway import performance_grid as grid, site_browser
+
+    today = datetime.now(ZoneInfo("Asia/Shanghai")).date()
+    prior = (today - timedelta(days=1)).isoformat()
+    # 打开下载中心时仍显示前一天。刷新后出现今天创建的昨天单日报表，旧的同名任务不能复用。
+    loaded = []
+    def fixture(route):
+        if route.request.url != grid.store_grid.ORIGIN + grid.CENTER:
+            return route.abort()
+        end = today.isoformat() if loaded else prior
+        loaded.append(end)
+        body = f"""
+        <p>销售看板</p>
+        <input class="el-range-input" value="{prior}"><input class="el-range-input" value="{end}">
+        <div class="el-pagination"><li class="number active">1</li>共 1 条
+          <span class="el-pagination__sizes"><input value="20 条/页"></span></div>
+        <div class="vxe-table--main-wrapper"><table><tbody>
+          <tr class="vxe-body--row"><td>1234567890123</td><td>产品表现ASIN（{prior}~{prior}，全部广告）</td>
+          <td>{prior}~{prior}</td><td></td><td></td><td></td><td>已完成</td><td></td><td></td></tr>
+        </tbody></table></div>"""
+        route.fulfill(content_type="text/html; charset=utf-8", body=body)
+
+    with site_browser.window(LX, storage={"origins": [], "cookies": []}, report_download=True) as page:
+        page.context.route("**/*", fixture)
+        assert page.evaluate("new Date('2026-07-01T16:10:00Z').getDate()") == 2
+        assert page.evaluate("new Date('2026-01-01T16:10:00Z').getTimezoneOffset()") == -480
+        grid.center(page, lambda: None, initial=True)
+        assert loaded == [prior, today.isoformat()]
+        assert grid.last_id(page) == 1234567890123
+
+
 def test_bi_export_requires_daily_file_and_grid_totals():
     from io import BytesIO
     from openpyxl import Workbook
@@ -2120,14 +2281,124 @@ def test_bi_export_requires_daily_file_and_grid_totals():
                 download.replace("产品表现","其他"),download+".exe",download.replace("https://","https://a@")]:
         assert not site_browser.performance_file(url)
 
+def test_promotion_calendar_is_automatic_separate_and_rev_scoped(http):
+    from app.services.data_gateway import promotion_grid as grid, shop_reports
+
+    rev = member.connect_browser(LX, "fake", actor="admin", cap=None, on_demand=False, previous="")
+    cmd = {"scope":grid.SCOPE, "revision":rev, "site":"", "action":"ensure"}
+    root = "/api/data-sources/"
+    assert http.post(root+"refresh",json=cmd).json()["status"] == "queued"
+    def board(ended=False):
+        return http.get(root+"lingxing-boards/promo", params={"revision":rev, "include_ended":ended}).json()
+
+    period = ("2026-03-01","2026-03-07")
+    row = {"shop":"示例-US", "codes":["SAVE", "SAVE", "BONUS"], "asins":[ASIN], "state":"Shipped",
+           "time":"2026-03-02 12:01:43", "buyer":"never-return", "address":"never-return"}
+    grouped = grid.order_codes([row, row, {**row, "state":"Canceled"}, {**row, "codes":["--"]},
+                                {**row, "asins":[ASIN,"B0TEST0002"],"codes":["MIX"]}], period)
+    assert len(grouped)==3 and sum(r["orders"] for r in grouped)==5
+    assert next(r for r in grouped if r["code"]=="MIX")["asin"]==""
+    for change in ({"time":"2026-02-28"}, {"shop":""}, {"codes":["=bad"]}):
+        with pytest.raises(ServiceError):
+            grid.order_codes([{**row,**change}],period)
+    shop_reports.save(rev, grid.SCOPE, {"origin":"order-codes","rows":grouped}, period=period)
+    info = board()
+    assert not info["items"] and info["calendar"]["codes"] == grouped
+    assert "never-return" not in str(info)
+    shop_reports.save(rev, "promotion", [{"活动名称":"手动补充","结束日期":"2026-03-12"}], origin="import")
+    assert board()["calendar"]["codes"] == grouped
+    raw = {"shop":"示例", "name":"活动一", "state":"已结束", "id":"TEST-02",
+           "time":"开始：2026-03-02 12:01:43 结束：2026-03-06 23:59:59"}
+    rows = grid.activities([raw], "优惠券")
+    with pytest.raises(ServiceError):
+        grid.activities([{**raw,"time":"日期未知"}], "优惠券")
+    shop_reports.save(rev, grid.SCOPE, {"origin":"activities","rows":rows},period=period)
+    assert not board()["items"] and board()["calendar"]["codes"]==[]
+    assert board(True)["items"][0]["promotion_id"] == "TEST-02"
+    assert shop_reports.snapshot(rev,"promotion")["rows"][0]["promotion"]=="手动补充"
+    shop_reports.save(rev, grid.SCOPE, {"origin":"activities","rows":[]},period=period)
+    empty = board()
+    assert empty["freshness"]["known"] and not empty["items"]
+    new = member.connect_browser(LX, "other", actor="admin", cap=None, on_demand=False, previous=rev)
+    assert not shop_reports.snapshot(new, grid.SCOPE)["fetched"]
+    assert http.get(root+"lingxing-boards/promo",params={"revision":rev}).status_code==409
+
+
+@pytest.mark.skipif(os.getenv("IVYEA_TEST_BROWSER") != "1", reason="需启用本机 Chromium，验证促销活动和订单两种授权")
+@pytest.mark.parametrize("orders", [True, False])
+def test_promotion_calendar_browser(orders):
+    from app.services.data_gateway import promotion_grid as grid, site_browser
+
+    def fixture(route):
+        page = route.request.url.rsplit("/",1)[-1]
+        menu = """<div class="sideBar-container"><button class="el-menu-item">销售</button></div>
+                  <p>首页 FBA 仓库 统计 销售看板</p>"""
+        if page=="listing":
+            menu += ('<div class="submenu-block no-auth"><span class="no-auth-name">促销活动</span></div>'
+                     '<div class="submenu-block"><a href="orderList">订单列表</a></div>' if orders else
+                     '<div class="submenu-block"><a href="schedule">促销活动</a></div>')
+        elif page in ("schedule","orderList"):
+            menu += """<input class="el-range-input" value="2026-03-01"><input class="el-range-input" value="2026-03-07">
+              <div class="el-pagination"><li class="number active">1</li>共 1 条
+              <span class="el-pagination__sizes"><input value="20 条/页"></span></div>"""
+            if orders:
+                heads = ["买家信息","店铺/国家","促销编码","商品信息","订单状态","下单时间","订单号"]
+                values = ["private","测试-US",'<span class="el-popover__reference">SAVE</span>',
+                          '<div class="order-product-field"><span class="ak-quinary-text">ASIN</span>'
+                          '<span class="oneCopyLine">B0ABC01234</span></div>',"Shipped","2026-03-02 14:40:21","private"]
+            else:
+                menu += "".join(f'<button role="tab" onclick="document.querySelector(\'td\').textContent=this.innerText+1">{t}</button>' for t in grid.TABS)
+                heads = ["促销名称","店铺/国家","促销状态","促销时间","促销ID"]
+                values = ["节日专场","示例-CA","即将开始","开始：2026-03-01 结束：2026-03-07","T123"]
+            menu += '<div class="vxe-table--main-wrapper"><table><thead><tr>'+''.join(f'<th>{h}</th>' for h in heads)
+            menu += '</tr></thead><tbody><tr class="vxe-body--row">'+''.join(f'<td>{v}</td>' for v in values)
+            menu += '</tr></tbody></table></div>'
+        else:
+            return route.abort()
+        route.fulfill(content_type="text/html; charset=utf-8", body=menu)
+
+    with site_browser.window(LX,storage={"origins":[],"cookies":[]}) as page:
+        page.context.route("**/*",fixture)
+        payload, pages, dates = grid.read_pages(page, lambda:None)
+        assert dates == ("2026-03-01","2026-03-07") and "private" not in str(payload)
+        if orders:
+            assert pages == 1 and payload["origin"] == "order-codes"
+            assert payload["rows"] == [{"code":"SAVE","shop":"测试-US","asin":ASIN,"day":"2026-03-02","orders":1}]
+        else:
+            assert pages == 4 and payload["origin"] == "activities"
+            assert [r["promo_type"] for r in payload["rows"]]==list(grid.TABS)
+            assert len({r["promotion"] for r in payload["rows"]})==4
+
+
+def test_promotion_end_follows_browser_yesterday(http, monkeypatch):
+    from datetime import datetime, timezone
+    from app.services.data_gateway import store_boards
+
+    class Fixed(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 1, 1, 2, tzinfo=timezone.utc).astimezone(tz)
+
+    rev = member.connect_browser(LX, "fake", actor="admin", cap=None, on_demand=False, previous="")
+    monkeypatch.setattr(store_boards, "datetime", Fixed)
+    def board(zone):
+        return http.get("/api/data-sources/lingxing-boards/promo", params={"revision": rev, "zone": zone})
+
+    for zone, last in [("Asia/Shanghai", "2025-12-31"), ("America/Los_Angeles", "2025-12-30")]:
+        dates = board(zone).json()["performance"]["dates"]
+        assert len(dates) == 30 and dates[-1] == last
+    assert board("Zone/Unknown").status_code == 422
+
+
 def test_shop_detail_promotions_inventory(http, monkeypatch):
-    from datetime import date, timedelta
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
     from app.services.data_gateway import performance, performance_grid, shop_reports
     from app.services.bi import sync
 
     rev = member.connect_browser(LX, "fake", actor="admin", cap=None, on_demand=False, previous="")
     monkeypatch.setattr(sync, "currency", lambda: "USD")
-    d = (date.today() - timedelta(days=1)).isoformat()
+    d = (datetime.now(ZoneInfo("America/Los_Angeles")).date() - timedelta(days=1)).isoformat()
     labels = {
         "ASIN": ASIN,
         "日期": d,
@@ -2193,17 +2464,21 @@ def test_shop_detail_promotions_inventory(http, monkeypatch):
 
 
 def test_local_ad_review_and_tasks(http, monkeypatch):
-    from datetime import date, timedelta
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
     from app.services.data_gateway import ad_detail_grid, ad_tasks, shop_reports
     from app.services import lingxing_ai, lingxing_service, lingxing_operate, lingxing_data
     from app.services.data_gateway.web_query import ReadUnavailable
 
     rev = member.connect_browser(LX, "fake", actor="admin", cap=None, on_demand=False, previous="")
-    day = date.today() - timedelta(days=1)
+    day = datetime.now(ZoneInfo("America/Los_Angeles")).date() - timedelta(days=1)
     period = [(day - timedelta(days=6)).isoformat(), day.isoformat()]
     root = "/api/data-sources/"
     raw = {
         "活动编号": "45678",
+        "币种": "USD",
+        "归因窗口": "7天",
+        "归因状态": "已结清",
         "广告活动": "极光计划",
         "广告类型": "SP",
         "状态": "已启用",
@@ -2283,12 +2558,15 @@ def test_local_ad_review_and_tasks(http, monkeypatch):
     assert update().status_code == 403 and update("done").status_code == 422
     monkeypatch.setattr(lingxing_service, "is_operate_active", lambda: True)
     actual = [21]
+    entity = {"currency": "USD"}
+    status = {}
 
     async def fetch(name, args, **kw):
         assert kw["force"]
         if name == "sellers":
             return {"rows": [{"sid": 22, "marketplace_id": "ATVPDKIKX0DER", "name": "青屿", "has_ads_setting": 1}]}
-        return {"rows": [{"campaign_id": 45678, "name": "极光计划", "state": "enabled", "daily_budget": actual[0]}]}
+        return {"rows": [{"campaign_id": 45678, "name": "极光计划", "state": "enabled",
+                          "daily_budget": actual[0], **entity}], **status}
 
     async def transfer(payload, source):
         assert payload["sid"] == 22 and payload["target_id"] == "45678" and payload["new_value"] == 17
@@ -2303,6 +2581,10 @@ def test_local_ad_review_and_tasks(http, monkeypatch):
     monkeypatch.setattr(lingxing_operate, "create_manual_ticket", transfer)
     assert update().status_code == 409
     actual[0] = 20
+    for entity, status in (({}, {}), ({"currency": "EUR"}, {}), ({"currency": "USD", "sid": 23}, {}),
+                           ({"currency": "USD"}, {"partial": True}), ({"currency": "USD"}, {"total": 2})):
+        assert update().status_code == 409
+    entity, status = {"currency": "USD"}, {}
     assert update().json()["native"] == "verified-test"
     assert update().status_code == 409
     shop_reports.save(rev, "campaign_7d", [raw], period=period)
@@ -2323,14 +2605,14 @@ def test_ad_detail_pages_and_empty_shop():
       <div class="dataTables_paginate"><span class="paginate_button active">1</span>
         <li class="next"><a onclick="show(2)">下页</a></li></div>
       <div class="dataTables_scrollBody"><table id="contentTable"><thead><tr>
-      <th>用户搜索词</th><th>曝光量</th><th>点击</th><th>花费</th><th>广告销售额</th><th>广告订单</th>
+      <th>用户搜索词</th><th>曝光量</th><th>点击</th><th>花费</th><th>广告销售额</th><th>广告订单</th><th>币种</th>
       </tr></thead><tbody></tbody></table></div>
       <script>function show(number){
        document.querySelector(".active").innerText=number;
        setTimeout(()=>{document.querySelector("tbody").innerHTML=
-       "<tr><td>--</td><td>6</td><td>2</td><td>$4</td><td>$12</td><td>2</td></tr>"+
+       "<tr><td>--</td><td>6</td><td>2</td><td>$4</td><td>$12</td><td>2</td><td>USD</td></tr>"+
        "<tr data-id='keyword"+number+"'><td><div class='twoLine'>灯"+number+"</div></td>"+
-       "<td>3</td><td>1</td><td>$2</td><td>$6</td><td>1</td></tr>"},520);
+       "<td>3</td><td>1</td><td>$2</td><td>$6</td><td>1</td><td>USD</td></tr>"},520);
       }show(1)</script>"""
     path = site_browser.TERM_PATH
     with site_browser.window(LX, storage={"origins": [], "cookies": []}, campaign=True) as p:
@@ -2345,3 +2627,659 @@ def test_ad_detail_pages_and_empty_shop():
         p.evaluate("""()=>{document.querySelector(".dataTables_info").innerText='';
                      document.querySelector("tbody").innerHTML='<tr><td class="dataTables_empty">没有匹配结果</td></tr>'}""")
         assert grid.read_shop(p, True, profile, path, dates, lambda: None) == ([], 1)
+
+
+def test_board_ensure_only_missing_per_site_and_scope(monkeypatch):
+    from app.services.data_gateway import refresh, site_browser, state
+    rev = member.connect_browser(WEB, "example", cap=5, actor="admin", on_demand=False, previous="")
+    seen = []
+
+    def lookup(source, session, kind, query, site, shop, check):
+        check()
+        seen.append((kind, query, site))
+        values = {"est_sales": 8} if kind == "asin" else {"monthly_search_volume": 15}
+        return ({"provider": "sellersprite", "kind": kind, "query": query, "site": site, "channel": "visible-grid",
+                     "revision": 1, "values": values}, "example")
+
+    monkeypatch.setattr(site_browser, "lookup", lookup)
+    asins.add_watch(ASIN, "US", WEB)
+    asins.add_watch("B0TEST0002", "CA", WEB)
+    asins.add_watch("B0TEST0003", "US", WEB, kind="own")
+    asins.add_watch("B0TEST0004", "US", WEB)
+    keywords.add_keyword("lamp", "US", WEB)
+    asyncio.run(fetch(workbench=True))
+
+    def drain():
+        with state.db(True) as c:
+            c.execute("UPDATE permissions SET next=0")
+        job = refresh._claim(WEB, time.time())
+        assert job and not refresh._claim(WEB, time.time())
+        asyncio.run(refresh.run(job))
+
+    for scope in ["competitor", "keyword"]:
+        for _ in range(2):
+            assert refresh.change(scope, "US", rev, "ensure")["status"] == "queued"
+        drain()
+        result = refresh.change(scope, "US", rev, "ensure")
+        assert result["complete"] and result["status"] == "done" and result["total"] == 1
+        assert not refresh._claim(WEB, time.time())
+    assert seen == [("asin", ASIN, "US"), ("asin", "B0TEST0004", "US"), ("keyword", "lamp", "US")]
+    # 仅让第一条超过 ASIN 有效期，另一条保留。复读不得把旧观测日期写成今天。
+    addr = cache.address(WEB, rev, routing.ASIN, ASIN, "US")
+    item, stamp, _ = store.get(addr[0])
+    store.put(*addr, item, 90 * 86400, fetched_at=stamp - (cache.schedule()[routing.ASIN]+1)*86400)
+    assert refresh.change("competitor", "US", rev, "ensure")["status"] == "queued"
+    drain()
+    assert seen[3:] == [("asin", ASIN, "US")]
+    refresh.change("own", "US", rev, "ensure")
+    refresh.change("own", "US", rev, "stop")
+    assert refresh.change("own", "US", rev, "ensure")["status"] == "stopped"
+    assert not refresh._claim(WEB, time.time())
+    with pytest.raises(ServiceError):
+        refresh.change("competitor", "US", "0"*16, "ensure")
+
+
+def test_market_terms_independent_history_no_change_to_daily_plan(monkeypatch):
+    from app.services.data_gateway import refresh, site_browser, state
+    from app.services.watchlist import market
+    rev = member.connect_browser(WEB, "example", cap=5, actor="admin", on_demand=False, previous="")
+    seen = []
+
+    def lookup(source, session, kind, query, site, shop, check):
+        return ({"provider": "sellersprite", "kind": kind, "query": query, "site": site, "channel": "visible-grid",
+                     "revision": 1, "values": {"monthly_search_volume": 21}}, "example")
+
+    monkeypatch.setattr(site_browser, "lookup", lookup)
+    _test_board(monkeypatch, rev, seen, 10)
+
+    def change(query, action="ensure"):
+        return refresh.change("market", "US", rev, action, query=query)
+
+    def drain(now):
+        with state.db(True) as c:
+            c.execute("UPDATE permissions SET next=0")
+        asyncio.run(refresh.run(refresh._claim(WEB, now)))
+
+    for i, term in enumerate(["lamp", "mat"]):
+        asyncio.run(market.add_market_watch(term, "US", WEB))
+        assert change(term)["status"] == "queued"
+        assert change("other")["job_query"] == term
+        drain(time.time())
+        r = change(term)
+        assert r["complete"] and r["sample"][0]["units"] == (i+1)*10
+        assert r["points"][0]["search_volume"] == 21
+        if not i:
+            plan = change(term, "enable")
+    assert change("lamp")["sample"][0]["units"] == 10
+    assert not refresh._claim(WEB, time.time())
+    drain(plan["due"])
+    assert seen == ["lamp", "mat", "lamp"]
+    assert change("mat")["sample"][0]["units"] == 20
+    assert change("lamp")["points"][0]["total_sales"] == 30
+    assert store.clear(WEB) > 0
+    assert not refresh.get("market", "US", "lamp").get("sample")
+    assert not refresh.get("market", "US", "lamp")["points"]
+    with state.db(True) as c:
+        c.execute("UPDATE web_refresh SET due=? WHERE scope='market'", (time.time() - 10,))
+    assert change("mat")["status"] == "queued"
+    drain(time.time())
+    next_job = refresh._claim(WEB, time.time())
+    assert next_job["query"] == "lamp" and not next_job.get("missing_only")
+    assert not refresh.get("market", "CA", "lamp")["points"]
+    member.connect_browser(WEB, "new", cap=5, actor="admin", on_demand=False, previous=rev)
+    assert not refresh.get("market", "US", "lamp")["points"]
+
+
+def test_dashboard_uses_parent_means_and_category_snapshot(monkeypatch):
+    """本机和 API 大盘共用数据形状，历史、对比组及价格带都要有可核对的数。"""
+    from app.services.data_gateway import refresh
+    from app.services.data_gateway import market_board
+    from app.services.watchlist import market
+
+    rev = member.connect_browser(WEB, "example", cap=5, actor="admin", on_demand=False, previous="")
+    term = "desk lamp"
+    asyncio.run(market.add_market_watch(term, "US", WEB))
+    now = time.time()
+
+    def watch(idx, parent, sales, kind="competitor", site="US"):
+        asin = f"B0DEMO{idx:04d}"
+        asins.add_watch(asin, site, WEB, kind=kind)
+        data = {"asin": asin, "parent_asin": parent, "est_sales_min": 999}
+        if sales is not None:
+            data["parent_units_30d"] = sales
+        assert cache.remember(cache.address(WEB, rev, routing.ASIN, asin, site), {"data": data}, now)
+
+    watch(1, "A", 240, "own")
+    watch(2, "B", 400)
+    watch(3, "B", 400)
+    watch(4, "C", 100)
+    watch(5, "D", None)
+    watch(6, "E", 312)
+    watch(7, "E", 313)
+    watch(8, "F", 333, site="CA")
+    node = "10:255"
+    for day in (1, 0):
+        rows = [{"asin": p, "parent_asin": p, "units": 20-i, "price": 10+i, "rank": i+1, "path": node}
+                for i, p in enumerate("BCDEFG" if day else "GBCDEH")]
+        current = {"rows": rows, "path": node, "choices": [{"path": node, "name": "Lamps", "count": 6}]}
+        assert cache.remember(market_board.address(rev, "US", term), current, now-day*86400)
+        assert cache.remember(market_board.address(rev, "US", node, True), current, now-day*86400)
+
+    r = refresh.get("market", "US", term)
+    assert len(r["points"]) == 2 and r["points"][-1]["total_sales"] == 105
+    assert r["own"] == []  # A 不在有效范围
+    assert [p["value"] for p in r["competitor"]] == [18.5, 17.5]  # B、C、D、E 各一次，使用本榜销量
+    cat = r["category"]
+    assert cat["summary"] == {"count": 6, "avg_price": 12.5, "total_sales": 105}
+    assert sum(b["count"] for b in cat["bands"]) == 6 and sum(b["sales"] or 0 for b in cat["bands"]) == 105
+    assert cat["changes"]["new_entrants"] == ["H"]
+    assert cat["changes"]["movers"] == [{"asin": "G", "from": 6, "to": 1, "diff": -5}]
+    asins.add_watch("B0DEMO0009", "US", WEB)
+    pending = refresh.targets({"scope": "market", "query": term, "site": "US", "rev": rev, "missing_only": True})
+    assert pending == [("volume", term), ("asin", "B0DEMO0009")]
+    member.connect_browser(WEB, "another", cap=5, actor="admin", on_demand=False, previous=rev)
+    other = refresh.get("market", "US", term)
+    assert not other["own"] and not other["competitor"] and "category" not in other
+
+
+def test_market_rank_scope_ignores_fuzzy_cache_and_separates_anchors(http):
+    from app.services.data_gateway import market_board, market_ranks, refresh, state
+    from app.services.selection.source_warehouse import SAMPLE, sample_address
+
+    rev = member.connect_browser(WEB, "test", actor="admin", cap=None, on_demand=False, previous="")
+    term = "desk lamp"
+    stamp = time.time()
+    old = cache.address(WEB, rev, SAMPLE, "legacy", "US")
+    assert cache.remember(old, {"data": [{"rank": 1, "units": 999}]}, stamp,
+                          related=[(*sample_address(rev, term, "US"), {"node": "legacy", "units": 999})])
+    with state.db(True) as c:
+        c.execute("INSERT INTO web_market VALUES(?,?,?,?,?)", ("US", rev, term, "legacy", stamp))
+    initial = refresh.get("market", "US", term)
+    assert "sample" not in initial and initial["points"] == []
+
+    def row(i, title, units, node="50:55", rank=12, **extras):
+        return {"asin": f"B0TEST{i:04d}", "parent_asin": f"P0TEST{i:04d}", "title": title, "price": 20+i,
+                "parent_units_30d": units, "category_name": "Desk Lamps" if node == "50:55" else "Cables",
+                "path": node, "category_rank": rank, **extras}
+
+    items = [
+        row(1, "Desk Lamp white", 100), row(2, "Desk Lamp black", 50, rank=1),
+        row(3, "Cable for desk lamp", 400, node="50:60", rank=2),
+        row(4, "Kitchen lamp", 900, node="70:71"), row(5, "desk lamp twin", 100, parent_asin="P0TEST0001"),
+        row(6, "desk lamp", 900, rank=9), row(7, "Desk Lamp", 110, parent_asin="P0TEST0006", rank=9),
+        row(8, "desk lamp", None, est_sales_min=1000), row(9, "Desk Lamp", 80, rank=12),
+    ]
+    batch = {"items": items, "pages": 2, "scanned": 9, "available": 9}
+    exact = market_ranks.precise(batch, term)
+    assert exact["path"] == "50:55" and len(exact["rows"]) == 4
+    assert cache.remember(market_board.address(rev, "US", term), exact, stamp)
+    anchor = market_ranks.ranked({**batch, "items": items+[row(10, "Reading light", 500, rank=102)]}, "50:55")
+    assert anchor["positions"] == 2
+    assert cache.remember(market_board.address(rev, "US", "50:55", True), anchor, stamp)
+    data = refresh.get("market", "US", term)
+    assert [r["rank"] for r in data["sample"]] == [1, 12, 12]
+    assert [r["units"] for r in data["exact"]["sample"]] == [100, 80, 50]
+    assert data["points"][0]["total_sales"] == 230
+    assert data["category"]["summary"]["total_sales"] == 230
+    assert abs(sum(p["share"] for p in data["sample"]) - 100) < .01
+    assert [p["units"] for p in data["exact"]["related"]] == [400]
+    assert cache.get(old, 3600)[0]["data"][0]["units"] == 999
+    for q in ("empty", "unknown"):
+        assert not refresh.get("market", "US", q).get("sample")
+    assert not refresh.get("market", "DE", term).get("sample")
+    args = {"scope": "market", "revision": rev, "site": "US", "query": term, "action": "ensure"}
+    url = "/api/data-sources/refresh"
+    assert http.post(url, json={**args, "category_path": "10:11"}).status_code == 409
+    assert http.post(url, json={**args, "category_path": "50:60", "action": "run"}).status_code == 422
+    other = http.post(url, json={**args, "category_path": "50:60"}).json()
+    assert other["node_id"] == "60" and other["status"] == "queued"
+    assert not other.get("sample") and other["exact"]["category"]["summary"]["total_sales"] == 400
+
+
+def test_rank_path_and_keyword_ambiguity():
+    from app.services.data_gateway import market_ranks, sprite_rank
+
+    meta = {"paths": [["10", "Office"], ["10:11", "Home Light"]],
+            "ranks": [["10", "5", "Office"], ["11", "1,010", "Desk Lamps"]]}
+    assert sprite_rank.detail(meta, "US") == {"path": "10:11", "category_name": "Desk Lamps", "category_rank": 1010}
+    assert "category_rank" not in sprite_rank.detail({**meta, "ranks": meta["ranks"][:1]}, "US")
+    assert not sprite_rank.detail({**meta, "paths": [["10:11?url=X", "Unknown"]]}, "US")
+    rows = [{"title": "Desk Lamp", "asin": f"B0TEST{i:04d}", "parent_asin": f"P0TEST{i:04d}",
+             "parent_units_30d": 90, "path": p, "category_rank": 8, "category_name": "Lighting"}
+            for i, p in enumerate(("10:11", "10:12"))]
+    assert not market_ranks.precise({"items": rows}, "desk lamp")["path"]
+    with pytest.raises(ServiceError):
+        market_ranks.precise({"items": rows}, "desk chair")
+    with pytest.raises(ServiceError):
+        market_ranks.ranked({"items": rows}, "10:13")
+
+
+def test_same_category_accessories_keep_real_rank_and_do_not_affect_shares():
+    from app.services.data_gateway import market_board, market_ranks
+
+    node = "1:2"
+    rows = [
+        {"title": title, "category_name": "Outdoor Cameras", "path": node, "rank": rank, "bsr": rank,
+         "asin": f"B0DEMO{rank:04d}", "parent_asin": f"P0DEMO{rank:04d}", "units": sales, "price": price}
+        for rank, title, sales, price in [
+            (1, "Outdoor Camera with Solar Panel", 100, 20),
+            (2, "Tree Mount for Outdoor Camera", 900, 2),
+            (4, "Camera Mount", 400, 10),
+            (5, "Outdoor Camera", 300, None),
+            (6, "SD Card Reader", 300, 10),
+        ]
+    ]
+    panel = market_board._panel([({"path": node, "rows": rows}, time.time())],
+                                {"own": {"B0DEMO0002"}, "competitor": {"P0DEMO0005"}}, {}, node)
+    assert [r["rank"] for r in panel["sample"]] == [1, 5]
+    assert [r["share"] for r in panel["sample"]] == [25, 75]
+    assert not panel["own"] and panel["competitor"][0]["value"] == 300
+    assert [r["bsr"] for r in panel["related"]] == [2, 4, 6]
+    assert [r["sales"] for r in panel["category"]["bands"]] == [100, 300]
+    assert panel["category"]["bands"][1]["label"] == "未标价"
+    assert panel["category"]["summary"]["avg_price"] == 20
+    assert [r["rank"] for r in market_ranks.split({"rows": rows}, node)[0]] == [1, 2]
+    assert not market_ranks._accessory({"category_name": "Camera Mounts", "title": "Tree Mount for Camera"})
+
+
+@pytest.mark.skipif(os.getenv("IVYEA_TEST_BROWSER") != "1", reason="需显式启用本机 Chromium 验收")
+def test_rank_detail_is_bound_to_its_product_and_site():
+    from app.services.data_gateway import site_browser, sprite_rank, sprite_research
+
+    with site_browser.window(WEB) as page:
+        page.set_content("""
+          <table><thead><tr><th>产品信息</th><th>销量(父)</th></tr></thead>
+          <tbody>
+            <tr><td>Desk Lamp<br>ASIN: B0TEST0001<br>父ASIN: P0TEST0001</td><td>131</td></tr>
+            <tr><td colspan="2">
+              <a href="https://www.sellersprite.com/v3/product-research?market=US&amp;nodeIdPaths=%5B%2210%3A12%22%5D&amp;monthName=bsr_sales_nearly">Lighting</a>
+              <div class="product-rank">
+                <div>#3 in Lighting<a href="https://www.amazon.com/gp/bestsellers/home/10"> </a></div>
+                <div>#19 in Desk Lamps<a href="https://www.amazon.com/gp/bestsellers/home/12"> </a></div>
+                <div>#1 in Desk Lamps<a href="https://www.amazon.ca/gp/bestsellers/home/12"> </a></div>
+              </div>
+            </td></tr>
+            <tr><td>Desk Lamp 2<br>ASIN: B0TEST0002<br>父ASIN: P0TEST0002</td><td>999</td></tr>
+          </tbody></table>""")
+        raw = sprite_research._raw(page, sprite_rank._GRID, site="US", domain="amazon.com")
+        a, b = sprite_research._items(raw, "US", sprite_rank.detail)
+        assert a["path"] == "10:12" and a["category_rank"] == 19
+        assert a["parent_units_30d"] == 131 and "path" not in b
+        assert all("__detail" not in r for r in sprite_research._raw(page))
+        page.locator("tr:nth-child(2) .product-rank").evaluate("e=>e.parentNode.parentNode.remove()")
+        rows = sprite_research._raw(page, sprite_rank._GRID, site="US", domain="amazon.com")
+        assert not any(r.get("__detail") for r in rows)
+
+def test_verified_login_continuity_and_no_cross_account_reads(http, monkeypatch):
+    import json
+    from app.services.data_gateway import performance, state, store_scope
+    from app.services.bi import sync
+    monkeypatch.setattr(sync, "currency", lambda: "CNY")
+
+    def login(user, rev, nonce):
+        jar = [{"domain": "erp.lingxing.com", "name": name, "value": value} for name, value in
+               [("uid", user), ("company_id", "9"), ("token", nonce)]]
+        return member.connect_browser(LX, json.dumps({"storage": {"cookies": jar}}), actor="admin",
+                                      cap=None, on_demand=False, previous=rev)
+    first = login("1", "", "alpha")
+    d = "2026-01-04"
+    performance.save(first, "CNY", d, d, [{"country": "US", "shop": "test-US", "day": d, "asin": ASIN, "amount": 83}])
+    with state.db(True) as c:
+        c.execute("INSERT INTO web_bi_days VALUES(?,?)", (first, d))
+        c.execute("INSERT INTO web_refresh(scope,site,source,rev,enabled) VALUES('performance','',?,?,1)", (LX, first))
+    from app.services.data_gateway import refresh
+    with state.db(True) as c:
+        c.execute("UPDATE permissions SET enabled=0 WHERE source=?", (LX,))
+        c.execute("UPDATE web_refresh SET status='queued' WHERE rev=?", (first,))
+    assert refresh._claim(LX, time.time()) is None
+    assert login("1", first, "beta") == first
+    result = store_scope.bi({"source": "web", "start": d, "end": d})
+    assert result["totals"]["amount"] == 83
+    second = login("2", first, "gamma")
+    assert second != first and not performance.snapshot(second, "CNY")
+    with state.db() as c:
+        assert not c.execute("SELECT 1 FROM web_refresh").fetchone()
+    assert login("1", second, "delta") == first
+    with state.db() as c:
+        assert c.execute("SELECT enabled FROM web_refresh WHERE rev=?", (first,)).fetchone()[0]
+        assert c.execute("SELECT day FROM web_bi_days WHERE rev=?", (first,)).fetchone()[0] == d
+    for invalid in ("not-one", "2", "1,-5"):
+        with pytest.raises(ServiceError):
+            store_scope.resolve({"source": "web", "sids": invalid})
+
+
+def test_store_preference_shared_with_tools(http):
+    from app.services.data_gateway import store_scope
+    path = "/api/data-sources/store-preference"
+    for source in ("web", "api"):
+        assert http.post(path, json={"source": source}).json() == {"source": source}
+        result = http.get(path)
+        assert result.json()["source"] == source == store_scope.preferred({"email": "admin"})
+        assert "no-store" in result.headers["cache-control"]
+    assert http.post(path, json={"source": "other"}).status_code == 422
+
+
+def test_profit_cards_include_unassigned_costs_once_per_shop_and_currency():
+    from app.services.data_gateway import store_boards
+
+    base = {"shop": "示例", "site": "US", "currency": "USD", "sales": 0, "ads_cost": 0}
+    profit = store_boards._profit({"fetched": 1, "rows": [
+        {**base, "asin": ASIN, "sales": 100, "ads_cost": 10, "profit": 20},
+        {**base, "msku": "A", "profit": -12.34},
+        {**base, "msku": "B", "asin": "", "sales": 100, "ads_cost": 15, "profit": -9.66},
+        {**base, "currency": "CAD", "msku": "C", "profit": -3.25},
+        {**base, "shop": "示例二", "sales": None, "profit": -1},
+    ]})
+    usd, cad, other = profit["stores"]
+    assert (usd["profit"], usd["margin"], usd["tacos"], usd["without_asin"]) == (-2, -.01, .125, 2)
+    assert (cad["asins"], cad["profit"], cad["margin"], cad["tacos"]) == (0, -3.25, None, None)
+    assert other["sales"] is None and other["profit"] == -1
+    assert profit["summary"] == {"asins": 1, "losing": 0, "stores": 3}
+    assert profit["without_asin"] == 4 and profit["rows"][0]["profit"] == 20
+
+
+@pytest.mark.parametrize("phase", ["queued", "running", "locked", "replaced"])
+def test_paired_task_stop_rechecked_before_poll_and_finish(env, http, phase):
+    from app.services.data_gateway import refresh
+
+    member.configure(WEB, enabled=True, node=env.node["id"], cap=None, approved=True, actor="admin", on_demand=True)
+    key = {"scope": "paired_asin", "site": "US", "revision": member.permission(WEB)["rev"]}
+    submit = {**key, "action": "paired_batch", "items": [ASIN]}
+    assert http.post("/api/data-sources/refresh", json=submit).json()["status"] == "queued"
+
+    async def run():
+        runner = asyncio.create_task(refresh.run(refresh._claim(WEB, time.time())))
+        for _ in range(100):
+            tasks = queue.list_tasks(limit=1)
+            if tasks:
+                break
+            await asyncio.sleep(.01)
+        task, = tasks
+        if phase != "queued":
+            claimed = desk._claim(env.node)
+            assert set(claimed["params"]) == {"site", "kind", "query", "expires"}
+            desk.report(env.node, task["id"], "start", {})
+        if phase == "locked":
+            for locked in (True, False):
+                desk.hello(env.node, {"types": ["member.sellersprite"], "member_scopes": ["sellersprite:asin:US"],
+                                      "locked": locked})
+        else:
+            refresh.change(**key, action="stop")
+            if phase == "replaced":
+                refresh.change(**submit, actor="admin")
+        if phase == "queued":
+            assert desk._claim(env.node) is None
+        else:
+            done(env, task)
+        assert desk.detail(task["id"])["status"] == "cancelled"
+        assert desk.detail(task["id"])["result"] is None
+        await asyncio.wait_for(runner, 3)
+        assert not store.get(cache.address(WEB, key["revision"], routing.ASIN, ASIN, "US")[0])
+        assert member.permission(WEB)["enabled"]
+
+    asyncio.run(run())
+
+
+def test_paired_stop_after_reservation_prevents_enqueue(env, http, monkeypatch):
+    from app.services.data_gateway import refresh
+
+    member.configure(WEB, enabled=True, node=env.node["id"], cap=None, approved=True, actor="admin", on_demand=True)
+    key = {"scope": "paired_asin", "site": "US", "revision": member.permission(WEB)["rev"]}
+    body = {**key, "action": "paired_batch", "items": [ASIN]}
+    assert http.post("/api/data-sources/refresh", json=body).json()["status"] == "queued"
+    reserve = member._reserve
+
+    def interrupt(*args):
+        claim_id = reserve(*args)
+        refresh.change(**key, action="stop")
+        return claim_id
+
+    monkeypatch.setattr(member, "_reserve", interrupt)
+    asyncio.run(refresh.run(refresh._claim(WEB, time.time())))
+    assert refresh.get("paired_asin", "US")["status"] == "stopped"
+    assert not queue.list_tasks(limit=1)
+    assert member.permission(WEB)["enabled"]
+
+
+def test_paired_assignment_expires_with_batch_and_requires_dispatch(env, http, monkeypatch):
+    from app.services.data_gateway import refresh, sprite_batch, state
+
+    member.configure(WEB, enabled=True, node=env.node["id"], cap=None, approved=True, actor="admin", on_demand=True)
+    rev = member.permission(WEB)["rev"]
+    body = {"scope": "paired_asin", "site": "US", "revision": rev, "action": "paired_batch", "items": [ASIN]}
+    monkeypatch.setattr(sprite_batch, "LIFETIME", 30)
+    assert http.post("/api/data-sources/refresh", json=body).json()["status"] == "queued"
+
+    async def run():
+        job = refresh._claim(WEB, time.time())
+        runner = asyncio.create_task(refresh.run(job))
+        for _ in range(100):
+            tasks = queue.list_tasks(limit=1)
+            if tasks:
+                break
+            await asyncio.sleep(.01)
+        task, = tasks
+        assert task["params"]["expires"] == int(job["batch"]["start"] + 30)
+        with state.db(True) as c:
+            c.execute("UPDATE dispatch SET status='cancelled' WHERE task=?", (task["id"],))
+        assert desk._claim(env.node) is None
+        assert desk.detail(task["id"])["status"] == "cancelled"
+        await asyncio.wait_for(runner, 3)
+        assert not store.get(cache.address(WEB, rev, routing.ASIN, ASIN, "US")[0])
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("kind,query", [("reverse", ASIN), ("mining", "bag"), ("rivals", "bag"), ("category", "11:22")])
+def test_paired_table_protocol(env, http, kind, query, monkeypatch):
+    from app.services.data_gateway import refresh
+
+    scope = "paired_" + kind
+    key = {"scope": scope, "site": "US"}
+    member.configure(WEB, enabled=True, node=env.node["id"], cap=None, approved=True, actor="admin", on_demand=True)
+    body = {**key, "revision": member.permission(WEB)["rev"], "action": "paired_batch", "items": [query]}
+    url = "/api/data-sources/refresh"
+    assert http.post(url, json=body).status_code in {409, 422}  # original single-item scopes
+    desk.hello(env.node, {"types": ["member.sellersprite"], "member_scopes": [f"sellersprite:{kind}:US"]})
+    assert http.post(url, json={**body, "items": [query, query]}).status_code == 422
+    assert http.post(url, json=body).json()["status"] == "queued"
+    rows = ([{"keyword": "bag", "search_volume": 0}, {"keyword": "bags", "search_volume": None}]
+            if kind in ("reverse", "mining") else
+            [{"asin": ASIN, "parent_asin": "B0TEST0001", "parent_units_30d": 35, "path": "11:22", "category_rank": 2}])
+    result = {"provider": "sellersprite", "kind": kind, "site": "US", "query": query, "revision": 1,
+              "count": len(rows), "scanned": len(rows), "available": len(rows), "pages": 1}
+
+    async def run():
+        worker = asyncio.create_task(refresh.run(refresh._claim(WEB, time.time())))
+        task = await claim(env)
+        tid = task["id"]
+        assert task["params"]["kind"] == kind
+        assert task["params"]["expires"] > time.time() + 600
+        def page(offset, values):
+            return desk.report(env.node, tid, "sprite_rows", {"offset": offset, "rows": values})
+
+        with pytest.raises(desk.DeskError):
+            page(0, rows)
+        desk.report(env.node, tid, "sprite_progress", {"scanned": len(rows), "available": len(rows)})
+        with pytest.raises(desk.DeskError):
+            desk.report(env.node, tid, "sprite_progress", {"scanned": len(rows), "available": len(rows)+1})
+        for invalid in ({"cookie": "discard"}, {**rows[0], "unknown": 42}):
+            with pytest.raises(desk.DeskError):
+                page(0, [invalid])
+        assert page(0, rows)["accepted"] == len(rows)
+        with pytest.raises(desk.DeskError):
+            page(0, rows)
+        with pytest.raises(desk.DeskError):
+            page(len(rows), rows)
+        for bad in (dict(result, site="CA"), dict(result, count=500), dict(result, scanned=True)):
+            with pytest.raises(desk.DeskError):
+                desk.finish(env.node, tid, True, bad)
+        assert desk.finish(env.node, tid, True, result)["status"] == "done"
+        await worker
+        assert "rows" not in desk.detail(tid)["result"]
+
+    asyncio.run(run())
+    plan = http.get(url, params=key).json()
+    assert plan["status"] == "done" and plan["job_query"] == query and "snapshot" not in plan
+    saved = http.get(url, params={**key, "query": query}).json()["snapshot"]
+    assert saved["rows"] == rows and saved["count"] == len(rows)
+    member.configure(WEB, enabled=False, node=env.node["id"], cap=None, approved=False, actor="admin")
+    assert http.get(url, params={**key, "query": query}).status_code in {403, 409}
+
+
+@pytest.mark.parametrize("stop", [False, True])
+def test_paired_sprite_companion_roundtrip(http, monkeypatch, stop):
+    """真实节点 HTTP 与电脑端执行程序；只替换 Windows 锁屏及会员网页读取。"""
+    import sprite_node
+    from app.services.data_gateway import refresh, sprite_wire
+
+    url = "/api/data-sources/refresh"
+    issued = queue.add_node("synthetic paired table")
+    sent = []
+
+    def post(path, body):
+        sent.append(body)
+        response = http.post("/api/desk-node/" + path, json=body,
+                             headers={"Authorization": "Bearer " + issued["token"]})
+        assert response.is_success, response.status_code
+        return response.json()
+
+    post("hello", {"types": ["member.sellersprite"], "locked": False, "member_scopes": ["sellersprite:reverse:US"]})
+    member.configure(WEB, enabled=True, node=issued["node"]["id"], cap=None,
+                     approved=True, actor="admin", on_demand=True)
+    fields = {"site": "US", "scope": "paired_reverse"}
+    key = {**fields, "revision": member.permission(WEB)["rev"]}
+    assert http.post(url, json={**key, "action": "paired_batch", "items": [ASIN]}).json()["status"] == "queued"
+    storage = {"cookies": ["synthetic_not_for_transmission"]}
+
+    def collect(local_storage, params, check, progress):
+        assert local_storage is storage
+        check()
+        progress(100, 800)
+        assert "100 / 800" in http.get(url, params=fields).json()["detail"]
+        if stop:
+            assert http.post(url, json={**key, "action": "stop"}).json()["status"] == "stopped"
+        if not stop:
+            for i in range(2, 9):
+                progress(i * 100, 800)
+        return [{"keyword": "bag " + str(i), "search_volume": i, "raw": storage} for i in range(800)], 800, 800, 8
+
+    monkeypatch.setattr(sprite_node, "collect", collect)
+    monkeypatch.setattr(sprite_node, "unlocked", lambda: True)
+    monkeypatch.setattr(sprite_node.psutil, "virtual_memory", lambda: SimpleNamespace(available=2**30))
+
+    async def run():
+        worker = asyncio.create_task(refresh.run(refresh._claim(WEB, time.time())))
+        await asyncio.sleep(0)
+        task = post("poll?wait=0", {})["task"]
+        if stop:
+            with pytest.raises(ServiceError):
+                sprite_node.execute(post, task, "US", storage, lambda _: "YES")
+        else:
+            sprite_node.execute(post, task, "US", storage, lambda _: "YES")
+        await worker
+        assert task["id"] not in sprite_wire._pending and task["id"] not in sprite_wire._coverage
+        assert "synthetic_not_for_transmission" not in str(sent)
+        assert member.permission(WEB)["enabled"]
+
+    asyncio.run(run())
+    response = http.get(url, params={**fields, "query": ASIN})
+    if stop:
+        assert response.status_code == 404
+    else:
+        assert sum(p.get("kind") == "sprite_rows" for p in sent) == 25
+        snapshot = response.json()["snapshot"]
+        assert len(snapshot["rows"]) == 800 and snapshot["pages"] == 8 and snapshot["complete"]
+        assert snapshot["rows"][-1] == {"keyword": "bag 799", "search_volume": 799}
+
+
+def test_paired_node_native_login_pumps_browser(monkeypatch):
+    import sprite_node
+
+    waits = []
+    page = SimpleNamespace(goto=lambda *a, **kw: None, wait_for_timeout=waits.append)
+    monkeypatch.setattr(sprite_node, "unlocked", lambda: True)
+    monkeypatch.setattr(member.site_browser, "view", lambda *a: {"ready": len(waits) > 1})
+    monkeypatch.setattr(member.site_browser, "authorize", lambda *a: '{"storage":{"cookies":[]}}')
+    assert sprite_node.login(page) == {"cookies": []} and len(waits) == 2
+    monkeypatch.setattr(sprite_node, "unlocked", lambda: False)
+    with pytest.raises(ServiceError):
+        sprite_node.login(page)
+
+
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_paired_mining_requires_all_pages(monkeypatch, interrupted):
+    from contextlib import nullcontext
+    from app.services.data_gateway import sprite_terms
+    import sprite_node
+
+    class Page:
+        index = 0
+
+        def goto(self, *a, **kw):
+            pass
+
+        def fill(self, value):
+            assert value == "bag"
+
+        def input_value(self, **kw):
+            return "bag"
+
+        def click(self):
+            self.index += 1
+
+        def wait_for_timeout(self, ms):
+            pass
+
+        def evaluate(self, script):
+            i = self.index
+            if i:
+                return {"bounds": [i, i, 2], "rows": [{"term": "bag" if i == 1 else "bags", "volume": str(i)}]}
+
+        def locator(self, selector):
+            return self
+
+        def count(self):
+            return 0 if interrupted else 1
+
+        def request_gc(self):
+            pass
+
+    page = Page()
+    page.first = page
+    monkeypatch.setattr(member.site_browser, "window", lambda *a, **kw: nullcontext(page))
+    monkeypatch.setattr(member.site_browser, "_QueryPage", lambda *a: page)
+    monkeypatch.setattr(member.site_browser, "check_page_capacity", lambda: None)
+    monkeypatch.setattr(sprite_terms.web_query, "_controls", lambda *a: (page, page))
+    monkeypatch.setattr(sprite_terms.web_query, "_sprite_guard", lambda *a, **kw: False)
+    monkeypatch.setattr(sprite_terms.web_query, "wait_for_sprite", lambda *a: None)
+    args = ({}, {"kind": "mining", "query": "bag", "site": "US"}, lambda: None, lambda *a: None)
+    if interrupted:
+        with pytest.raises(ServiceError):
+            sprite_node.collect(*args)
+    else:
+        rows, scanned, available, pages = sprite_node.collect(*args)
+        assert scanned == available == pages == 2 and [row["search_volume"] for row in rows] == [1, 2]
+
+
+def test_paired_table_restart_rejects_orphaned_node(env, http):
+    from app.services.data_gateway import refresh, sprite_wire
+
+    desk.hello(env.node, {"types": ["member.sellersprite"], "member_scopes": ["sellersprite:reverse:US"]})
+    member.configure(WEB, enabled=True, node=env.node["id"], cap=None, approved=True, actor="admin", on_demand=True)
+    key = {"scope": "paired_reverse", "site": "US", "revision": member.permission(WEB)["rev"]}
+    body = {**key, "action": "paired_batch", "items": [ASIN]}
+    assert http.post("/api/data-sources/refresh", json=body).json()["status"] == "queued"
+
+    async def run():
+        worker = asyncio.create_task(refresh.run(refresh._claim(WEB, time.time())))
+        task = await claim(env)
+        tid = task["id"]
+        desk.report(env.node, tid, "sprite_progress", {"scanned": 1, "available": 2})
+        sprite_wire.discard(tid)  # 模拟重启丢失分片
+        assert desk.report(env.node, tid, "sprite_progress", {"scanned": 2, "available": 2})["cancel"]
+        await worker
+        assert not sprite_wire.registered(tid) and desk.detail(tid)["status"] == "cancelled"
+        assert not store.get(cache.address(WEB, key["revision"], key["scope"], ASIN, "US")[0])
+
+    asyncio.run(run())

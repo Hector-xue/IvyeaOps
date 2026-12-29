@@ -1,7 +1,7 @@
 ﻿# IvyeaOps 一键安装（Windows / PowerShell 5.1+）
 #
 # 做的事：
-#   1. 自动检测 Python 3.9+ 和 Node 18+；缺失则用 winget 自动安装
+#   1. 自动检测 Python 3.9+ 和源码构建所需的 Node；缺失则用 winget 自动安装
 #   2. 创建独立虚拟环境 server\.venv 并安装后端依赖
 #   3. 构建前端
 #   4. 生成 server\.env（随机密钥 + 管理员密码哈希；密码留空则自动生成并显示）
@@ -15,7 +15,21 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
-Set-Location $RepoRoot
+$ExistingData = Join-Path $RepoRoot "data"
+if ($env:IVYEA_OPS_DATA_DIR -or $env:IVYEA_OPS_ROOT -or
+    (Test-Path -LiteralPath (Join-Path $RepoRoot "server\.env")) -or
+    ((Test-Path -LiteralPath $ExistingData) -and
+     ((Get-Item -Force -LiteralPath $ExistingData).Attributes -band [IO.FileAttributes]::ReparsePoint -or
+      @(Get-ChildItem -LiteralPath $ExistingData -Force).Count))) {
+    throw "Existing installation. In-place upgrades are blocked. See docs/UPGRADE.md."
+}
+$Generation = Join-Path $RepoRoot "docs\data-generation.txt"
+if ((Test-Path -LiteralPath (Join-Path $RepoRoot "VERSION")) -and
+    (!(Test-Path -LiteralPath $Generation -PathType Leaf) -or
+     ((Get-Content -LiteralPath $Generation -Raw).Trim() -cne "ivyea-generation-v3"))) {
+    throw "Missing data generation protocol."
+}
+Set-Location -LiteralPath $RepoRoot
 
 function Write-Info($msg) { Write-Host "[IvyeaOps] $msg" -ForegroundColor Green }
 function Write-Warn($msg) { Write-Host "[IvyeaOps] 注意: $msg" -ForegroundColor Yellow }
@@ -46,14 +60,37 @@ function Find-Python {
 function Find-Node {
     if (-not (Test-Cmd "node")) { return $false }
     try {
-        $v = & node --version 2>&1
-        if ($v -match "v(\d+)" -and [int]$Matches[1] -ge 18) { return $true }
+        $v = & node --version 2>$null
+        if ($LASTEXITCODE -eq 0 -and $v -is [string] -and $v -match '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
+            $major = [int]$Matches[1]
+            $minor = [int]$Matches[2]
+            if (-not ($major -ge 22 -or ($major -eq 20 -and $minor -ge 19))) { return $false }
+            if (-not (Test-Cmd "npm")) { return $false }
+            $npmVersion = & npm --version 2>$null
+            return ($LASTEXITCODE -eq 0 -and $npmVersion -is [string] -and $npmVersion -match '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$')
+        }
     } catch {}
     return $false
 }
 
+# npm ci 清空 node_modules，构建会清理 dist。先检查父目录，避免跟随链接和 junction。
+function Assert-LocalClientPaths {
+    foreach ($relative in @("client", "client\node_modules", "client\dist", "client\dist\assets", "client\dist\index.html")) {
+        $path = Join-Path $RepoRoot $relative
+        try {
+            $attributes = [System.IO.File]::GetAttributes($path)
+        } catch [System.IO.FileNotFoundException], [System.IO.DirectoryNotFoundException] {
+            continue
+        }
+        if ($attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+            throw "拒绝写入重解析点 $relative。请使用独立工作副本和本地目录，保留共享目标。"
+        }
+    }
+}
+Assert-LocalClientPaths
+
 # 预构建发行包已自带 client\dist —— 此时完全不需要 Node/npm 与前端构建。
-$HasPrebuilt = Test-Path "$RepoRoot\client\dist\index.html"
+$HasPrebuilt = (-not (Test-Path -LiteralPath "$RepoRoot\.git")) -and (Test-Path -LiteralPath "$RepoRoot\client\dist\index.html" -PathType Leaf)
 
 # ── 1. 自动检测 / 安装运行环境 ────────────────────────────────────────────────
 Write-Info "检测运行环境..."
@@ -74,13 +111,13 @@ if (-not $Python) {
 }
 
 if (-not $HasPrebuilt -and -not (Find-Node)) {
-    if ($HasWinget) {
-        Write-Warn "未检测到 Node.js 18+，正在用 winget 自动安装（约 1-2 分钟）..."
+    if ($HasWinget -and -not (Test-Cmd "node")) {
+        Write-Warn "未检测到 Node.js，正在用 winget 自动安装（约 1-2 分钟）..."
         winget install -e --id OpenJS.NodeJS.LTS --accept-source-agreements --accept-package-agreements
         Refresh-Path
     }
     if (-not (Find-Node)) {
-        Write-Fail "需要 Node.js 18+。请从 https://nodejs.org/ 安装，重开终端后重试。"
+        Write-Fail "源码构建需要 Node.js 20.19 以上的 20.x 或 22 及以上版本和 npm，建议使用维护中的 LTS。请从 https://nodejs.org/ 安装，重开终端后重试。"
     }
 }
 
@@ -120,25 +157,39 @@ if (-not (Test-Path $VenvPy)) { Write-Fail "创建虚拟环境失败。" }
 $Wheelhouse = "$RepoRoot\server\vendor\wheels"
 $HasWheelhouse = (Test-Path $Wheelhouse) -and [bool](Get-ChildItem -Path $Wheelhouse -Filter "*.whl" -ErrorAction SilentlyContinue | Select-Object -First 1)
 $PyTag = & $VenvPy -c "import sys; print(f'cp{sys.version_info.major}{sys.version_info.minor}')"
-$CanUseWheelhouse = $HasWheelhouse -and ($PyTag -eq "cp312")
-
-if ($CanUseWheelhouse) {
-    Write-Info "  检测到预置 Windows 后端依赖包（$PyTag）——优先离线安装。"
-    & $VenvPy -m pip install -q --no-index --find-links "$Wheelhouse" -r "$RepoRoot\server\requirements.txt"
-    if ($LASTEXITCODE -ne 0) {
-        Write-Warn "离线依赖安装失败，回退在线 pip 安装。"
-        & $VenvPy -m pip install -q @PipMirror --upgrade pip
-        & $VenvPy -m pip install -q @PipMirror -r "$RepoRoot\server\requirements.txt"
+$WheelPlatform = & $VenvPy -IB -c "import sysconfig; print(sysconfig.get_platform())"
+$Locked = $PyTag -eq "cp312" -and $WheelPlatform -eq "win-amd64"
+if ($Locked) {
+    $Feed = @()
+    if ($HasWheelhouse) {
+        Write-Info "  使用预置 Windows x64 依赖包和哈希锁。"
+        $Feed = @("--no-index", "--find-links", $Wheelhouse)
+    } else {
+        $Feed = $PipMirror
     }
+    # CPython 3.12 的 ensurepip 可能仍为 25.0.1。先校验安装工具，离线包缺件时停止。
+    $PipSource = @()
+    if ($HasWheelhouse) {
+        $PipSource = @("--offline", "$Wheelhouse\bootstrap")
+    } elseif ($useCN) {
+        $PipSource = @("--mirror")
+    }
+    & $VenvPy -IB "$RepoRoot\scripts\windows_pip.py" --install "$RepoRoot\server\.venv" @PipSource
+    if ($LASTEXITCODE -ne 0) { Write-Fail "pip 安装工具无法获取或校验失败，已停止安装。" }
+    & $VenvPy -m pip install -q @Feed --only-binary=:all: --require-hashes -r "$RepoRoot\server\locks\windows-312.txt"
+    if ($LASTEXITCODE -ne 0) { Write-Fail "依赖锁或安装包校验失败，已停止安装。" }
+    & $VenvPy -m pip install -q --no-index -r "$RepoRoot\server\requirements.txt"
 } else {
-    if ($HasWheelhouse) { Write-Warn "预置依赖包面向 Python 3.12，当前为 $PyTag —— 将在线安装后端依赖。" }
+    if ($HasWheelhouse) { Write-Warn "预置依赖包面向 Windows x64 Python 3.12，当前为 $PyTag $WheelPlatform，将在线安装后端依赖。" }
     & $VenvPy -m pip install -q @PipMirror --upgrade pip
     & $VenvPy -m pip install -q @PipMirror -r "$RepoRoot\server\requirements.txt"
 }
 if ($LASTEXITCODE -ne 0) { Write-Fail "后端依赖安装失败。请检查网络、Python 版本或磁盘空间后重试。" }
+& $VenvPy -IB "$RepoRoot\server\app\core\browser_driver.py"
+if ($LASTEXITCODE -ne 0) { Write-Fail "随包网页登录驱动启动失败。" }
 Write-Info "  后端依赖已装进 server\.venv。"
 # 工作台独立登录窗口优先用系统浏览器。仅在找不到 Edge 和 Chrome 时随安装准备。
-& $VenvPy -c "import sys; sys.path.insert(0, sys.argv[1]); from app.services.listing.scrape import _browser_bin; sys.exit(0 if _browser_bin() else 1)" "$RepoRoot\server"
+& $VenvPy -c "import sys; sys.path.insert(0, sys.argv[1]); from app.core.browser_path import _browser_bin; sys.exit(0 if _browser_bin() else 1)" "$RepoRoot\server"
 if ($LASTEXITCODE -ne 0) {
     & $VenvPy -m playwright install --no-shell chromium
     if ($LASTEXITCODE -ne 0) { Write-Warn "未能准备网页登录浏览器，接口授权仍可使用。" }
@@ -147,7 +198,7 @@ if ($LASTEXITCODE -ne 0) {
 # ── 3. 前端构建（预构建包已自带 dist 则整段跳过）──────────────────────────────
 if (-not $HasPrebuilt) {
 Write-Info "构建前端..."
-Set-Location "$RepoRoot\client"
+Set-Location -LiteralPath "$RepoRoot\client"
 # 关键修复：
 #  · 不要 --silent —— 它会吞掉 npm 的安装/构建错误，正是“看起来装好了其实没构建”的根因。
 #  · NODE_ENV=development —— 确保安装 devDependencies（vite/tsc）。不用 --include=dev flag：
@@ -155,12 +206,14 @@ Set-Location "$RepoRoot\client"
 #    留下残缺 node_modules）；用环境变量等效且更稳。
 #  · 逐步检查退出码 + 最后校验 dist\index.html，绝不再谎报成功。
 $env:NODE_ENV = "development"
-& npm install --no-audit --no-fund @NpmMirror
-if ($LASTEXITCODE -ne 0) { Set-Location $RepoRoot; Write-Fail "前端依赖安装失败（npm install）。常见：npm 镜像/网络不通、磁盘空间不足。修复后重跑安装。" }
+Assert-LocalClientPaths
+& npm ci --no-audit --no-fund @NpmMirror
+if ($LASTEXITCODE -ne 0) { Set-Location -LiteralPath $RepoRoot; Write-Fail "前端依赖安装失败（npm ci）。常见：npm 镜像/网络不通、磁盘空间不足。修复后重跑安装。" }
+Assert-LocalClientPaths
 & npm run build
-if ($LASTEXITCODE -ne 0) { Set-Location $RepoRoot; Write-Fail "前端构建失败。若提示 'tsc/vite 不是内部或外部命令'，多为 devDependencies 未装全。请在 client 目录手动执行：npm install --include=dev 然后 npm run build" }
-if (-not (Test-Path "$RepoRoot\client\dist\index.html")) { Set-Location $RepoRoot; Write-Fail "前端构建未产出 client\dist\index.html —— 详见上方报错。控制台首页会因此 404。" }
-Set-Location $RepoRoot
+if ($LASTEXITCODE -ne 0) { Set-Location -LiteralPath $RepoRoot; Write-Fail "前端构建失败。若提示 'tsc/vite 不是内部或外部命令'，多为 devDependencies 未装全。请检查依赖安装日志后重试安装脚本" }
+if (-not (Test-Path -LiteralPath "$RepoRoot\client\dist\index.html" -PathType Leaf)) { Set-Location -LiteralPath $RepoRoot; Write-Fail "前端构建未产出 client\dist\index.html —— 详见上方报错。控制台首页会因此 404。" }
+Set-Location -LiteralPath $RepoRoot
 Write-Info "  前端已构建到 client\dist。"
 } else {
     Write-Info "  使用预构建前端 client\dist（已跳过 Node 与前端构建）。"
@@ -177,14 +230,17 @@ if (Test-Path $EnvFile) {
     Write-Host ""
     Write-Host "  设置网页管理员密码（直接回车 = 自动随机生成并显示）。"
     $SecurePw = Read-Host "  管理员密码" -AsSecureString
-    $Pw = [System.Runtime.InteropServices.Marshal]::PtrToStringAuto(
-        [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($SecurePw))
+    $Bstr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($SecurePw)
+    try { $Pw = [System.Runtime.InteropServices.Marshal]::PtrToStringBSTR($Bstr) }
+    finally { [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($Bstr) }
     $Generated = $false
     if ([string]::IsNullOrWhiteSpace($Pw)) {
         $Pw = & $VenvPy -c "import secrets; print(secrets.token_urlsafe(9))"
         $Generated = $true
     }
-    $PwHash = & $VenvPy -c "import bcrypt,sys; print(bcrypt.hashpw(sys.argv[1].encode(), bcrypt.gensalt()).decode())" $Pw
+    $PwBytes = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Pw))
+    $PwHash = $PwBytes | & $VenvPy -c "import base64,bcrypt,sys; print(bcrypt.hashpw(base64.b64decode(sys.stdin.buffer.read().decode('utf-8-sig').strip(), validate=True), bcrypt.gensalt()).decode())"
+    if ($LASTEXITCODE -ne 0 -or !$PwHash) { Write-Fail "Password setup failed" }
 
     @"
 # 由 scripts\install.ps1 生成，可按需修改。完整说明见 docs\CONFIG.md。
@@ -219,10 +275,18 @@ Write-Info "安装内置 IvyeaAgent（Agent + 知识库 + 本地检索）..."
 try {
     $VenvScripts = Split-Path -Parent $VenvPy
     $IvyeaBin = Join-Path $VenvScripts "ivyea.exe"
-    if (-not (Test-Path $IvyeaBin)) {
-        $IvyeaAgentSource = $env:IVYEA_AGENT_LOCAL
+    $IvyeaAgentSource = $env:IVYEA_AGENT_LOCAL
+    $IvyeaAgentRef = $env:IVYEA_AGENT_REF
+    $BundledAgent = Join-Path $RepoRoot "agent"
+    if ($IvyeaAgentSource -and !(Test-Path -LiteralPath (Join-Path $IvyeaAgentSource "pyproject.toml"))) {
+        throw "Incomplete local IvyeaAgent."
+    }
+    if (!(Test-Path $IvyeaBin) -or $IvyeaAgentSource -or $IvyeaAgentRef -or (Test-Path (Join-Path $BundledAgent "pyproject.toml"))) {
+        if ([string]::IsNullOrWhiteSpace($IvyeaAgentSource) -and (Test-Path (Join-Path $BundledAgent "pyproject.toml"))) {
+            $IvyeaAgentSource = $BundledAgent
+        }
         $SiblingAgent = Join-Path (Split-Path -Parent $RepoRoot) "ivyea-agent"
-        if ([string]::IsNullOrWhiteSpace($IvyeaAgentSource) -and (Test-Path $SiblingAgent)) {
+        if ([string]::IsNullOrWhiteSpace($IvyeaAgentSource) -and !$IvyeaAgentRef -and (Test-Path $SiblingAgent)) {
             $IvyeaAgentSource = (Resolve-Path $SiblingAgent).Path
         }
         if (-not [string]::IsNullOrWhiteSpace($IvyeaAgentSource) -and (Test-Path $IvyeaAgentSource)) {
@@ -230,9 +294,6 @@ try {
             & $VenvPy -m pip install -q @PipMirror -e $IvyeaAgentSource
         } else {
             $IvyeaAgentRepo = if ($env:IVYEA_AGENT_REPO) { $env:IVYEA_AGENT_REPO } else { "https://github.com/Hector-xue/ivyea-agent.git" }
-            # 默认装**最新 release tag**，不是 main：装 main 等于把未发布代码推给
-            # 用户，且和「有新版本」的提示对不上（那个提示比的就是 release tag）。
-            # 取不到时不硬失败（安装是从零开始，挡住人不合适），但要大声说清楚。
             $IvyeaAgentRef = $env:IVYEA_AGENT_REF
             if ([string]::IsNullOrWhiteSpace($IvyeaAgentRef)) {
                 try {
@@ -240,21 +301,33 @@ try {
                         -Uri "https://api.github.com/repos/Hector-xue/ivyea-agent/releases/latest"
                     $IvyeaAgentRef = $rel.tag_name
                 } catch { $IvyeaAgentRef = $null }
+                if ($IvyeaAgentRef -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') {
+                    throw "Cannot verify IvyeaAgent release. Set IVYEA_AGENT_REF or IVYEA_AGENT_LOCAL."
+                }
             }
-            if ([string]::IsNullOrWhiteSpace($IvyeaAgentRef)) {
-                $IvyeaAgentRef = "main"
-                Write-Warn "  取不到 IvyeaAgent 的最新 release（网络？），改用 main 分支 —— 这是**未发布代码**。"
-                Write-Warn "  网络恢复后建议重装到正式版：`$env:IVYEA_AGENT_REF='vX.Y.Z' 后重跑本脚本。"
-            }
-            Write-Info "  从 Git 安装 IvyeaAgent：$IvyeaAgentRepo@$IvyeaAgentRef"
+            Write-Info "  从 Git 安装 IvyeaAgent：$IvyeaAgentRef"
             & $VenvPy -m pip install -q @PipMirror "git+$IvyeaAgentRepo@$IvyeaAgentRef"
         }
+    }
+    if ($LASTEXITCODE -ne 0) { throw "IvyeaAgent pip install failed." }
+    if ($IvyeaAgentSource) {
+        & $VenvPy -IB -c "import ivyea_agent,sys,pathlib;sys.exit(pathlib.Path(ivyea_agent.__file__).resolve().parent!=(pathlib.Path(sys.argv[1])/'ivyea_agent').resolve())" $IvyeaAgentSource
+        if ($LASTEXITCODE -ne 0) { throw "Installed Agent source mismatch." }
+    } elseif ($IvyeaAgentRef -cmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') {
+        & $VenvPy -IB -c "import ivyea_agent,sys,importlib.metadata as md;sys.exit(not ('v'+ivyea_agent.__version__=='v'+md.version('ivyea-agent')==sys.argv[1]))" $IvyeaAgentRef
+        if ($LASTEXITCODE -ne 0) { throw "Installed Agent tag mismatch." }
+    }
+    & $VenvPy -m pip check
+    if ($LASTEXITCODE -ne 0) { Write-Fail "安装组件依赖存在冲突。" }
+    if ($Locked) {
+        & $VenvPy -m pip install -q --dry-run --no-index --require-hashes -r "$RepoRoot\server\locks\windows-312.txt"
+        if ($LASTEXITCODE -ne 0) { Write-Fail "安装 Agent 后依赖偏离 Windows 锁。" }
     }
     $UserHome = if ($env:USERPROFILE) { $env:USERPROFILE } else { [Environment]::GetFolderPath("UserProfile") }
     $IvyeaHome = Join-Path $UserHome ".ivyea"
     New-Item -ItemType Directory -Force -Path (Join-Path $IvyeaHome "knowledge") | Out-Null
     New-Item -ItemType Directory -Force -Path (Join-Path $IvyeaHome "models") | Out-Null
-    if (Test-Path $IvyeaBin) {
+    if ((Test-Path $IvyeaBin) -and $env:IVYEA_AGENT_AUTO_START -ne '0') {
         & $IvyeaBin self doctor
         try { & $IvyeaBin retrieval sync --json | Out-Null } catch {}
         try { & $IvyeaBin self service-start --host 127.0.0.1 --port 8765 | Out-Host } catch {
@@ -262,11 +335,11 @@ try {
         }
         Write-Info "  IvyeaAgent 已就绪：$IvyeaBin"
     } else {
-        Write-Warn "未检测到 ivyea.exe；IvyeaOps 仍可启动，但右下角 IvyeaAgent 会显示未连接。"
+        if (!(Test-Path $IvyeaBin)) { throw "Agent executable not installed." }
+        Write-Info "已跳过自动启动与同步。"
     }
 } catch {
-    Write-Warn "IvyeaAgent 自动安装失败（不影响 IvyeaOps 主程序）：$_"
-    Write-Warn "可设置 IVYEA_AGENT_LOCAL 指向本地 ivyea-agent 源码后重跑安装脚本。"
+    Write-Fail "IvyeaAgent 安装未完成，请检查安装源或指定 IVYEA_AGENT_LOCAL。$_"
 }
 
 if ($env:IVYEA_OPS_INSTALL_LEGACY_AI -eq "1") {

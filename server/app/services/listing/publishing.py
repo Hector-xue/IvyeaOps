@@ -192,8 +192,8 @@ def _images(row, d, public, blockers):
     keys, urls = [], []
     if len(ids) != len(set(ids)) or any(i < 0 or i >= len(gallery) for i in ids):
         raise ServiceError(422, "请重新选择当前项目的成图")
-    for i in ids:
-        key = assets.issue(row["id"], gallery[i], public=public)
+    for pos, i in enumerate(ids):
+        key = assets.issue(row["id"], gallery[i], public=public, main=pos == 0)
         keys.append(key)
         urls.append(assets.origin() + "/api/listing-media/" + key if public else f"电脑下载 · 图 {i+1}")
     return keys, urls
@@ -240,6 +240,8 @@ def preview(pid, d: Draft, actor):
                "target": target if official else {}, "route": route, "node_id": d.node_id, "app": d.app,
                "params": params, "validation": validation, "blockers": blockers,
                "version": definition_data.get("version"), "draft": d.model_dump(mode="json"), "images": keys}
+    if keys:
+        payload["main_image_check"] = "white-border-v1"
     if not official:
         payload["packet"] = {"template": "seller.listing" if d.app == "seller_central" else "lingxing.listing",
                              "fields": fields, "images": keys, "shop": d.shop, "site": site,
@@ -253,6 +255,8 @@ def submit(pid, oid, actor, confirmation):
     p = order["payload"]
     if _revision(projects.get_project(pid)) != p["project_revision"]:
         raise ServiceError(409, "项目内容已变化，请重新预览")
+    if p["images"] and p.get("main_image_check") != "white-border-v1":
+        raise ServiceError(409, "主图质检规则已更新，请重新预览")
     official = p["route"]["channel"] == "sp"
     if official:
         target, why = channels.official(channels.amazon(), p["target"]["sid"], country=p["site"])

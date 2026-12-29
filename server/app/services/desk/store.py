@@ -16,6 +16,8 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from app.core import risk_audit
+
 PREFIX = "ivnode_"
 _lock = threading.RLock()
 _tx = threading.local()
@@ -66,6 +68,8 @@ def _conn():
             c.executescript(_SCHEMA + "PRAGMA user_version=1;")
         with c:
             yield c
+        if c.total_changes:
+            risk_audit.flush(c)
     finally:
         c.close()
 
@@ -113,6 +117,7 @@ def add_node(name: str) -> Dict[str, Any]:
     with _lock, _conn() as c:
         c.execute("INSERT INTO nodes(id,name,token_hash,created_at) VALUES(?,?,?,?)",
                   (node_id, name.strip()[:60] or "我的电脑", _hash(token), now))
+        risk_audit.stage(c, "desk", "node.issue", node_id, "ok", once=True)
     return {"node": get_node(node_id), "token": token}
 
 
@@ -140,9 +145,9 @@ def list_nodes() -> List[Dict[str, Any]]:
 def touch_node(node_id: str, info: Optional[Dict[str, Any]] = None) -> None:
     with _lock, _conn() as c:
         if info is None:
-            c.execute("UPDATE nodes SET last_seen=? WHERE id=?", (time.time(), node_id))
+            c.execute("UPDATE nodes SET last_seen=? WHERE id=? AND revoked_at IS NULL", (time.time(), node_id))
         else:
-            c.execute("UPDATE nodes SET last_seen=?, info=? WHERE id=?",
+            c.execute("UPDATE nodes SET last_seen=?, info=? WHERE id=? AND revoked_at IS NULL",
                       (time.time(), json.dumps(info, ensure_ascii=False), node_id))
 
 
@@ -156,6 +161,7 @@ def revoke_node(node_id: str) -> bool:
                       "WHERE node_id=? AND status NOT IN ('failed','expired','done','cancelled')", (now, now, node_id))
             c.execute("UPDATE confirms SET decision='cancelled',decided_by='system',decided_at=? WHERE decision IS NULL "
                       "AND task_id IN (SELECT id FROM tasks WHERE node_id=?)", (now, node_id))
+            risk_audit.stage(c, "desk", "node.revoke", node_id, "ok", once=True)
     return bool(n)
 
 
@@ -178,11 +184,14 @@ def get_task(task_id: str) -> Optional[Dict[str, Any]]:
     return _row(r, "params", "result")
 
 
-def list_tasks(limit: int = 50, statuses: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+def list_tasks(limit: int = 50, statuses: Optional[List[str]] = None, *, node_id: str = "") -> List[Dict[str, Any]]:
     q, args = "SELECT * FROM tasks", []
     if statuses:
         q += f" WHERE status IN ({','.join('?' * len(statuses))})"
         args += statuses
+    if node_id:
+        q += (" AND " if statuses else " WHERE ") + "node_id=?"
+        args.append(node_id)
     q += " ORDER BY created_at DESC LIMIT ?"
     with _conn() as c:
         rows = c.execute(q, (*args, int(limit))).fetchall()
@@ -278,4 +287,6 @@ def decide(cid: str, decision: str, by: str) -> bool:
     with _lock, _conn() as c:
         n = c.execute("UPDATE confirms SET decision=?, decided_by=?, decided_at=? WHERE id=? AND decision IS NULL",
                       (decision, by, time.time(), cid)).rowcount
+        if n:
+            risk_audit.stage(c, "desk", "confirm", cid, decision, once=True)
     return bool(n)

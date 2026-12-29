@@ -134,7 +134,7 @@ export function Links({flow:w,id}:{flow:Workflow;id:string}) {
       <ArrowUpRight size={15}/>{p?"刊登回执":"审核与发布"}</Link>}
     {p?.verified && <Link className="cmx-link bw-staff-ad" to={link("/store",{tab:"ads",seg:"launch",sid:p.sid,project:pid,order:p.order,flow:id,
       ...(rules?{view:"rules"}:{})})}><ArrowUpRight size={15}/>{rules?"店铺对账与规则":"预算与广告结构"}</Link>}
-    {rules && <Link className="cmx-link" to="/store?tab=tickets"><ArrowUpRight size={15}/>店铺操作工单</Link>}
+    {rules && <Link className="cmx-link" to="/store?tab=tickets&source=api"><ArrowUpRight size={15}/>店铺操作工单</Link>}
   </div>;
 }
 
@@ -159,7 +159,7 @@ export function LaunchSteps(props:Props) {
           <div className="cmx-row"><b>{c.name}</b><span className="cmx-refresh">起步日预算 {fmt(c.budget)}</span></div>
           <div className="cmx-row">
             <small>{c.campaign?"活动 "+c.campaign+" · 创建时暂停":stateName(c.status)}</small>
-            {t && <Link className="cmx-link bw-staff-ticket" to={link("/store",{tab:"tickets",focus:t.id})}>
+            {t && <Link className="cmx-link bw-staff-ticket" to={link("/store",{tab:"tickets",source:"api",focus:t.id})}>
               <ArrowUpRight size={14}/>启用工单 · {proposals[t.status] || "查看详情"}</Link>}
           </div>
           {w.phase==="ads" && !c.campaign && c.status==="reconciled" && <Manual {...props} row={c}/>}

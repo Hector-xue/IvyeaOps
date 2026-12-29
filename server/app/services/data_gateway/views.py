@@ -21,11 +21,16 @@ class Preview:
         except ServiceError:
             pass
 
+    def verify(self):
+        if self.revision and member.permission(self.source)["rev"] != self.revision:
+            raise ServiceError(409, "会员账号已变更，请刷新列表")
+
     def read(self, query, site):
         if self.revision:
             address = cache.address(self.source, self.revision, self.method, query, site)
             hit = cache.get(address, self.ttl)
             if hit:
+                self.verify()
                 return hit[0]["data"], int(hit[1] * 1000)
         return None, None
 
@@ -41,10 +46,10 @@ class Stored(CustomProvider):
     def _missing(self, capability):
         return f"「{self.name}」仅提供已查过的单品与关键词数据，不会自动追加查询"
 
-    async def _read(self, method, query, marketplace, *, count_reuse=True):
+    async def _read(self, method, query, marketplace, *, count_reuse=True, revision=None):
         field = routing.CATALOG[method].kind
         return await service.lookup(method, **{field: query}, site=marketplace, source=self.id,
-                                    cache_only=True, count_reuse=count_reuse)
+                                    cache_only=True, count_reuse=count_reuse, revision=revision)
 
     async def home_asin_pulse(self, asin, marketplace):
         try:
@@ -72,14 +77,17 @@ class Stored(CustomProvider):
         if progress:
             await progress("读取已核对的会员数据", 1, 1)
         try:
+            grant = member.permission(self.id) if self.id == member.SPRITE else None
             # 页面在生成前已查过这条，报告内部再读一次不代表又省了一次取数。
-            r = await self._read(method, query, marketplace, count_reuse=False)
+            r = await self._read(method, query, marketplace, count_reuse=False,
+                                 revision=grant["rev"] if grant else None)
         except ServiceError as exc:
             return {}, [str(exc)]
         pack = {routing.CATALOG[method].label:r["data"],
                 "数据声明":f"{self.name} · {r['fetched_at']} · 仅单项，不能推断市场总量"}
-        if self.id==member.SPRITE:
-            grant=member.permission(self.id)
+        if grant:
+            if member.permission(self.id)["rev"] != grant["rev"]:
+                raise ServiceError(409, "账号已变化，请重试")
             if member.direct(self.id, grant):
                 name="web_reverse" if method==routing.ASIN else "web_mining"
                 addr=cache.address(self.id,grant["rev"],name,r["query"].casefold(),r["site"])

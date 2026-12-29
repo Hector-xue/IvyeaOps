@@ -79,7 +79,16 @@ def finish(rep: Dict[str, Any], prev: Optional[Dict[str, Any]], muted: Dict[str,
         # 上次点过的动作（已加监控、已建工单）这次还要显示成做过了
         done = {a.get("label"): a.get("done_at") for a in (old or {}).get("actions") or [] if a.get("done_at")}
         for a in i["actions"]:
-            if a["label"] in done:
+            if a.get("receipt_state"):
+                continue  # 本次未确认不能被上期的同名完成按钮覆盖
+            pending = next((prev_action for prev_action in (old or {}).get("actions") or []
+                            if prev_action.get("receipt_state") and all(
+                                a.get(k) == prev_action.get(k) for k in ("type", "name", "args", "intent"))), None)
+            if pending and not a.get("done_at"):
+                for key in ("receipt_id", "receipt_state", "receipt_hint"):
+                    if key in pending:
+                        a[key] = pending[key]
+            elif a["label"] in done:
                 a["done_at"] = done[a["label"]]
     shown.sort(key=lambda i: (_RANK[i["level"]], -float(i.pop("_sort", 0) or 0)))
     now_ids = {i["id"] for i in rep["items"]}

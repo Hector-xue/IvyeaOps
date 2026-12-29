@@ -387,6 +387,7 @@ export default function TerminalLivePane({ session, onExit, onLiveOutput }: Prop
     }
     wsRef.current = ws;
     ws.onopen = () => {
+      if (wsRef.current !== ws) return;
       setConnected(true);
       setClosing(false);
       const term = termRef.current;
@@ -395,6 +396,7 @@ export default function TerminalLivePane({ session, onExit, onLiveOutput }: Prop
       }
     };
     ws.onmessage = (ev) => {
+      if (wsRef.current !== ws) return;
       try {
         const msg = JSON.parse(ev.data);
         const term = termRef.current;
@@ -418,10 +420,12 @@ export default function TerminalLivePane({ session, onExit, onLiveOutput }: Prop
       }
     };
     ws.onclose = () => {
+      if (wsRef.current !== ws) return;
       setConnected(false);
       setClosing(true);
     };
     ws.onerror = () => {
+      if (wsRef.current !== ws) return;
       setError("WebSocket 错误");
     };
   };
@@ -440,10 +444,17 @@ export default function TerminalLivePane({ session, onExit, onLiveOutput }: Prop
     connect();
   };
 
-  const sendRawInput = (data: string) => {
-    const ws = wsRef.current;
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: "input", data }));
+  const sendRawInput = (data: string, socket = wsRef.current): boolean => {
+    if (!socket || socket !== wsRef.current || socket.readyState !== WebSocket.OPEN) {
+      flash("终端未连接，请重连后再试");
+      return false;
+    }
+    try {
+      socket.send(JSON.stringify({ type: "input", data }));
+      return true;
+    } catch {
+      flash("发送失败，请检查终端连接");
+      return false;
     }
   };
 
@@ -466,14 +477,23 @@ export default function TerminalLivePane({ session, onExit, onLiveOutput }: Prop
   };
 
   const handlePaste = async () => {
+    const socket = wsRef.current;
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      flash("终端未连接，请重连后再试");
+      return;
+    }
     try {
       const text = await navigator.clipboard.readText();
+      // 剪贴板授权和读取可能晚于会话切换或重连，内容只属于原连接。
+      if (wsRef.current !== socket) {
+        flash("终端连接已变化，请重新粘贴");
+        return;
+      }
       if (!text) {
         flash("剪贴板为空");
         return;
       }
-      sendRawInput(text);
-      flash("已粘贴");
+      if (sendRawInput(text, socket)) flash("已粘贴");
     } catch {
       flash("浏览器拒绝了剪贴板读取");
     }
@@ -508,7 +528,7 @@ export default function TerminalLivePane({ session, onExit, onLiveOutput }: Prop
           onCopyVisible={() => copyText(getVisibleTerminalText(containerRef.current), "当前屏幕没有可复制内容")}
           onPaste={handlePaste}
           onSendShortcut={(data) => {
-            sendRawInput(data);
+            if (!sendRawInput(data)) return;
             flash(`已发送 ${data === "\u001b" ? "Esc" : data === "\t" ? "Tab" : data === "\u0003" ? "Ctrl+C" : data === "\r" ? "Enter" : "快捷键"}`);
           }}
           extra={!connected ? (

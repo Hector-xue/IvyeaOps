@@ -54,7 +54,12 @@ def test_low_stock_flag_and_out_of_stock():
                                _STORE, target_days=60, warn_days=21)
     assert low["status"] == "low" and low["cover_days"] == 10
     out = store._inventory_row(_stock(), _STORE, target_days=60, warn_days=21)
-    assert out["status"] == "out"
+    assert out["status"] == "dormant"
+    for key,status in (("pending_transfer","transfer"),("afn_inbound_shipped_quantity","inbound"),
+                       ("afn_reserved_quantity","reserved"),("afn_unsellable_quantity","unsellable"),
+                       ("historical_days_of_supply","out")):
+        r = store._inventory_row(_stock(**{key:15}), _STORE, target_days=60, warn_days=21)
+        assert r["status"] == status and not r["dormant"]
     # 全零行是早就下架的老 SKU：标 dormant，界面默认不显示，而不是一排「断货」吓人
     assert out["dormant"] is True
 
@@ -135,6 +140,8 @@ def test_no_cache_means_real_error(monkeypatch):
 
 @pytest.fixture
 def inbox_dir(tmp_path, monkeypatch):
+    # Isolate source databases as well as the per-user read markers.
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
     monkeypatch.setattr(inbox, "_state_path", lambda: tmp_path / "inbox_state.json")
     return tmp_path
 
@@ -143,6 +150,21 @@ def _item(i, **kw):
     d = {"id": f"x:{i}", "kind": "alert", "level": "info", "title": f"t{i}", "body": "", "ts": i, "link": "/"}
     d.update(kw)
     return d
+
+
+def test_ticket_links_open_the_api_source(monkeypatch):
+    from urllib.parse import parse_qs, urlsplit
+    from app.services import lingxing_operate
+
+    monkeypatch.setattr(lingxing_operate, "list_tickets", lambda limit: [
+        {"id": "first", "status": "awaiting_human"},
+        {"id": "second", "status": "uncertain"},
+    ])
+    links = [urlsplit(item["link"]) for item in inbox._tickets()]
+    assert [link.path for link in links] == ["/store", "/store"]
+    assert [parse_qs(link.query) for link in links] == [
+        {"tab": ["tickets"], "source": ["api"], "focus": [tid]} for tid in ["first", "second"]
+    ]
 
 
 def test_one_broken_source_does_not_break_inbox(inbox_dir, monkeypatch):
@@ -169,6 +191,28 @@ def test_sticky_items_cannot_be_read_away(inbox_dir, monkeypatch):
     assert res["unread"] == 2
     # 未读在前，同为未读时 crit 在 warn 前
     assert [x["id"] for x in res["items"]] == ["x:3", "x:1", "x:2"]
+
+
+def test_paused_member_is_sticky_admin_only_and_scoped(inbox_dir, tmp_path, monkeypatch):
+    import time
+
+    from app.services.data_gateway import member, routing
+
+    source = routing.LX
+    member.connect_browser(source, "qa-fixture", actor="qa", cap=None, on_demand=False, previous="")
+    grant = member.permission(source)
+    claim = member._reserve(source, grant, time.time())
+    assert member._end(source, grant, claim, "qa-pause", revoke=False, pause=True)
+    (row,) = member.inbox_items()
+    assert row["sticky"] and row["body"] == "qa-pause"
+    inbox.mark_read([row["id"]])
+    assert not any(r["id"] == row["id"] for r in inbox.collect("user", False)["items"])
+    (notice,) = [r for r in inbox.collect("admin", True)["items"] if r["id"] == row["id"]]
+    assert not notice["read"]
+    with monkeypatch.context() as other:
+        other.setattr(settings, "data_dir", tmp_path / "other")
+        assert member.inbox_items() == []
+    assert member.inbox_items() == [row]
 
 
 def test_read_ids_are_capped(inbox_dir):
