@@ -76,5 +76,7 @@ Windows 身份绑定与原系统命令的 SID 及完整目录标识必须一致�
 
 ## 领星历史回补专项
 
+- 取消与历史读取分离。见 `test_backfill_audit.py` 的 `test_owner_can_cancel_after_permission_alert_without_restoring_access` 与 `test_cancel_in_quarantine_or_without_receipt_keeps_job`。原管理员提交原来源、授权版本与任务 ID。权限受限只返回 ID 与终态，其他人或错误标识拒绝。恢复隔离与回执失败不得改任务。未验证供应商真实撤权原因。
+
 - AUD-01 和 HIST-OLD-03 见 `server/tests/test_backfill_audit.py`、`test_lingxing_backfill.py`、`test_writer_fence.py` 与 `test_cold_reconciliation.py`。覆盖任务回执、审计重投、授权变化、迟到提交、重启、未来版本和封存冲突。跨库中断按待核账处理。同权旧进程和异地恢复仍由部署验收。
 - 历史金额见 `test_web_amount_followup.py` 与 `test_core_history.py`。核对网页合计、未分配毛利、缺商品保护、日期、币种、离线查询及撤回权限。实读结果和未验证项见质量报告分支的 `pre-release/HISTORICAL_BACKFILL_REVIEW.md`，公开仓库不包含经营原件。

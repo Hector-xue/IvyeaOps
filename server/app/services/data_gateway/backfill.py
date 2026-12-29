@@ -178,7 +178,33 @@ def _intervals(source, revision, currency, kinds, sids, dates, overlap):
                 yield kind, sid, day, day, 1, "skipped" if skip else "pending"
 
 
+def _cancel(actor, source, revision, id):
+    # 只允许创建者按完整任务标识终止。授权变化后仍可停止，不能借此查看历史或恢复任务。
+    if (state.path().parent / ".restore-quarantine").exists():
+        raise ServiceError(409, "恢复副本尚未解除隔离，禁止操作回补任务")
+    with _db() as c:
+        row = c.execute("""SELECT status FROM lx_backfills
+                           WHERE owner=? AND source=? AND revision=? AND id=?""",
+                        (ownership.digest(actor), source, revision, id)).fetchone()
+        if not row:
+            raise ServiceError(404, "未找到当前账号的回补任务")
+        if row["status"] in ("done", "cancelled"):
+            raise ServiceError(409, "该任务已经结束")
+        c.execute("""UPDATE lx_backfills SET status='cancelled',lease='',until_ts=0,
+                     verified_at=0,updated=?,note='创建者主动取消' WHERE id=?""", (time.time(), id))
+        _receipt(c, {"id": id, "source": source}, "cancel", "cancelled", previous=row["status"])
+    # 正常授权沿用原有详情响应。授权已停用或切换时仅返回本次操作回执。
+    try:
+        return status(actor, source, id)
+    except ServiceError as exc:
+        if exc.status_code not in (403, 404, 409):
+            raise
+        return {"id": id, "status": "cancelled"}
+
+
 def change(actor, *, source, revision, action, id="", start="", end="", kinds=(), sids=(), overlap=14):
+    if action == "cancel":
+        return _cancel(actor, source, revision, id)
     actual, changed, ready = _scope(source)
     if actual != revision or (action in ("start", "resume") and not ready):
         raise ServiceError(409, "请核对账号，重新登录或先同步店铺")
@@ -222,8 +248,8 @@ def change(actor, *, source, revision, action, id="", start="", end="", kinds=()
                 c.execute("""UPDATE lx_intervals SET status='pending',due=0,attempts=0
                              WHERE job=? AND status IN ('failed','partial','pending')""", (id,))
                 phase = "queued"
-            elif action in ("pause", "cancel"):
-                phase = "paused" if action == "pause" else "cancelled"
+            elif action == "pause":
+                phase = "paused"
             else:
                 raise ServiceError(422, "不支持的操作")
             c.execute("""UPDATE lx_backfills SET status=?,lease='',until_ts=0,updated=?,grant_time=?,

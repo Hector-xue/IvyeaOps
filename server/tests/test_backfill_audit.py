@@ -226,3 +226,54 @@ def test_future_member_version_is_read_only_for_old_writer(web):
         start(web)
     with pytest.raises(RuntimeError, match="会员库版本"):
         writer.check_cold_members(settings.data_dir)
+
+
+def test_owner_can_cancel_after_permission_alert_without_restoring_access(web):
+    job = start(web)
+    target = dict(web, id=job["id"])
+    backfill.change("admin", **target, action="pause")
+    cfg = member.permission(performance.LX)
+    claim = member._reserve(performance.LX, cfg, time.time())
+    assert member._end(performance.LX, cfg, claim, "店铺授权异常提醒", revoke=False, pause=True)
+    before = member.shop_status()
+    assert before["grant_state"] == "paused" and not before["history_only"]
+    with pytest.raises(ServiceError) as blocked:
+        status(web, job["id"])
+    assert blocked.value.status_code == 403
+    for user, args in (("other", target), ("admin", dict(target, revision="wrong")),
+                       ("admin", dict(target, source="api"))):
+        with pytest.raises(ServiceError):
+            backfill.change(user, **args, action="cancel")
+    with pytest.raises(ServiceError):
+        backfill.change("admin", **target, action="resume")
+    assert backfill.change("admin", **target, action="cancel") == {"id": job["id"], "status": "cancelled"}
+    with pytest.raises(ServiceError):
+        backfill.change("admin", **target, action="cancel")
+    with pytest.raises(ServiceError):
+        status(web, job["id"])
+    after = member.shop_status()
+    assert (after["grant_state"], after["history_only"], after["changed"]) == ("paused", False, before["changed"])
+    assert [x["action"] for x in events(job)] == ["backfill.start", "backfill.pause", "backfill.cancel"]
+    assert risk_audit.pending() == 0
+    with state.db() as c:
+        row = c.execute("SELECT status,lease,until_ts FROM lx_backfills WHERE id=?", (job["id"],)).fetchone()
+        assert tuple(row) == ("cancelled", "", 0)
+    assert not backfill._claim(time.time())
+
+
+def test_cancel_in_quarantine_or_without_receipt_keeps_job(web, monkeypatch):
+    job = start(web)
+    target = dict(web, id=job["id"], action="cancel")
+    marker = settings.data_dir / ".restore-quarantine"
+    marker.touch()
+    with pytest.raises(ServiceError):
+        backfill.change("admin", **target)
+    marker.unlink()
+    with monkeypatch.context() as blocked:
+        def reject(*args, **kwargs):
+            raise sqlite3.IntegrityError("no receipt")
+        blocked.setattr(risk_audit, "stage", reject)
+        with pytest.raises(sqlite3.IntegrityError):
+            backfill.change("admin", **target)
+    assert status(web, job["id"])["jobs"][0]["status"] == "queued"
+    assert backfill.change("admin", **target)["jobs"][0]["status"] == "cancelled"
