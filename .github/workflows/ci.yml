@@ -115,7 +115,6 @@ jobs:
           python -m pip install "git+https://github.com/Hector-xue/ivyea-agent.git@$SHA"
           python -IB docs/qa-audit/checks/agent_release.py --installed
           python -IB -m pip check
-          python -IB docs/qa-audit/checks/image_surface.py
       # --timeout 而不是任由它挂：挂起在 CI 上表现为"作业转 6 小时然后被杀"，
       # 日志要等作业结束才可读，等于什么线索都拿不到。有了每测试超时，挂起会变成
       # 一条指名道姓的失败。thread 方法在 Windows 上也有效（signal 方法只支持 POSIX）。
@@ -141,6 +140,11 @@ jobs:
           path: public-report
           retention-days: 7
           if-no-files-found: error
+
+      # Preserve native test receipts even when an upstream codec imports ImageMath.
+      - name: Verify native Pillow and Agent image paths
+        if: always() && needs.lint.outputs.docs_only != 'true'
+        run: python -IB docs/qa-audit/checks/image_surface.py
 
   # server/app/tests 单独成一个作业，原因有二：
   #   1. 它慢一个数量级（224 项要 7 分钟，上面那批 327 项只要 20 秒），塞进矩阵

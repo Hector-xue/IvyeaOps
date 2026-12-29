@@ -49,15 +49,19 @@ COPY --from=browser-key /google.gpg /etc/apt/keyrings/browser.gpg
 RUN set -eu; \
     export DEBIAN_FRONTEND=noninteractive; \
     apt-get update; \
-    apt-get upgrade -y --no-install-recommends; \
     apt-get install -y --no-install-recommends \
         ca-certificates python3.12 nginx curl procps git fonts-noto-cjk tzdata \
-        util-linux libatomic1 libgl1 libxml2 libsqlite3-0 libexpat1 login passwd; \
+        util-linux libatomic1 libgl1 libxml2 libsqlite3-0 libexpat1 login passwd \
+        dpkg perl-base libc6 libc-bin; \
     check_floor() { \
         actual="$(dpkg-query -W -f='${Version}' "$1")"; \
         echo "$1 $actual"; \
         dpkg --compare-versions "$actual" ge "$2"; \
     }; \
+    check_floor dpkg 1.22.6ubuntu6.7; \
+    check_floor perl-base 5.38.2-3.2ubuntu0.9; \
+    check_floor libc6 2.39-0ubuntu8.14; \
+    check_floor libc-bin 2.39-0ubuntu8.14; \
     check_floor python3.12 3.12.3-1ubuntu0.19; \
     check_floor libxml2 2.9.14+dfsg-1.3ubuntu3.10; \
     check_floor libsqlite3-0 3.45.1-1ubuntu2.12; \

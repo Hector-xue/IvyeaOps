@@ -13,7 +13,11 @@ def probe():
     class Guard:
         def find_spec(self, fullname, path=None, target=None):
             if fullname in forbidden:
-                attempts.append(fullname)
+                frame = sys._getframe(1)
+                while frame and frame.f_globals.get("__name__", "").startswith(("importlib.", "_frozen_importlib")):
+                    frame = frame.f_back
+                origin = frame.f_globals.get("__name__", "") if frame else ""
+                attempts.append((origin if origin.startswith("PIL.") else "external", fullname))
                 raise ImportError(fullname)
 
     sys.meta_path.insert(0, Guard())
@@ -35,7 +39,9 @@ def probe():
                 with Image.open(BytesIO(data)) as image:
                     image.load()
                     assert image.size == (320, 480) and image.format == "PNG"
-    assert not attempts and not forbidden.intersection(sys.modules)
+    assert not attempts and not forbidden.intersection(sys.modules), (
+        "Pillow", __version__, "blocked imports", sorted(set(attempts)), "loaded", sorted(forbidden.intersection(sys.modules))
+    )
     print("Pillow", __version__, "3 Agent loaders + 6 Ops canvas paths without ImageMath")
 
 

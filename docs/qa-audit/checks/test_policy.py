@@ -155,6 +155,12 @@ def workflow():
             "platform tests require the Trio backend")
     require("trio>=0.25" in Path("docs/qa-audit/checks/requirements.txt").read_text().splitlines(),
             "strict Linux tests require the Trio backend")
+    native = ci["server"]["steps"]
+    probe, = [step for step in native if step.get("run") == "python -IB docs/qa-audit/checks/image_surface.py"]
+    receipt, = [step for step in native if step.get("uses", "").startswith("actions/upload-artifact@")]
+    require(native.index(probe) > native.index(receipt)
+            and probe["if"] == "always() && needs.lint.outputs.docs_only != 'true'"
+            and "continue-on-error" not in probe, "native Pillow check must run independently after test receipts")
     steps = ci["audit"]["steps"]
     install = [s for s in steps if "pip install ../ivyea-agent" in s.get("run", "")]
     require(len(install) == 1 and install[0].get("if") == "matrix.suite == 'tools' || matrix.suite == 'metrics'",

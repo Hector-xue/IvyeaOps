@@ -316,11 +316,13 @@ class ContainerInputs(unittest.TestCase):
         import re
 
         recipe = (SCRIPTS.parent / "Dockerfile").read_text(encoding="utf-8")
+        # Match and slice the same normalized text, even in long multiline stages.
+        recipe = recipe.replace(chr(92) + chr(10), " ")
         run = re.search(
             r"^RUN --mount=type=bind,from=python-build,source=/opt/build-tools,target=/opt/build-tools,ro\s+"
             r"PYTHONPATH=/opt/build-tools/lib/python3\.12/site-packages "
             r"python -B scripts/dependency_contract\.py --installed linux --container$",
-            recipe.replace(chr(92) + chr(10), " "), re.M,
+            recipe, re.M,
         )
         self.assertIsNotNone(run)
         self.assertIn("COPY scripts/dependency_contract.py", recipe[:run.start()])
