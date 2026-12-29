@@ -128,7 +128,11 @@ def test_bi_scope(page_and_requests, rev, width, observe):
     parent = action.get_by_text("按父 ASIN", exact=True)
     tabs = page.locator(".bi-page .dsx-tabs")
     source = page.locator(".stp-source")
-    picker = page.locator(".bi-page .dsx-picker:not(.dsx-range)")
+    picker = page.locator(".bi-page button.dsx-picker:not(.dsx-range)")
+    expect(picker).to_have_count(0)
+    currency = page.get_by_role("combobox", name="显示币种")
+    expect(currency).to_have_value("")
+    expect(currency.locator("option:checked")).to_have_text("原币 · USD")
 
     def detail_link(site, origin):
         link = body.locator("a[href^='/asin/']")
@@ -222,6 +226,8 @@ def test_bi_scope(page_and_requests, rev, width, observe):
     url = "https://qa.invalid/bi?source=api&tab=detail"
     page.goto(url)
     expect(body.locator("tr")).to_have_count(3)
+    expect(picker).to_have_count(1)
+    expect(picker).to_have_text("全部店铺")
     picker.click()
     menu = page.locator(".bi-page .dsx-menu")
     menu.get_by_text("模拟甲", exact=True).click()

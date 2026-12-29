@@ -7,7 +7,7 @@ from decimal import Decimal
 import hashlib
 import os
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect
 import pytest
@@ -39,7 +39,7 @@ def check_bounds(head, key, result, observe):
     assert bounds["left"] < bounds["right"] <= bounds["wrapRight"] + 1, bounds
 
 
-def download(page, calls, result, label, touch=False):
+def download(page, calls, result, label, touch=False, offset=0):
     button = page.get_by_text("导出 CSV", exact=True)
     with page.expect_download(timeout=45000) as event:
         button.tap() if touch else button.click()
@@ -51,7 +51,7 @@ def download(page, calls, result, label, touch=False):
     params = last_request(calls, "export")
     assert saved.suggested_filename == f"经营分析-{params['dim']}-{params['start']}_{params['end']}.csv"
     query = last_request(calls, "table")
-    assert query.pop("limit") == "500" and query == params
+    assert query.pop("limit") == "100" and query.pop("offset") == str(offset) and query == params
     assert params["scope_id"] == warehouse.scope_id()
     if os.getenv("QA_METRICS_SHOTS"):
         saved.save_as(Path(os.environ["QA_METRICS_SHOTS"]) / (label + ".csv"))
@@ -215,9 +215,14 @@ def test_full_download(page_and_requests, http, observe):  # noqa: F811
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.on("requestfailed", lambda req: errors.append([urlsplit(req.url).path, req.failure]))
-    # 深链只在首次使用 source。刷新后会根据登录者的来源偏好决定是否读 API 仓。
+    # 深链刷新保留来源。去掉来源后再验证从账号偏好选择仓库。
     preference = "/api/data-sources/store-preference"
-    assert "source=" not in urlsplit(page.url).query
+    assert parse_qs(urlsplit(page.url).query)["source"] == ["api"]
+    with page.expect_response(lambda r: "/api/bi/table?" in r.url, timeout=45000) as explicit:
+        page.reload()
+    assert explicit.value.ok and parse_qs(urlsplit(page.url).query)["source"] == ["api"]
+    assert "revision" not in parse_qs(urlsplit(explicit.value.url).query)
+    assert explicit.value.json()["total"] == n
     with ThreadPoolExecutor(max_workers=1) as executor:
         def resolve_source(route):
             result = executor.submit(http.get, preference).result(timeout=45)
@@ -226,17 +231,17 @@ def test_full_download(page_and_requests, http, observe):  # noqa: F811
         page.route("**" + preference, resolve_source, times=1)
         with (page.expect_response(lambda r: "/api/bi/table?" in r.url, timeout=45000) as pending,
               page.expect_response(lambda r: urlsplit(r.url).path == preference) as chosen):
-            page.reload()
+            page.goto("https://qa.invalid/bi?tab=detail")
         assert chosen.value.request.method == "GET"
         assert chosen.value.ok and chosen.value.json() == {"source": "api"}
     reply = pending.value
     assert reply.ok, (reply.status, reply.text()[:200])
     data = reply.json()
-    assert data["total"] == n and len(data["rows"]) == 500
+    assert data["total"] == n and len(data["rows"]) == 100
     assert data["rows"][0]["asin"] == "B000005002"
     codes = page.locator(".bi-tbl tbody .dsx-code .dsx-num")
     try:
-        expect(codes).to_have_count(500, timeout=45000)
+        expect(codes).to_have_count(100, timeout=45000)
     except AssertionError:
         capture(page, "all-5003-error")
         observe({"errors": errors, "api": [(url, rc) for url, _, rc in calls],
@@ -245,14 +250,21 @@ def test_full_download(page_and_requests, http, observe):  # noqa: F811
     expect(codes.first).to_have_text("B000005002")
     amount = page.locator(".bi-tbl th").nth(1)
     amount.click()
-    expect(codes).to_have_count(500, timeout=45000)
+    expect(codes).to_have_count(100, timeout=45000)
     expect(codes.first).to_have_text("B000000000")
     result = {}
     check_bounds(amount, "amount", result, observe)
-    rows = download(page, calls, result, "all-5003")
+    visible = codes.all_text_contents()
+    for offset in (100, 200, 300, 400):
+        page.get_by_role("button", name="下一页", exact=True).click()
+        expect(codes).to_have_count(100, timeout=45000)
+        expect(codes.first).to_have_text(f"B0{offset:08d}", timeout=45000)
+        assert last_request(calls, "table")["offset"] == str(offset)
+        visible.extend(codes.all_text_contents())
+    rows = download(page, calls, result, "all-5003", offset=400)
     params = last_request(calls, "export")
     assert params["sort"] == "amount" and params["desc"] == "false"
-    assert len(rows) == n and codes.all_text_contents() == [r["ASIN"] for r in rows[:500]]
+    assert len(rows) == n and visible == [r["ASIN"] for r in rows[:500]]
     for offset in (0, 5000):
         with ThreadPoolExecutor(max_workers=1) as executor:
             reply = executor.submit(http.get, "/api/bi/table",
