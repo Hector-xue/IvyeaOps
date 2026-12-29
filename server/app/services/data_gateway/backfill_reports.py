@@ -84,6 +84,7 @@ async def collect(job, check):
             await asyncio.sleep(sync._CALL_GAP_S)
         check()
         query = {**params, "length": _PAGE, "offset": len(output)}
+        job["requested_pages"] = page + 1
         raw = await lingxing_service.call_openapi_read(spec["route"], query, method=spec["method"], caller="bi")
         check()
         bound = _page_headers(raw, sid, day, len(output))
@@ -107,6 +108,7 @@ async def collect(job, check):
             currencies.add(row["currency"])
             output.append(row)
         evidence.append(ownership.digest(raw))
+        job["completed_pages"] = len(evidence)
         if len(output) == total:
             break
     if len(output) != total or len(currencies) > 1:
@@ -121,7 +123,7 @@ async def collect(job, check):
             raise ValueError("已有明细变空或币种变化")
 
     store.put_many([(*addr, payload)], policy.DAY*730, verify_previous=verify)
-    return {**payload, "imported": len(output)}
+    return {**payload, "imported": len(output), "total": total, "currency": next(iter(currencies), None)}
 
 
 def read(revision, kind, sid, day, offset):

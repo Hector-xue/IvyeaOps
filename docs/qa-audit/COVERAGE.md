@@ -73,3 +73,8 @@ Windows Git 文件回归保持原始箭头字符串解析，原生路径另测�
 Windows 身份绑定与原系统命令的 SID 及完整目录标识必须一致，身份无效仍须拒绝。生命周期测试保留子进程和联网禁令。Python 3.9 的 BI 权限恢复回归在事件循环中加载应用。
 
 浏览器检查要等市场页面可见、第二次快捷键聚焦且目标选项正确，才能回车。设置页检查在原 4 秒时限内验证「去看看」的滚动位置和卡头可点击，再按原条件核对选择按钮稳定性及三个真实鼠标事件。
+
+## 领星历史回补专项
+
+- AUD-01 和 HIST-OLD-03 见 `server/tests/test_backfill_audit.py`、`test_lingxing_backfill.py`、`test_writer_fence.py` 与 `test_cold_reconciliation.py`。覆盖任务回执、审计重投、授权变化、迟到提交、重启、未来版本和封存冲突。跨库中断按待核账处理。同权旧进程和异地恢复仍由部署验收。
+- 历史金额见 `test_web_amount_followup.py` 与 `test_core_history.py`。核对网页合计、未分配毛利、缺商品保护、日期、币种、离线查询及撤回权限。实读结果和未验证项见质量报告分支的 `pre-release/HISTORICAL_BACKFILL_REVIEW.md`，公开仓库不包含经营原件。

@@ -200,7 +200,7 @@ def _metric(value, key, currency):
         raise unavailable(str(exc)) from None
 
 
-def normalize(row, start, end, *, currency=""):
+def normalize(row, start, end, *, currency="", verified_grid=False):
     try:
         declared_currency = values.currency_code(row)
     except ValueError as exc:
@@ -209,6 +209,12 @@ def normalize(row, start, end, *, currency=""):
         raise unavailable("币种与导出设置不符")
     currency = currency or declared_currency
     asin = store_fields.text_value(row.get("ASIN") or "", "asin")
+    # 仅完整日表可能含店铺级未分配毛利。保留供应商原始横杠，不生成商品编号。
+    unallocated = verified_grid and row.get("ASIN") == "-"
+    if unallocated:
+        if any(row.get(k) not in ("", None, "-") for k in ("父ASIN", "品名", "SKU", "MSKU")):
+            raise unavailable("未分配行含有商品标识")
+        asin = "-"
     day = row.get("日期")
     shop = store_fields.text_value(row.get("店铺") or "", "shop")
     if (
@@ -247,6 +253,12 @@ def normalize(row, start, end, *, currency=""):
                 continue
             value = match[1]
         out[key] = _metric(value, key, currency)
+    if unallocated:
+        profits = ("predict_gross_profit", "gross_profit")
+        if (any(out.get(k) is None for k in profits)
+                or any(out.get(k) for k in METRICS.values() if k not in profits)):
+            raise unavailable("未分配行缺少毛利或含有其他业务数值")
+        out.update(unallocated=True, item_name="店铺未分配毛利")
     pct = store_fields.numeric(row.get("Buybox赢得率", ""), "margin")
     if pct is not None and 0 <= pct <= 1:
         out["buy_box_percentage"] = pct
@@ -294,7 +306,7 @@ def parse(data, start, end, total, sums, *, currency="", evidence=None):
         # 浏览器入口总会传筛选币种；独立解析无币种的文件不能给行打币种标签。
         if currency and totals is None and not any(str(raw.get(k) or "").strip() for k in values.CURRENCY_KEYS):
             raise unavailable("日表未返回币种，请启用币种列后重新同步。已保留原快照")
-        row = normalize(raw, start, end, currency=currency)
+        row = normalize(raw, start, end, currency=currency, verified_grid=totals is not None)
         key = (row["day"], row["shop"], row["asin"])
         if key in rows:
             raise unavailable("出现重复的店铺、日期与 ASIN")
@@ -330,6 +342,10 @@ def parse(data, start, end, total, sums, *, currency="", evidence=None):
                 continue
             if not agrees(key, expected):
                 raise unavailable(f"日表 {key} 与网页合计不符")
+        if any(r.get("unallocated") for r in rows.values()):
+            for field in ("predict_gross_profit", "gross_profit"):
+                if field not in totals or any(r.get(field) is None for r in rows.values()):
+                    raise unavailable("无法核对店铺未分配毛利")
         digest = hashlib.sha256(data).hexdigest()
         for row in rows.values():
             row.update(currency_source="asinLists+download", export_sha256=digest)

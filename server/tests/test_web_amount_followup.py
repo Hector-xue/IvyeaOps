@@ -178,3 +178,28 @@ def test_other_currency_headers_and_excel_units_cannot_override_response(label, 
     with pytest.raises(ServiceError, match="币种"):
         grid.parse(stream.getvalue(), DAY, DAY, 1, {"销量": "3", "订单量": "2", "销售额": "￥30"},
                    currency="CNY", evidence=example())
+
+def test_unallocated_profit_requires_verified_totals(monkeypatch):
+    cols = ["日期", *grid.FIELDS]
+    product = {"ASIN": "B0DEMO0001", "日期": DAY, "店铺": "A-US", "销售额": 30, "订单量": 2, "销量": 3,
+               "广告花费": 2, "广告销售额": 10, "订单毛利润": 0, "结算毛利润": 0}
+    item = {"ASIN": "-", "日期": DAY, "店铺": "A-US", "销售额": 0, "订单量": 0, "销量": 0,
+            "广告花费": 0, "广告销售额": 0, "订单毛利润": -3, "结算毛利润": 0}
+    monkeypatch.setattr(grid.report_file, "_rows", lambda *_: [cols, *[[r.get(k) for k in cols] for r in [product, item]]])
+    probe = example()
+    probe.summary = (probe.summary[0], 2, *probe.summary[2:])
+    probe.export = (probe.export[0], 2)
+    args = (b"synthetic", DAY, DAY, 2, {"销量": "3", "订单量": "2", "销售额": "￥30"})
+    rows = grid.parse(*args, currency="CNY", evidence=probe)
+    assert rows[1]["asin"] == "-" and rows[1]["unallocated"] and rows[1]["predict_gross_profit"] == -3
+    assert not rows[1]["parent_asin"] and "未分配" in rows[1]["item_name"]
+    with pytest.raises(ServiceError):
+        grid.normalize(item, DAY, DAY, currency="CNY")
+    for key, value in [("ASIN", ""), ("ASIN", "???"), ("父ASIN", "B0DEMO0001"), ("订单毛利润", -4),
+                       ("退款量", 1), ("订单毛利润", None), ("销量", 3), ("销售额", 12), ("点击", 2)]:
+        before = item.copy()
+        item[key] = value
+        with pytest.raises(ServiceError):
+            grid.parse(*args, currency="CNY", evidence=probe)
+        item.clear()
+        item.update(before)

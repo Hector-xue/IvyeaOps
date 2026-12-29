@@ -164,6 +164,8 @@ def save(revision, currency, start, end, rows, *, verified_export=False, grant=N
         old = {(r["shop"], r["asin"]): r for r in prior.get("rows", [])}
         if old and not group:
             raise ServiceError(409, f"产品表现 {d} 从非空变为空，已保留上次记录")
+        if old.keys() - {(r["shop"], r["asin"]) for r in group}:
+            raise ServiceError(409, f"产品表现 {d} 缺少已有商品，请核对范围，已保留上次记录")
         for row in group:
             previous = old.get((row["shop"], row["asin"]), {})
             for field in (*bi_store.SUM_METRICS, *bi_store.POINT_METRICS):

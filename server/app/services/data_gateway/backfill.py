@@ -9,6 +9,7 @@ import logging
 import secrets
 import time
 
+from app.core import risk_audit
 from app.core.errors import ServiceError
 from app.services import lingxing_openapi, lingxing_service, warehouse
 from app.services.bi import business_time, ownership, source as daily, sync, warehouse as bi
@@ -36,8 +37,29 @@ _SCHEMA = (
 
 
 @contextmanager
-def _db():
+def _transaction():
+    # 只投递已经在成员库提交的事务。空轮询不打开中央审计库。
     with state.db(True) as c:
+        yield c
+        if c.total_changes:
+            c.commit()
+            risk_audit.flush(c)
+
+
+def _receipt(c, job, action, outcome, **detail):
+    # 不带网页正文、会话、授权版本、原始店铺名、租约或异常消息。
+    if "lease" in job:
+        detail.update(kind=job["kind"], first=job["first"], last=job["last"],
+                      batch=ownership.digest(job["lease"]), attempt=job["attempts"] + 1)
+        if job["sid"]:
+            detail["store"] = ownership.digest([job["revision"], job["sid"]])
+    detail["source"] = job["source"]
+    risk_audit.stage(c, "lingxing", "backfill." + action, job["id"], outcome, detail=detail)
+
+
+@contextmanager
+def _db():
+    with _transaction() as c:
         for ddl in _SCHEMA:
             c.execute(ddl)
         yield c
@@ -198,7 +220,7 @@ def change(actor, *, source, revision, action, id="", start="", end="", kinds=()
                 if row["status"] not in ("paused", "login", "partial") or row["currency"] != currency:
                     raise ServiceError(409, "任务不在暂停状态或原报表币种已变化")
                 c.execute("""UPDATE lx_intervals SET status='pending',due=0,attempts=0
-                             WHERE job=? AND status IN ('failed','pending')""", (id,))
+                             WHERE job=? AND status IN ('failed','partial','pending')""", (id,))
                 phase = "queued"
             elif action in ("pause", "cancel"):
                 phase = "paused" if action == "pause" else "cancelled"
@@ -206,21 +228,35 @@ def change(actor, *, source, revision, action, id="", start="", end="", kinds=()
                 raise ServiceError(422, "不支持的操作")
             c.execute("""UPDATE lx_backfills SET status=?,lease='',until_ts=0,updated=?,grant_time=?,
                          verified_at=0,note='' WHERE id=?""", (phase, now, changed, id))
+        control = {"id": id, "source": source}
+        if action == "start":
+            _receipt(c, control, action, phase, first=start, last=end, kinds=list(kinds), currency=currency,
+                     scope=ownership.digest([revision, list(sids)]), requested=len(entries),
+                     reused=sum(e[-1] == "skipped" for e in entries), overlap=overlap)
+            if phase == "done":
+                _receipt(c, control, "done", phase, reused=len(entries))
+        else:
+            _receipt(c, control, action, phase, previous=row["status"])
     return status(actor, source, id)
 
 
 def _claim(now):
-    with state.db(True) as c:
+    with _transaction() as c:
         if not c.execute("SELECT 1 FROM sqlite_master WHERE name='lx_backfills'").fetchone():
             return
         # 重启或恢复旧副本后，不自动接管长期外部读取。保留每个已完成批次，等待本人确认。
-        c.execute("""UPDATE lx_backfills SET status='paused',lease='',until_ts=0,verified_at=0,
-                   note='服务重启，请核对范围后继续' WHERE status IN ('queued','running')
-                   AND updated<? AND until_ts<=?""", (_BOOT, now))
+        interrupted = c.execute("""SELECT id,source,status,updated FROM lx_backfills
+            WHERE status IN ('queued','running') AND until_ts<=? AND (updated<? OR status='running')""",
+                                (now, _BOOT)).fetchall()
+        for old in interrupted:
+            restart = old["updated"] < _BOOT
+            phase = "paused" if restart else "queued"
+            note = "服务重启，请核对范围后继续" if restart else "上次读取中断，继续未核实批次"
+            c.execute("""UPDATE lx_backfills SET status=?,lease='',until_ts=0,verified_at=0,note=?
+                       WHERE id=?""", (phase, note, old["id"]))
+            _receipt(c, dict(old), "restart" if restart else "interrupted", phase, previous=old["status"])
         if c.execute("SELECT 1 FROM lx_backfills WHERE status='running' AND until_ts>?", (now,)).fetchone():
             return
-        c.execute("""UPDATE lx_backfills SET status='queued',lease='',note='上次读取中断，继续未核实批次'
-                   WHERE status='running' AND until_ts<=?""", (now,))
         job = c.execute("""SELECT * FROM lx_backfills j WHERE status='queued' AND EXISTS(
             SELECT 1 FROM lx_intervals i WHERE i.job=j.id AND i.status='pending' AND due<=?)
             ORDER BY updated LIMIT 1""", (now,)).fetchone()
@@ -242,6 +278,7 @@ def _claim(now):
                    last=one["end"], attempts=one["attempts"])
         c.execute("""UPDATE lx_backfills SET status='running',lease=?,until_ts=?,updated=?,note='' WHERE id=?""",
                   (job["lease"], now+1800, now, job["id"]))
+        _receipt(c, job, "claim", "running")
         return job
 
 
@@ -255,34 +292,60 @@ def _check(job):
 
 def _finish(job, result, *, reason="", wait=0, login=False):
     now = time.time()
-    with state.db(True) as c:
+    record = result or {}
+    evidence = {k: record[k] for k in ("period", "pages", "origin", "sha256", "page_sha256", "quality",
+                "fetched", "export_period", "export_sha256", "skipped", "total", "currency") if k in record}
+    if result and job["kind"] == "performance":
+        evidence["currency"] = job["currency"]
+    if "requested_pages" in job:
+        evidence.update(requested_pages=job["requested_pages"], completed_pages=job.get("completed_pages", 0))
+    detail = {k: evidence[k] for k in ("pages", "requested_pages", "completed_pages", "total", "currency",
+              "quality", "skipped") if k in evidence}
+    if result:
+        detail.update(imported=result["imported"], evidence=ownership.digest(evidence))
+    with _transaction() as c:
         if not c.execute("SELECT 1 FROM lx_backfills WHERE id=? AND lease=?",
                          (job["id"], job["lease"])).fetchone():
+            # 暂停或取消与数据仓提交并发时，只留晚到回执，不复活旧任务。
+            if result:
+                _receipt(c, job, "late", "review", **detail)
             return
         phase = "queued"
         if login:
-            phase = "login"
+            action, phase = "authorization", "login"
         elif wait:
+            action = "defer"
+            detail["wait"] = wait
             c.execute("UPDATE lx_intervals SET due=? WHERE job=? AND status='pending' AND due<?",
                       (now + wait, job["id"], now + wait))
         else:
             attempts = job["attempts"] + 1
-            state_name = "done" if result else ("pending" if attempts < 3 else "failed")
+            if result:
+                state_name = "partial" if result.get("quality") == "partial" else "done"
+                action = "import"
+            else:
+                state_name = "pending" if attempts < 3 else "failed"
+                action = "retry" if state_name == "pending" else "failed"
             due = now + 60 * 2 ** (attempts-1) if state_name == "pending" else 0
+            if due:
+                detail["retry_at"] = due
             for day in performance.days(job["first"], job["last"]) if job["first"] else [""]:
-                record = result or {}
                 rows = record.get("day_counts", {}).get(day, record.get("imported", 0))
-                evidence = json.dumps({k: record[k] for k in ("period", "pages", "origin", "sha256", "quality",
-                                      "fetched", "export_period", "export_sha256", "skipped") if k in record})
-                c.execute("""UPDATE lx_intervals SET status=?,attempts=?,due=?,rows=?,evidence=?,note=?
-                            WHERE job=? AND kind=? AND sid=? AND start=?""",
-                          (state_name, attempts, due, rows, evidence, reason, job["id"], job["kind"], job["sid"], day))
+                updated = c.execute("""UPDATE lx_intervals SET status=?,attempts=?,due=?,rows=?,evidence=?,note=?
+                           WHERE job=? AND kind=? AND sid=? AND start=? AND status='pending'""",
+                                    (state_name, attempts, due, rows, json.dumps(evidence), reason,
+                                     job["id"], job["kind"], job["sid"], day))
+                if updated.rowcount != 1:
+                    raise RuntimeError("回补批次记录已改变，请核对入库结果")
             remaining = c.execute("SELECT DISTINCT status FROM lx_intervals WHERE job=?", (job["id"],))
             statuses = {r[0] for r in remaining}
             if "pending" not in statuses:
-                phase = "partial" if "failed" in statuses else "done"
+                phase = "done" if statuses <= {"done", "skipped"} else "partial"
         c.execute("""UPDATE lx_backfills SET status=?,lease='',until_ts=0,verified_at=?,updated=?,note=?
                    WHERE id=?""", (phase, job["verified_at"], now, reason, job["id"]))
+        _receipt(c, job, action, phase, **detail)
+        if phase in ("done", "partial"):
+            _receipt(c, job, phase, phase)
 
 
 async def _read(job):
@@ -318,11 +381,17 @@ async def _read(job):
         scopes = ownership.identities()
         sid, day, currency = job["sid"], job["first"], job["currency"]
         evidence = []
-        rows = await daily.fetch_store_day(sid, day, currency, check=progress, evidence=evidence)
+
+        def before_page():
+            _check(job)
+            job.update(requested_pages=len(evidence)+1, completed_pages=len(evidence))
+
+        rows = await daily.fetch_store_day(sid, day, currency, check=before_page, evidence=evidence)
+        job["completed_pages"] = len(evidence)
         _check(job)
         bi.replace_day(sid, day, currency, rows, scopes=scopes)
         return {"imported": len(rows), "sha256": ownership.digest(evidence), "pages": len(evidence),
-                "origin": "product_performance"}
+                "origin": "product_performance", "page_sha256": evidence}
 
 
 async def tick():
@@ -333,21 +402,28 @@ async def tick():
         return
     try:
         _check(job)
-        if job["source"] == "web":
-            cfg = member.shop_status()
-            with state.db() as c:
-                busy = c.execute("""SELECT 1 FROM dispatch WHERE source=? AND status='running' AND started>=?""",
-                                 (performance.LX, time.time()-member.duration(performance.LX)-20)).fetchone()
-            if cfg["retry_in"] or busy:
-                _finish(job, None, wait=max(5, cfg["retry_in"]), reason="等待同一账号的冷却或读取完成")
-                return
-        elif sync._lock.locked():
-            _finish(job, None, wait=15, reason="等待日常同步完成")
+    except (ServiceError, ValueError):
+        _finish(job, None, login=True, reason="授权、登录或采集币种变化，核对后继续")
+        return
+    if job["source"] == "web":
+        cfg = member.shop_status()
+        with state.db() as c:
+            busy = c.execute("""SELECT 1 FROM dispatch WHERE source=? AND status='running' AND started>=?""",
+                             (performance.LX, time.time()-member.duration(performance.LX)-20)).fetchone()
+        if cfg["retry_in"] or busy:
+            _finish(job, None, wait=max(5, cfg["retry_in"]), reason="等待同一账号的冷却或读取完成")
             return
-        result = await _read(job)
+    elif sync._lock.locked():
+        _finish(job, None, wait=15, reason="等待日常同步完成")
+        return
+    with _transaction() as c:
+        if not c.execute("SELECT 1 FROM lx_backfills WHERE id=? AND status='running' AND lease=?",
+                         (job["id"], job["lease"])).fetchone():
+            return
+        _receipt(c, job, "execute", "running")
+    try:
         _check(job)
-        result["fetched"] = time.time()
-        _finish(job, result)
+        result = await _read(job)
     except Exception as exc:
         try:
             _check(job)
@@ -362,6 +438,15 @@ async def tick():
             # 不能持久化带有供应商正文、网页地址等信息的异常。
             _LOG.warning("lingxing backfill %s %s", job["kind"], type(exc).__name__)
             _finish(job, None, reason="读取或校验失败，请核对来源、日期与报表限额")
+    else:
+        # 数据仓与成员库各自提交。回执失败时保留执行租约待核，不能伪报成供应商失败。
+        result["fetched"] = time.time()
+        try:
+            _check(job)
+        except (ServiceError, ValueError):
+            _finish(job, result, login=True, reason="入库后授权发生变化，核对后继续")
+        else:
+            _finish(job, result)
 
 
 async def loop():

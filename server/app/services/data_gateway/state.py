@@ -5,6 +5,7 @@ import sqlite3
 from contextlib import closing, contextmanager
 
 from app.core.config import settings
+from app.core import risk_audit
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS web_history_grant(
@@ -57,8 +58,8 @@ def db(write=False):
     file.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(str(file), timeout=10)) as c, c:
         c.row_factory = sqlite3.Row
-        if c.execute("PRAGMA user_version").fetchone()[0] < 12:
-            c.executescript(_SCHEMA + "PRAGMA user_version=12;")
+        if risk_audit.member_version(c) < risk_audit.MEMBER_SCHEMA_VERSION:
+            c.executescript(_SCHEMA + f"PRAGMA user_version={risk_audit.MEMBER_SCHEMA_VERSION};")
         if write:
             c.execute("BEGIN IMMEDIATE")
         yield c

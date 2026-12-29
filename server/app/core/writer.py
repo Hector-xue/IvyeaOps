@@ -242,6 +242,12 @@ def check_cold_members(root):
         with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
             conn.execute("PRAGMA trusted_schema=OFF")
             names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            risk_audit.member_version(conn)
+            if "lx_backfills" in names and conn.execute(
+                "SELECT 1 FROM lx_backfills WHERE status IS NULL OR status NOT IN "
+                "('done','partial','cancelled','paused','login') OR lease IS NOT '' LIMIT 1"
+            ).fetchone():
+                raise RuntimeError("历史回补尚未暂停或租约未释放，请在原环境核对任务")
             if "shop_bridge" in names and conn.execute("SELECT 1 FROM shop_bridge LIMIT 1").fetchone():
                 raise RuntimeError("旧店铺接口仍在使用，请在原环境移除并核实外部令牌")
             if "web_ad_tasks" in names and conn.execute(
@@ -447,7 +453,7 @@ def check_history_progress(previous, current):
         with _compare_copies(previous / "audit.sqlite3", current / "audit.sqlite3") as db:
             _preserve_rows(db, "audit_log", "1", "已封存审计流水缺失或改变")
 
-    for filename in ("lingxing.sqlite3", "desk.sqlite3", "mcp_tokens.sqlite3"):
+    for filename in risk_audit.RECEIPT_DATABASES:
         if (previous / filename).is_file():
             with _compare_copies(previous / filename, current / filename) as db:
                 if _has_table(db, "main", "risk_events"):

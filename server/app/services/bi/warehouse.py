@@ -233,7 +233,7 @@ def connect(*, operational=False) -> Iterator[sqlite3.Connection]:
 
 
 def replace_day(sid: int, day: str, currency: str, rows: List[Dict[str, Any]], *, scopes=None) -> None:
-    """整天整店替换：先删后插，同一事务。重拉时 ASIN 少了（下架）也不会留下旧行。"""
+    """整天整店在同一事务替换。在线复采丢失已有商品时等待核对。"""
     owner = ownership.owner(sid, ownership.identities() if scopes is None else scopes)
     if currency not in values.CURRENCIES:
         raise ValueError("经营日表币种无效")
@@ -257,6 +257,8 @@ def replace_day(sid: int, day: str, currency: str, rows: List[Dict[str, Any]], *
                              (time.time(), *key))
             if previous and not rows:
                 raise ValueError("已有记录的产品表现日表突然为空，保留上次记录")
+            if previous.keys() - {r["asin"] for r in rows}:
+                raise ValueError("产品表现日表缺少已有商品，请核对范围，保留上次记录")
         conn.execute(f"DELETE FROM {daily} WHERE owner=? AND sid=? AND day=?", key)
         for r in rows:
             if "sid" in r and str(r["sid"]) != str(sid):

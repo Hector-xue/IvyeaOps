@@ -186,3 +186,22 @@ def test_invalid_custom_range_matches_agent_and_http(start, end):
         with pytest.raises(ServiceError) as err:
             reader()
         assert err.value.status_code == 422
+
+
+def test_history_missing_product_preserves_both_ledgers():
+    rev = login()
+    item = {"asin": "B000000001", "amount": 28, "currency": "USD", "currency_evidence": "report"}
+    new = {**item, "asin": "B000000002", "amount": 8}
+    web = [{**r, "shop": "fixture-US", "country": "US", "day": D1} for r in (item, new)]
+    performance.save(rev, "USD", D1, D1, web, verified_export=True)
+    with pytest.raises(ServiceError, match="已有商品"):
+        performance.save(rev, "USD", D1, D1, web[1:], verified_export=True)
+    assert len(performance.snapshot(rev, "USD")[D1][0]) == 2
+    scopes = {0: "offline"}
+    warehouse.save_stores([{"sid": 1, "name": "Sample", "country": "US"}])
+    warehouse.replace_day(1, D1, "USD", [item, new], scopes=scopes)
+    with pytest.raises(ValueError, match="已有商品"):
+        warehouse.replace_day(1, D1, "USD", [new], scopes=scopes)
+    assert bi.overview(start=D1, end=D1)["totals"]["amount"] == 36
+    warehouse.replace_day(1, D1, "USD", [{**item, "amount": 27}, new], scopes=scopes)
+    assert bi.overview(start=D1, end=D1)["totals"]["amount"] == 35

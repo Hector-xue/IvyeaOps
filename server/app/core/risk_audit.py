@@ -13,8 +13,19 @@ import uuid
 from app.core import audit
 
 _LOG = logging.getLogger(__name__)
-_DATABASES = ("mcp_tokens.sqlite3", "desk.sqlite3", "lingxing.sqlite3")
+RECEIPT_DATABASES = ("mcp_tokens.sqlite3", "desk.sqlite3", "lingxing.sqlite3", "members.sqlite3")
 _COLS = "ts, actor_id, actor_name, module, action, target, outcome, detail"
+
+
+# 成员库在恢复投递时独立打开，版本门禁必须与任务队列、冷封存一致。
+MEMBER_SCHEMA_VERSION = 12
+
+
+def member_version(conn):
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if not 0 <= version <= MEMBER_SCHEMA_VERSION:
+        raise RuntimeError("会员库版本不兼容，请核对迁移版本")
+    return version
 
 
 def _has_receipts(conn):
@@ -88,10 +99,12 @@ def flush(conn, *, drain=False):
 
 
 def recover(root):
-    for filename in _DATABASES:
+    for filename in RECEIPT_DATABASES:
         path = root / filename
         if path.is_file() and not path.is_symlink():
             with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=rw", uri=True, timeout=10)) as conn:
+                if filename == "members.sqlite3":
+                    member_version(conn)
                 flush(conn, drain=True)
 
 
@@ -100,15 +113,17 @@ def pending():
     from app.core.config import settings
     total = 0
     try:
-        for filename in _DATABASES:
+        for filename in RECEIPT_DATABASES:
             path = settings.data_dir / filename
             if path.is_symlink():
                 return None
             if path.is_file():
                 with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+                    if filename == "members.sqlite3":
+                        member_version(conn)
                     if _has_receipts(conn):
                         total += conn.execute("SELECT count(*) FROM risk_pending").fetchone()[0]
-    except (sqlite3.Error, OSError):
+    except (sqlite3.Error, OSError, RuntimeError):
         return None
     return total
 
@@ -118,7 +133,7 @@ def retry_projection():
     from app.core.config import settings
     try:
         recover(settings.data_dir)
-    except (sqlite3.Error, OSError) as exc:
+    except (sqlite3.Error, OSError, RuntimeError) as exc:
         _LOG.warning("无法访问高风险审计回执：%s", type(exc).__name__)
         return None
     return pending()
@@ -126,13 +141,15 @@ def retry_projection():
 
 def check_projection(root):
     """Offline scratch trees only. No projection or replay during cold admission."""
-    for filename in _DATABASES:
+    for filename in RECEIPT_DATABASES:
         db = root / filename
         if not db.is_file():
             continue
         with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
             conn.execute("PRAGMA trusted_schema=OFF")
             conn.execute("PRAGMA query_only=ON")
+            if filename == "members.sqlite3":
+                member_version(conn)
             try:
                 if not _has_receipts(conn):
                     continue
