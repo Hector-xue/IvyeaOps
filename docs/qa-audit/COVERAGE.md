@@ -9,6 +9,8 @@
 | REPORT-RECEIPT | test_report_receipts、test_writer_fence、test_cold_reconciliation | 本地回执与任务状态一致，投递中断可重试。检查历史登记、在途写入和原件保留 |
 | RELEASE-PAIR | test_policy、test_build_safety、agent_source、image_scan | 清理九个分支专用诊断工作流并同步清单。PR 核对发行锁、镜像文件、依赖和系统组件，来源核对不替代安全扫描 |
 
+AT-OPS 的工具清单补入汇率写缓存、三项回补和四项报表能力。五项 R4 仅验证不可发现和禁止执行，汇率需审批、进度和明细读权限保留 PARTIAL。经营总览、明细、导出、查询和毛利诊断同步币种及范围参数，既有 PASS 和历史失败判据不变。用 probe.py、check_registry.py 和 gate.py 分别核对五档权限、签名变化与调用结果。
+
 工具与报表回归使用临时账号和受控输入。不能据此证明远端会员恢复、真实写入、实机平台、长期稳定性或跨设备灾备。正式证据按 checks/release.py 对应源码和配套版本单独签核。
 
 ## 2026-12-28 店铺导航与经营分析旧链接

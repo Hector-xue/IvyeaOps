@@ -4101,7 +4101,9 @@
    "compare",
    "source",
    "revision",
-   "scope_id"
+   "scope_id",
+   "currency",
+   "report_currency"
   ],
   "required": [],
   "visible": false,
@@ -4122,7 +4124,9 @@
    "compare",
    "source",
    "revision",
-   "scope_id"
+   "scope_id",
+   "currency",
+   "report_currency"
   ],
   "required": [],
   "visible": false,
@@ -4141,6 +4145,8 @@
    "source",
    "revision",
    "scope_id",
+   "currency",
+   "report_currency",
    "desc"
   ],
   "required": [],
@@ -4934,10 +4940,12 @@
  "AT-OPS-bi_query": {
   "params": [
    "source",
-   "view",
    "start",
    "end",
    "sids",
+   "currency",
+   "report_currency",
+   "view",
    "sort",
    "order",
    "limit",
@@ -4955,6 +4963,8 @@
    "start",
    "end",
    "sids",
+   "currency",
+   "report_currency",
    "top"
   ],
   "required": [],
@@ -5985,6 +5995,128 @@
   "status": "PARTIAL"
  },
  "AT-FLOW-parallel": {
+  "status": "PASS"
+ },
+ "AT-OPS-bi.exchange_rates": {
+  "params": [],
+  "required": [],
+  "risk": "R2",
+  "visible": true,
+  "status": "PARTIAL"
+ },
+ "AT-OPS-data_sources.backfill": {
+  "params": [
+   "action",
+   "source",
+   "revision",
+   "id",
+   "start",
+   "end",
+   "kinds",
+   "sids",
+   "overlap"
+  ],
+  "required": [
+   "action",
+   "source",
+   "revision"
+  ],
+  "risk": "R4",
+  "visible": false,
+  "status": "PASS"
+ },
+ "AT-OPS-data_sources.backfill_report": {
+  "params": [
+   "revision",
+   "kind",
+   "sid",
+   "day",
+   "offset"
+  ],
+  "required": [
+   "revision",
+   "kind",
+   "sid",
+   "day"
+  ],
+  "risk": "R0",
+  "visible": true,
+  "status": "PARTIAL"
+ },
+ "AT-OPS-data_sources.backfill_status": {
+  "params": [
+   "source",
+   "id",
+   "offset"
+  ],
+  "required": [
+   "source"
+  ],
+  "risk": "R0",
+  "visible": true,
+  "status": "PARTIAL"
+ },
+ "AT-OPS-data_sources.report_command": {
+  "params": [
+   "id",
+   "revision",
+   "action",
+   "proof",
+   "kind",
+   "currency",
+   "start",
+   "end"
+  ],
+  "required": [
+   "id",
+   "revision",
+   "action"
+  ],
+  "risk": "R4",
+  "visible": false,
+  "status": "PASS"
+ },
+ "AT-OPS-data_sources.report_file": {
+  "params": [
+   "id"
+  ],
+  "required": [
+   "id"
+  ],
+  "risk": "R4",
+  "visible": false,
+  "status": "PASS"
+ },
+ "AT-OPS-data_sources.report_upload": {
+  "params": [
+   "file",
+   "revision",
+   "kind",
+   "currency",
+   "start",
+   "end"
+  ],
+  "required": [
+   "file",
+   "revision"
+  ],
+  "risk": "R4",
+  "visible": false,
+  "status": "PASS"
+ },
+ "AT-OPS-data_sources.reports": {
+  "params": [
+   "offset",
+   "limit",
+   "kind",
+   "status",
+   "q",
+   "start",
+   "end"
+  ],
+  "required": [],
+  "risk": "R4",
+  "visible": false,
   "status": "PASS"
  }
 }
