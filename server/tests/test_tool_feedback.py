@@ -100,6 +100,7 @@ def test_source_error_before_cache_and_clip(monkeypatch, payload, error, cache, 
     from app.services.shared_layer import datasources
     from app.services import custom_source_mcp as mcp, warehouse
     writes = []
+    events = []
 
     @asynccontextmanager
     async def session(cfg):
@@ -107,20 +108,36 @@ def test_source_error_before_cache_and_clip(monkeypatch, payload, error, cache, 
 
     async def rpc(*args):
         assert not cache
+        events.append("rpc")
         if structured:
             return {"structuredContent": payload}
         return {"content": [{"type": "text", "text": json.dumps(payload)}]}
 
-    wh = SimpleNamespace(lookup=lambda *_: SimpleNamespace(data=payload) if cache else None,
-                         remember=lambda *a: writes.append(a))
+    def lookup(tool, args):
+        events.append("lookup")
+        return SimpleNamespace(data=payload) if cache else None
+
+    def remember(*args):
+        events.append("remember")
+        writes.append(args)
+
+    wh = SimpleNamespace(lookup=lookup, remember=remember)
     monkeypatch.setattr(warehouse, "for_source", lambda *_: wh)
     monkeypatch.setattr(mcp, "session", session)
     monkeypatch.setattr(mcp, "_rpc", rpc)
-    monkeypatch.setattr(datasources, "_config", lambda _: {})
+    cfg = {"capabilities": {"home_asin_pulse": {"tool": "probe"}}}
+    monkeypatch.setattr(datasources, "_config", lambda _: cfg)
     failed, data = call("datasource_call", source="test", tool="probe")
     assert failed is error and "private" not in str(data)
+    expected = ["lookup"] if cache else ["lookup", "rpc"]
+    if not cache and not error:
+        expected.append("remember")
+        assert writes == [("probe", {}, payload)]
+    assert events == expected
     assert len(writes) == int(not cache and not error)
-    if not error:
+    if error:
+        assert data["error"] == "failed" and "probe" in data["detail"]
+    else:
         assert data["results"] == []
 
 

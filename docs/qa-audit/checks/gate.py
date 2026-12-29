@@ -23,6 +23,22 @@ def baseline(kind, field):
         return {r[field] for r in csv.DictReader(h) if r["kind"] == kind}
 
 
+# Stable baseline for Linux-only first enrollment. Parameter variations are independent cases.
+CUSTODY = {
+    "test_root_first_enrollment_and_admission",
+    "test_refuse_invalid_service_source_or_changed_pin",
+    "test_reject_pending_writes_before_copy",
+    "test_recheck_source_after_archiving",
+    *(f"test_refuse_markers[{name}]" for name in (
+        ".ivyea-writer", ".ivyea-current", ".ivyea-writer.lock", ".ivyea-admitted-prior",
+        ".check-member-grants", ".upgrade-incomplete", ".restore-quarantine", ".enrollment-heads",
+    )),
+    *(f"test_refuse_existing_control[{name}]" for name in (
+        "current", "protected", "anchor", "ledger", "prior-ticket", "prior-archive",
+    )),
+}
+
+
 def junit(file, platform=False):
     root = ET.parse(file).getroot()
     tests = root.findall(".//testcase")
@@ -36,6 +52,11 @@ def junit(file, platform=False):
         actual = {scrub(t.get("classname", "") + "::" + t.get("name", "")) for t in tests}
         require(expected and expected <= actual, f"{kind} missing {len(expected - actual)} cases")
     require(tests, "empty suite")
+    if Path(file).name == "custody.xml":
+        names = [t.get("name") for t in tests]
+        require(CUSTODY <= set(names) and len(names) == len(set(names))
+                and all(t.get("classname", "").split(".")[-1] == "test_stage_root" for t in tests),
+                "missing or duplicated first enrollment checks")
     for t in tests:
         name = t.get("classname", "") + "::" + t.get("name", "")
         if t.find("skipped") is not None and platform:

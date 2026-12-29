@@ -59,23 +59,12 @@ def _grant_state(c, cfg):
     return "saved" if cfg["rev"] and row and credentials.is_encrypted(row[0]) else "missing"
 
 
-def _retained(c, cfg):
-    if cfg["source"] != routing.LX or cfg["node"] != BUILTIN or cfg["enabled"]:
-        return False
-    return bool(c.execute(
-        """SELECT 1 FROM web_history_grant h
-           JOIN browser_grants g USING(source,rev) JOIN web_accounts a USING(source,rev)
-           WHERE h.source=? AND h.rev=? AND h.changed=? AND h.actor=? AND h.actor<>''
-             AND a.identity NOT LIKE 'archive-%'""",
-        (routing.LX, cfg["rev"], cfg["changed"], cfg["actor"])).fetchone())
-
-
 def history_reason(cfg):
     return "" if cfg["enabled"] else cfg.get("history_reason", "expired")
 
 
 def _history_mode(c, cfg):
-    if _retained(c, cfg):
+    if local_history.retained(c, cfg):
         # 普通过期沿用原权限。仅通过额外归属校验的本人页面可查更早的存档。
         local_history.available(c, cfg, expired=True)
         return "expired"

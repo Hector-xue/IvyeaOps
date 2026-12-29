@@ -14,7 +14,11 @@ def verify(root, attempt):
         return summary
 
     for suite in ("browser", "contracts", "metrics", "dependencies"):
-        load("qa-" + suite, suite)
+        data = load("qa-" + suite, suite)
+        if suite == "contracts":
+            records = data["junit"]["custody.xml"]["records"]
+            if len({r[0] for r in records}) < 18 or any(r[2] != "passed" for r in records):
+                raise ValueError("unverified Linux first enrollment cases")
     load("app", "app")
     tests = load("qa-tools", "tools")["junit"]["all.xml"]["records"]
     passed = {t[0] for t in tests if t[2] == "passed"}

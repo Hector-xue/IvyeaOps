@@ -69,6 +69,18 @@ def bound_view():
     return bool(view and view.version)
 
 
+def retained(c, cfg):
+    """普通过期后，仅沿用同一操作人、同一授权代次的历史查看权限。"""
+    if cfg["source"] != routing.LX or cfg["node"] != state.BUILTIN or cfg["enabled"]:
+        return False
+    return bool(c.execute(
+        """SELECT 1 FROM web_history_grant h
+           JOIN browser_grants g USING(source,rev) JOIN web_accounts a USING(source,rev)
+           WHERE h.source=? AND h.rev=? AND h.changed=? AND h.actor=? AND h.actor<>''
+             AND a.identity NOT LIKE 'archive-%'""",
+        (routing.LX, cfg["rev"], cfg["changed"], cfg["actor"])).fetchone())
+
+
 def available(conn, cfg, *, expired=False):
     view = _view.get()
     if (not view or cfg["source"] != routing.LX or cfg["node"] != state.BUILTIN
@@ -101,7 +113,6 @@ def still_current():
     """请求期间发生断开、换号或授权变更时，禁止把先前查到的数据返回给浏览器。"""
     from app.core.security import session_principal
     from app.services import warehouse
-    from . import member
 
     view = _view.get()
     if not view or not view.version:
@@ -111,4 +122,4 @@ def still_current():
         return False
     with state.db() as c:
         cfg = state.permission_row(c, routing.LX)
-        return warehouse.enabled() and available(c, cfg, expired=member._retained(c, cfg))
+        return warehouse.enabled() and available(c, cfg, expired=retained(c, cfg))

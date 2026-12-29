@@ -11,7 +11,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.core.errors import ServiceError
 from app.services import warehouse
-from . import market_board, member, performance, products, routing, service, shop_reports, sprite_research, state, views
+from . import (local_history, market_board, member, performance, products, routing, service,
+               shop_reports, sprite_research, state, views)
 from .web_query import ReadUnavailable
 from . import sprite_batch, sprite_dispatch
 
@@ -252,7 +253,7 @@ def _record(job, status, total, done, failed, detail):
             if c.execute("SELECT 1 FROM web_bi_days WHERE rev=?", (job["rev"],)).fetchone():
                 status="queued"
         if (status == "failed" and job["scope"] == performance.SCOPE
-                and member._retained(c, member._get(c, routing.LX))):
+                and local_history.retained(c, state.permission_row(c, routing.LX))):
             # 只恢复本人明确过期的日常刷新；撤权、挑战、手动停止和历史任务保留各自状态。
             status, detail = "queued", "领星登录过期，同一账号重新登录后继续原报表"
         if (status == "failed" and job["scope"] == performance.SCOPE

@@ -1,19 +1,9 @@
 import {useEffect, useState} from "react";
-import {api} from "../../../api/client";
+import {
+  changeBackfill, listBackfills, type BackfillAction, type BackfillSnapshot as Snapshot, type BackfillSource as Source,
+} from "../../../api/warehouseBackfill";
 import {useConfirm} from "../../../components/ConfirmDialog";
 import {errText} from "../../../lib/errText";
-
-type Source = "web" | "api";
-type Job = {
-  id:string; start:string; end:string; kinds:string[]; currency:string; status:string; total:number;
-  done:number; failed:number; skipped:number; rows:number; note:string; retry_at?:number;
-};
-type Interval = {kind:string; sid:number; start:string; attempts:number; status:string; rows:number; note:string; evidence:string};
-type Snapshot = {
-  revision:string; ready:boolean; currency:string; kinds:string[]; stores:{sid:number;name:string;country:string}[];
-  jobs:Job[]; intervals?:Interval[]; more?:boolean;
-  coverage?:{kind:string;requested:number;verified:number;failed:number}[];
-};
 
 const labels:Record<string,string> = {
   performance:"产品表现日表", listing:"Listing 当前页（最多 100 行）", settlement:"结算快照", fba:"库存快照",
@@ -26,7 +16,6 @@ const phases:Record<string,string> = {
   queued:"排队中", running:"读取中", done:"已入仓", paused:"已暂停", partial:"部分完成", cancelled:"已取消",
   failed:"失败", skipped:"复用", pending:"待采集", login:"待核对授权",
 };
-const path = "/data-sources/backfill";
 function label(k:string) {
   const [key,days]=k.split("_");
   return labels[k] || (labels[key] && days ? labels[key]+" · "+days.slice(0,-1)+" 天" : k);
@@ -75,7 +64,7 @@ function Jobs({source}:{source:Source}) {
     let live=true, timer:number|undefined;
     async function load(){
       try{
-        const {data:value}=await api.get<Snapshot>(path,{params:{source,id,offset}});
+        const value=await listBackfills(source,id,offset);
         if(!live)return;
         setData(value);
         setError("");
@@ -92,7 +81,7 @@ function Jobs({source}:{source:Source}) {
   function show(job:string, page=0) {
     setData(undefined);setId(job);setOffset(page);setNotice("");
   }
-  async function send(action:string,target=""){
+  async function send(action:BackfillAction,target=""){
     if (!data||pending||(web&&!data.ready))return;
     if (action==="start" && !await confirm({
       title:"开始只读回补？",confirmText:"开始回补",
@@ -101,8 +90,8 @@ function Jobs({source}:{source:Source}) {
     }))return;
     setPending(true);setNotice("");
     try{
-      await api.post(path,{source,revision:data.revision,id:target,action,
-        ...(action==="start"?{start,end,kinds,sids,overlap:Number(overlap)}:{})});
+      await changeBackfill({source,revision:data.revision,id:target,
+        ...(action==="start"?{action,start,end,kinds,sids,overlap:Number(overlap)}:{action})});
       if(action==="start") show("");
     }catch(e){setNotice(errText(e,"操作未完成，请刷新进度确认。"));}
     finally{setPending(false);}

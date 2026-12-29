@@ -49,11 +49,12 @@ def _control(root):
     marker = root / ".ivyea-writer"
     if os.path.lexists(root.parent / ".ivyea-current"):
         # 只有已核实的受管代次采用独立保管。新装运行中出现的同名文件不能取代历史控制头。
-        from app.core import writer
+        # 离线升级脚本可单独加载本文件的 anchor 和 _TABLES。
+        from app.core.generation import managed_generation
         if marker.is_symlink() or not marker.is_file():
             raise HistoryUnavailable("受管历史目录缺少安装标识")
         try:
-            writer._validate(root, marker.read_text(encoding="ascii"))
+            managed_generation(root, marker.read_text(encoding="ascii"))
         except (OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:
             raise HistoryUnavailable("受管历史目录或数据代次不匹配") from exc
         return None

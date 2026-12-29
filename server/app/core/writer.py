@@ -5,14 +5,14 @@ from contextlib import ExitStack, contextmanager
 import os
 from pathlib import Path
 import stat
-import sys
 import threading
 
 from app.core import risk_audit
+from app.core.generation import MARK as _MARK, fingerprint, managed_generation
+from app.core.generation import _custody_ticket as _custody_ticket  # 离线冷升级核查脚本沿用此入口。
 from app.core.history_heads import anchor as _anchor
 from app.core.history_storage import _TABLES, HistoryUnavailable, verify_store
 
-_MARK = ".ivyea-writer"
 _HELD = ExitStack()
 _RESERVED = None
 _ACTIVE = threading.Lock()
@@ -98,23 +98,6 @@ def _create(path, value):
             os.close(fd)
 
 
-def _custody_ticket(record):
-    import json
-    import re
-    vault = Path(os.environ.get("IVYEA_OPS_CUSTODY_DIR", ""))
-    current = vault / ".ivyea-current"
-    if (not vault.is_absolute() or vault.resolve() != vault
-            or any(p.stat().st_uid or p.stat().st_mode & 0o022 for p in (vault, *vault.parents))
-            or [vault.stat().st_dev, vault.stat().st_ino] != record["vault"]):
-        raise RuntimeError("独立保管介质不匹配")
-    st = current.lstat()
-    if (st.st_uid or not stat.S_ISREG(st.st_mode) or st.st_nlink != 1
-            or stat.S_IMODE(st.st_mode) != 0o444 or json.loads(current.read_bytes()) != record
-            or not re.fullmatch("[a-f0-9]{32}", record["ticket"])):
-        raise RuntimeError("当前代次与独立保管记录不符")
-    return vault / (".ivyea-admitted-" + record["ticket"])
-
-
 def _consume(ticket):
     # Only the dedicated service group can append. The account cannot replace
     # the ticket or change the independent register. Trust the current binary.
@@ -132,7 +115,6 @@ def _consume(ticket):
 
 
 def _validate(root, mark, *, admit=False):
-    import json
     register = root.parent / ".ivyea-current"
     if not os.path.lexists(register):
         if os.environ.get("IVYEA_OPS_CUSTODY_DIR"):
@@ -142,27 +124,11 @@ def _validate(root, mark, *, admit=False):
                 or anchor.stat().st_nlink != 1 or anchor.read_text(encoding="ascii") != mark):
             raise RuntimeError("安装身份或数据代次不符，请保留原件并隔离升级")
         return
-    info = root.stat()
-    ctl = register.lstat()
-    guard = (root / _MARK).lstat()
-    if (sys.platform != "linux" or os.geteuid() == 0 or info.st_uid != os.geteuid()
-            or stat.S_IMODE(info.st_mode) != 0o700 or root.absolute() != root.resolve()
-            or any(p.stat().st_uid or p.stat().st_mode & 0o022 for p in root.resolve().parents)
-            or any(s.st_uid or s.st_nlink != 1 or not stat.S_ISREG(s.st_mode)
-                   or stat.S_IMODE(s.st_mode) != 0o444 for s in (ctl, guard))):
-        raise RuntimeError("隔离升级身份、目录或权限不匹配")
-    r = json.loads(register.read_bytes())
-    if (r["protocol"] != 4 or r["phase"] != "live" or r["generation"] < 1
-            or (r["name"], r["dev"], r["ino"], r["uid"], r["gid"]) !=
-            (root.name, info.st_dev, info.st_ino, info.st_uid, os.getegid())
-            or mark != f"cold-v4 {info.st_uid} {info.st_dev} {info.st_ino} {r['generation']}"):
-        raise RuntimeError("非当前数据代次，禁止启动")
-    ticket = _custody_ticket(r)
+    r, ticket = managed_generation(root, mark)
     if admit:
         used = root / (".ivyea-admitted-" + r["ticket"])
         if os.path.lexists(used):
             raise RuntimeError("此恢复点已经启动过，请先停写并封存最新状态")
-        from app.core.generation import fingerprint
         if fingerprint(root) != r["fingerprint"]:
             raise RuntimeError("与保管人封存的最新恢复点不符")
         _consume(ticket)

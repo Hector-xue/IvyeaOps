@@ -28,7 +28,8 @@ def summarize(root, dest, group):
             raise ValueError("artifact not in isolated directory")
         return f
 
-    for name in ("backend.xml", "app.xml", "metrics.xml", "skills.xml", "all.xml", "browser/harness.xml"):
+    for name in ("backend.xml", "app.xml", "metrics.xml", "skills.xml", "all.xml", "browser/harness.xml",
+                 "downloads/junit.xml", "custody.xml"):
         f = root / name
         if not f.exists():
             continue
@@ -69,7 +70,8 @@ def summarize(root, dest, group):
         result["history"] = dict(Counter(
             (safe_name(t["history"]) + "." + safe_name(t["mode"]) + "." + safe_name(t["status"])) for t in trials
         ))
-    for name in ("inputs.json", "cases.json", "journey.json", "ui/cases.json", "ui/diagnostics/fixture-cases.json"):
+    for name in ("inputs.json", "cases.json", "journey.json", "ui/cases.json", "ui/diagnostics/fixture-cases.json",
+                 "downloads/results.json"):
         f = root / name
         if not f.exists():
             continue
@@ -133,7 +135,7 @@ def summarize(root, dest, group):
                 [safe_name(n), int(code), round(float(secs), 2)]
                 for n, code, secs in (json.loads(line) for line in text.splitlines())
             ]
-    for name in ("npm.json", "pip.json"):
+    for name in ("npm.json", "pip.json", "linux.json", "macos.json", "windows.json"):
         f = root / name
         if not f.exists() or not f.stat().st_size:
             continue
@@ -145,7 +147,17 @@ def summarize(root, dest, group):
                 if "metadata" in info
             }
         else:
-            result["python_advisories"] = len({n["id"] for p in info["dependencies"] for n in p.get("vulns", [])})
+            packages = info["dependencies"]
+            ids = {n["id"] for p in packages for n in p.get("vulns", [])}
+            if name == "pip.json":
+                result["python_advisories"] = len(ids)
+            # Only publish advisory identifiers, never package origins or raw error text.
+            result.setdefault("audits", {})[name] = {
+                "advisories": len(ids),
+                "ids": sorted(n for n in ids if re.fullmatch(
+                    r"CVE-[0-9]{4}-[0-9]{4,10}|GHSA-[a-z0-9]{4}(?:-[a-z0-9]{4}){2}|PYSEC-[0-9]{4}-[0-9]+", n)),
+                "skipped": sum(bool(p.get("skip_reason")) for p in packages),
+            }
     # Only locally rendered offline fixtures. Never publish live, profile, login or arbitrary runner screenshots.
     if group in {"browser", "metrics"}:
         for glob in (

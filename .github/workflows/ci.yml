@@ -93,38 +93,27 @@ jobs:
       # IvyeaAgent 必须装上：Windows 免-Python 包是把 agent 打进 exe 的，
       # tests/test_frozen_agent_serve.py 验的就是"exe 能跑内置 agent"这个契约。
       # 不装的话那 3 项直接失败，而它恰恰是 Windows 用户最依赖的一环。
-      # 跟 release.yml 一样默认取最新 release tag，无法解析时失败。
+      - name: Verify reviewed IvyeaAgent release and tag
+        id: reviewed
+        if: needs.lint.outputs.docs_only != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OVERRIDE: ${{ inputs.agent_tag || vars.IVYEA_AGENT_REF }}
+        run: python -IB docs/qa-audit/checks/agent_release.py --resolve
       - name: Install IvyeaAgent (bundled in the Windows exe)
         if: needs.lint.outputs.docs_only != 'true'
         shell: bash
         env:
-          # GITHUB_TOKEN 不会自动出现在步骤环境里，得显式给 —— 不给的话下面那个
-          # Authorization 头就是空的，等于又退回匿名限流那条路。
-          GITHUB_TOKEN: ${{ github.token }}
-          IVYEA_AGENT_REF: ${{ inputs.agent_tag || vars.IVYEA_AGENT_REF }}
+          REF: ${{ steps.reviewed.outputs.ref }}
+          SHA: ${{ steps.reviewed.outputs.sha }}
           RELEASE_PAIR: ${{ inputs.agent_tag != '' }}
           AGENT_SHA: ${{ inputs.agent_sha }}
         run: |
-          ref="${IVYEA_AGENT_REF:-}"
-          if [ -z "$ref" ]; then
-            # 带 token：匿名调 api.github.com 是按 IP 限流的，托管 runner 出口 IP 共享，
-            # 撞额度只是时间问题（release 那边的 macOS 作业就这么静默回退过一次）。
-            ref=$(curl -fsSL \
-                    -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-                    -H "Accept: application/vnd.github+json" \
-                    https://api.github.com/repos/Hector-xue/ivyea-agent/releases/latest \
-                  | python -c "import json,sys; print(json.load(sys.stdin).get('tag_name',''))" 2>/dev/null || true)
-          fi
-          [[ "$ref" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]] || exit 1
-          echo "installing ivyea-agent@$ref"
-          unset GITHUB_TOKEN
-          if [[ "$RELEASE_PAIR" == true ]]; then
-            [[ "$AGENT_SHA" =~ ^[0-9a-f]{40}$ ]] || exit 1
-            pip install "git+https://github.com/Hector-xue/ivyea-agent.git@$AGENT_SHA"
-            python -IB docs/qa-audit/checks/agent_release.py --installed
-          else
-            pip install "git+https://github.com/Hector-xue/ivyea-agent.git@$ref"
-          fi
+          set -euo pipefail
+          [[ "$REF" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ && "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$RELEASE_PAIR" != true || "$AGENT_SHA" == "$SHA" ]]
+          python -m pip install "git+https://github.com/Hector-xue/ivyea-agent.git@$SHA"
+          python -IB docs/qa-audit/checks/agent_release.py --installed
       # --timeout 而不是任由它挂：挂起在 CI 上表现为"作业转 6 小时然后被杀"，
       # 日志要等作业结束才可读，等于什么线索都拿不到。有了每测试超时，挂起会变成
       # 一条指名道姓的失败。thread 方法在 Windows 上也有效（signal 方法只支持 POSIX）。
@@ -355,21 +344,26 @@ jobs:
         run: |
           python -m pip install -r server/requirements.txt -r docs/qa-audit/checks/requirements.txt
           npm ci --prefix client --no-audit
-      - name: Use the bundled Agent for tools and metric tests
+      - name: Verify reviewed IvyeaAgent release and tag
+        id: reviewed
         if: matrix.suite == 'tools' || matrix.suite == 'metrics'
         env:
           GH_TOKEN: ${{ github.token }}
-          AGENT_TAG: ${{ inputs.agent_tag || vars.IVYEA_AGENT_REF }}
+          OVERRIDE: ${{ inputs.agent_tag || vars.IVYEA_AGENT_REF }}
+        run: python -IB docs/qa-audit/checks/agent_release.py --resolve
+      - name: Use the bundled Agent for tools and metric tests
+        if: matrix.suite == 'tools' || matrix.suite == 'metrics'
+        env:
+          REF: ${{ steps.reviewed.outputs.ref }}
+          SHA: ${{ steps.reviewed.outputs.sha }}
           RELEASE_PAIR: ${{ inputs.agent_tag != '' }}
           AGENT_SHA: ${{ inputs.agent_sha }}
         run: |
-          ref="${AGENT_TAG:-$(gh release view --repo Hector-xue/ivyea-agent --json tagName --jq .tagName)}"
-          [[ "$ref" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]
-          unset GH_TOKEN
-          git clone -q --branch "$ref" --depth 1 https://github.com/Hector-xue/ivyea-agent ../ivyea-agent
-          if [[ "$RELEASE_PAIR" == true ]]; then
-            test "$(git -C ../ivyea-agent rev-parse HEAD)" = "$AGENT_SHA"
-          fi
+          set -euo pipefail
+          [[ "$REF" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ && "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$RELEASE_PAIR" != true || "$AGENT_SHA" == "$SHA" ]]
+          git clone -q --branch "$REF" --depth 1 https://github.com/Hector-xue/ivyea-agent ../ivyea-agent
+          test "$(git -C ../ivyea-agent rev-parse HEAD)" = "$SHA"
           python -m pip install ../ivyea-agent
           python -m pip check
       - name: Install skill requirements

@@ -26,6 +26,36 @@ def test_export():
         ]
 
 
+def test_platform_and_download_evidence():
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        out = root / "public"
+        canary = "qa-private-sentinel"
+        (root / "downloads").mkdir()
+        (root / "downloads/junit.xml").write_text(
+            f'<testsuite><testcase classname="Test" name="test_full_download[{canary}]"/></testsuite>'
+        )
+        (root / "downloads/results.json").write_text(json.dumps(
+            [{"id": "DATA-031", "status": "PASS", "actual": canary}]
+        ))
+        (root / "downloads/example.csv").write_text(canary)
+        for filename in ("pip", "linux", "macos", "windows"):
+            data = {"dependencies": [{"name": canary, "vulns": [
+                {"id": "GHSA-rr9w-vmjp-9cg9", "description": canary}, {"id": canary}
+            ]}, {"name": canary, "skip_reason": canary}]}
+            (root / (filename + ".json")).write_text(json.dumps(data))
+        summarize(root, out, "metrics")
+        serialized = (out / "results.json").read_text()
+        assert canary not in serialized and len(list(out.iterdir())) == 1
+        report = json.loads(serialized)
+        assert report["junit"]["downloads/junit.xml"]["counts"] == {"passed": 1}
+        assert report["cases"]["downloads/results.json"] == [["DATA-031", "PASS"]]
+        assert report["python_advisories"] == 2
+        assert report["audits"] == {k + ".json": {
+            "advisories": 2, "ids": ["GHSA-rr9w-vmjp-9cg9"], "skipped": 1
+        } for k in ("pip", "linux", "macos", "windows")}
+
+
 def test_receipts():
     from verify_reports import verify
 
@@ -43,12 +73,31 @@ def test_receipts():
                 record = {
                     "group": group,
                     "junit": {
+                        "custody.xml": {"records": [[str(i), "", "passed", ""] for i in range(18)]},
                         "all.xml": {"records": [["same", "", "passed", ""]]},
                         "backend.xml": {"records": [["same", "", "skipped", ""]]},
                     },
                 }
                 (out / "results.json").write_text(json.dumps(record))
         verify(root, 1)
+        path = root / "qa-contracts-1" / "results.json"
+        original = path.read_text()
+        for problem in ("missing", "skipped", "failure", "duplicate"):
+            changed = json.loads(original)
+            tests = changed["junit"]["custody.xml"]["records"]
+            if problem == "missing":
+                tests.pop()
+            elif problem == "duplicate":
+                tests[-1] = tests[0]
+            else:
+                tests[-1][2] = problem
+            path.write_text(json.dumps(changed))
+            try:
+                verify(root, 1)
+            except ValueError:
+                continue
+            raise AssertionError(problem)
+        path.write_text(original)
         for scenario in ("new_attempt", "other_case", "missing"):
             if scenario == "other_case":
                 record["junit"]["backend.xml"]["records"][0][0] = "different"
@@ -64,4 +113,5 @@ def test_receipts():
 
 if __name__ == "__main__":
     test_export()
+    test_platform_and_download_evidence()
     test_receipts()

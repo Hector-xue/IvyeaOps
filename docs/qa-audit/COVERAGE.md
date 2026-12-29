@@ -2,6 +2,10 @@
 
 ## 2026-12-28 发布候选复核
 
+首轮 PR 复核后，将原先在非特权进程跳过的 18 项首次纳管用例完整移入 Linux 隔离迁移作业，沿用私有挂载和断网环境。contracts 校验所有原用例及参数，汇总作业复核同次运行的回执。用例缺失、重复、失败或跳过都会阻断。普通测试和工具组仍以非特权身份运行。经营分析的四项排序与下载结果单独列出。依赖回执按平台列出公告编号及未审计数。
+
+工具目录和缓存测试以已登记能力构造请求，同时验证未登记工具与撤权后的拒绝。分层验证沿用 test_architecture 与 test_frontend_layers。
+
 | 编号 | 复验入口 | 验收内容 |
 |---|---|---|
 | BI-CONTEXT | test_business_mcp、test_core_history、test_archive_view | 查询来源与版本、缺日、零值提示、下一页和本轮存档分段读取。仅本人可见的记录仍不提供给 Agent |
@@ -33,7 +37,7 @@ AT-OPS 的工具清单补入汇率写缓存、三项回补和四项报表能力�
 | 业务入库 | `server/tests/test_report_import.py` | 对照产品表现、广告、库存和利润等报表。核实预览与确认的账号、授权、文件、期间及仓内状态。验证重复行、冲突行、错误日期、币种与公式处理，并复读经营数据。 |
 | 调度与权限 | `test_lingxing_backfill`、`test_backfill_audit`、`test_member_recovery`、`test_web_report_lease` | 核对日常刷新与历史回补互斥，普通过期与权限拒绝分开，暂停或取消后不复活，授权变化后禁止发布迟到结果。 |
 | 报表管理界面 | `client/harness/test_warehouse_reports.py` | 在 390 和 1440 像素宽度检查重解析、预览确认、筛选、过期与拒绝。上传后取消确认不得入库。使用合成响应，真实下载中心与供应商状态另验。 |
-| Linux 首次纳管 | `server/tests/test_stage_root.py` | 模拟介质边界，检查旧标记、未核销任务、占用、源变化、指纹、双登记、只读封存与一次激活。实际写端停用、加密保管、恢复及 systemd 凭据需在目标部署核实。 |
+| Linux 首次纳管 | `server/custody/test_stage_root.py` | 模拟介质边界，检查旧标记、未核销任务、占用、源变化、指纹、双登记、只读封存与一次激活。实际写端停用、加密保管、恢复及 systemd 凭据需在目标部署核实。 |
 
 报表管理复用 `/warehouse?tab=reports`。新增四个管理员接口和三张账本表，见[接口与表清单](checks/inventory.json)。无须新增后台采集循环。
 

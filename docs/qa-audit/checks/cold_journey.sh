@@ -36,9 +36,18 @@ chmod 0644 journey.py trace_qa.py
 mount -t tmpfs -o size=384m,mode=0711,nosuid,nodev,noexec tmpfs vault
 rc=0
 "$python" -B journey.py evidence --previous previous --seconds "$2" 1>&2 || rc=$?
+# Exercise actual chown and chroot in this same credential-free Linux namespace.
+# Run the original custody cases separately from the unprivileged server suite.
+mkdir -p evidence custody-home custody-temp
+(
+  export HOME="$lab/custody-home" TMPDIR="$lab/custody-temp"
+  cd server
+  "$python" -B -m pytest custody/test_stage_root.py --timeout=120 -q --tb=short \
+    --junitxml="$lab/evidence/custody.xml"
+) 1>&2 || rc=1
 # Return only named receipts from this run. Never export application roots or worker logs.
 files=()
-for name in journey.json journey.ndjson routes.json db.json dispatch.json reads.json perf.json cold-journey.json; do
+for name in journey.json journey.ndjson routes.json db.json dispatch.json reads.json perf.json cold-journey.json custody.xml; do
   if [[ -f evidence/$name && ! -L evidence/$name ]]; then files+=("$name"); fi
 done
 (( ${#files[@]} > 0 )) || exit 1

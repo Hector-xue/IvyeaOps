@@ -79,6 +79,7 @@ case "$suite" in
       echo "BLOCKED: cold journey requires a GitHub-hosted Linux runner with private mounts and distinct users" >&2
       rc=1
     fi
+    attempt python "$check/gate.py" junit "$out/custody.xml"
     attempt python "$check/inputs.py" "$out"
     attempt python "$check/startup.py" "$out"
     attempt python "$check/history_upgrade.py" "$out" --previous "$work/history-old"

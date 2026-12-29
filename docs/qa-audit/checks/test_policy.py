@@ -11,7 +11,7 @@ import tempfile
 import yaml
 
 from agent_release import URL, check_install, check_release, pair
-from gate import changes, junit, require
+from gate import CUSTODY, changes, junit, require
 from release import verify
 
 
@@ -70,6 +70,18 @@ def source_integrity():
 
 
 def workflow():
+    with tempfile.TemporaryDirectory() as d:
+        file = Path(d) / "custody.xml"
+        require(len(CUSTODY) == 18, "Linux enrollment coverage changed")
+        rows = [f'<testcase classname="custody.test_stage_root" name="{name}"/>' for name in CUSTODY]
+        file.write_text("<testsuite>" + "".join(rows) + "</testsuite>")
+        junit(file)
+        for bad in (rows[:-1], rows + rows[:1], [rows[0].replace("/>", "><skipped/></testcase>"), *rows[1:]]):
+            file.write_text("<testsuite>" + "".join(bad) + "</testsuite>")
+            rejected(junit, file)
+    require("pytest custody/test_stage_root.py" in Path("docs/qa-audit/checks/cold_journey.sh").read_text()
+            and 'junit "$out/custody.xml"' in Path("docs/qa-audit/checks/run.sh").read_text(),
+            "missing Linux first enrollment gate")
     source_integrity()
     folder = Path(".github/workflows")
 
@@ -87,6 +99,18 @@ def workflow():
             "metric and tool suites must install the paired Agent")
     require(steps.index(install[0]) < next(i for i, s in enumerate(steps) if "checks/run.sh " in s.get("run", "")),
             "paired Agent must be installed before running suites")
+    backend = next(s for s in ci["server"]["steps"] if "ivyea-agent.git@" in s.get("run", ""))
+    for job, step, origin in (("server", backend, "agent_release.py --installed"),
+                              ("audit", install[0], "rev-parse HEAD")):
+        flow = ci[job]["steps"]
+        resolver = next(t for t in flow if t.get("id") == "reviewed")
+        require(flow.index(resolver) < flow.index(step) and resolver["if"] == step["if"]
+                and "agent_release.py --resolve" in resolver["run"]
+                and "vars.IVYEA_AGENT_REF" in resolver["env"]["OVERRIDE"], "unverified Agent release in " + job)
+        require(step["env"]["SHA"] == "${{ steps.reviewed.outputs.sha }}" and "GH_TOKEN" not in step["env"]
+                and '"$AGENT_SHA" == "$SHA"' in step["run"] and origin in step["run"]
+                and ("git@$SHA" if job == "server" else 'rev-parse HEAD)" = "$SHA"') in step["run"],
+                "installation not bound to verified Agent commit in " + job)
     container = next(s for s in steps if "checks/container.sh " in s.get("run", ""))
     require("github.event_name == 'pull_request'" in container["if"], "PR image checks missing")
     require("agent_release.py --resolve" in container["run"], "container must resolve the reviewed pair")
