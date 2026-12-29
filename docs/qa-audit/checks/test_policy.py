@@ -82,6 +82,18 @@ def workflow():
     require("pytest custody/test_stage_root.py" in Path("docs/qa-audit/checks/cold_journey.sh").read_text()
             and 'junit "$out/custody.xml"' in Path("docs/qa-audit/checks/run.sh").read_text(),
             "missing Linux first enrollment gate")
+    from gate import baseline
+    from web import verify_node_inventory
+    entries, ids = baseline("node", "entry"), baseline("node", "id")
+    scripts = {f.stem for f in Path("client/e2e").glob("*.mjs")} - {"cdp", "harnessServer"}
+    require(len(ids) >= 32, "browser script inventory was reduced")
+    verify_node_inventory(entries, ids, scripts, scripts)
+    rejected(verify_node_inventory, {""}, ids, scripts, scripts)
+    rejected(verify_node_inventory, entries, ids - {min(ids)}, scripts, scripts)
+    rejected(verify_node_inventory, entries, ids, scripts - {Path(min(entries)).stem}, scripts)
+    for script in scripts:
+        rejected(verify_node_inventory, entries, ids, scripts, scripts - {script})
+    print("Verified browser script entries and missing outcomes", len(ids), len(scripts))
     source_integrity()
     folder = Path(".github/workflows")
 

@@ -13,6 +13,17 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 
+def verify_node_inventory(entries, ids, scripts, observed):
+    """The public baseline must preserve both the original IDs and their actual script paths."""
+    from gate import require
+    expected = {Path(f).stem for f in entries}
+    require(expected and "" not in expected and entries == {"client/e2e/" + n + ".mjs" for n in expected},
+            "missing or invalid browser script paths")
+    require({"NODE-" + name for name in expected} == ids, "inconsistent browser IDs and paths")
+    require(expected <= scripts, "missing baseline E2E scripts")
+    require(scripts <= observed, "missing E2E execution receipts")
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("bundle", type=Path)
@@ -112,10 +123,9 @@ def main():
                 run(file.stem, ["node", str(file)], 360)
     if args.suite != "harness":
         from gate import baseline
-        expected = {Path(f).stem for f in baseline("node", "entry")}
+        scripts = {file.stem for file in Path("e2e").glob("*.mjs")} - {"cdp", "harnessServer"}
         observed = {json.loads(line)[0] for line in (out / "browser.ndjson").read_text().splitlines()}
-        if not expected or expected - observed:
-            bad.append("missing E2E cases")
+        verify_node_inventory(baseline("node", "entry"), baseline("node", "id"), scripts, observed)
     if bad:
         sys.exit(str(bad))
 
