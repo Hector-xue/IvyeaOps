@@ -341,7 +341,7 @@ html[data-family="ivy"] .content .dsx-range-dates { color: var(--rf-ink-3); font
 html[data-family="ivy"] .content .dsx-tabs:not(#rf) { border-bottom: 0 !important; }
 html[data-family="ivy"] .content .dsx-head-row:not(#rf) { --bt-line: var(--rf-line); }
 html[data-family="ivy"] .content .dsx-tab:not(#rf) {
-  font-size: 14px !important; font-weight: 500 !important; color: var(--rf-ink-3) !important; letter-spacing: 0;
+  font-size: var(--gw-tab-size, 14px) !important; font-weight: 500 !important; color: var(--rf-ink-3) !important; letter-spacing: 0;
 }
 html[data-family="ivy"] .content .dsx-tab:not(#rf):hover { color: var(--rf-ink-2) !important; }
 html[data-family="ivy"] .content .dsx-tab.on:not(#rf) { color: var(--rf-ink-1) !important; font-weight: 600 !important; }

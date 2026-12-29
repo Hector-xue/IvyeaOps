@@ -26,6 +26,3 @@
 @container (max-width:365px) {
   .wr-page .wr-fields { grid-template-columns:minmax(0,1fr); }
 }
-@media(max-width:480px) {
-  .content .gw-page .dsx-head .dsx-tabs .dsx-tab { padding-inline:3px !important; }
-}

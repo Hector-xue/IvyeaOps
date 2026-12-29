@@ -64,15 +64,17 @@
 }
 
 @media (max-width: 900px) {
-  .content .gw-page .dsx-head { position: sticky; top: calc(-1 * var(--cpt)); background: var(--x-canvas); }
+  .content .gw-page .dsx-head.has-tabs { position: sticky; top: calc(-1 * var(--cpt)); background: var(--x-canvas); }
   .gw-page .dsx-head-row { justify-content: space-between; column-gap: 8px; }
   .gw-page .dsx-head-main { flex-basis: auto; }
   .gw-page .dsx-head .gw-reload { --dsx-btn-min-height: 44px; min-height: var(--dsx-btn-min-height); }
 }
 @media (max-width: 600px) {
+  /* 五个入口在最小视口也完整可见，宽屏逐步恢复页签内边距。 */
+  .gw-page { --gw-tab-padding: clamp(1px, 10vw - 31.5px, 9px); --gw-tab-size: 13px; }
   .gw-page .gw-panel { gap: 9px; }
   .content .gw-page .dsx-head .dsx-tabs { gap: 2px !important; justify-content: space-between; }
-  .content .gw-page .dsx-head .dsx-tabs .dsx-tab { padding-inline: clamp(2px, 1.6vw, 9px) !important; font-size: 13px !important; }
+  .content .gw-page .dsx-head .dsx-tabs .dsx-tab { padding-inline: var(--gw-tab-padding) !important; font-size: var(--gw-tab-size) !important; }
 }
 @media (max-width: 600px) and (max-height: 635px) {
   .gw-page .gw-panel .gw-actions > .dsx-btn { max-width:calc(100% - 44px); }

@@ -603,7 +603,8 @@ def test_warehouse_page(page,width):
     assert not page.errors,page.errors
 
 
-@pytest.mark.parametrize("width,theme", [(320, "zhumo-light"), (390, "ivy-white"), (1440, "zhumo-light"), (1440, "ivy-white")])
+@pytest.mark.parametrize("width,theme", [(320, "zhumo-light"), (320, "ivy-white"), (360, "zhumo-light"),
+                                          (390, "ivy-white"), (1440, "zhumo-light"), (1440, "ivy-white")])
 def test_warehouse_fixed_navigation(page, width, theme):
     page.goto("/warehouse%3Ftab%3Dhelp", width, theme=theme, height=640)
     page.wait("document.querySelector('.gw-page .dsx-tabs .gw-tab-help[aria-selected=true]')")
@@ -612,7 +613,21 @@ def test_warehouse_fixed_navigation(page, width, theme):
     rects = "[...document.querySelectorAll('.gw-page .dsx-head,.gw-page .dsx-tabs,.gw-reload')].map(e=>e.getBoundingClientRect().top)"
     before = page.js(rects)
     assert len(before) == 3 and min(before) >= 0
+    assert page.js("getComputedStyle(document.querySelector('.gw-page .dsx-head')).position === 'sticky'")
     assert page.js("document.querySelector('.gw-page .dsx-tabs').scrollWidth <= document.querySelector('.gw-page .dsx-tabs').clientWidth + 1")
+    assert page.js("""(()=>{const tabs=document.querySelector('.gw-page .dsx-tabs'), area=tabs.getBoundingClientRect();
+      const buttons=[...tabs.querySelectorAll('.dsx-tab')];
+      return buttons.length===5 && buttons.every(b=>{
+        const r=b.getBoundingClientRect(), range=document.createRange();
+        range.selectNodeContents(b);
+        const text=range.getBoundingClientRect();
+        return r.width>0 && r.height>0 && text.width>0 && text.left>=r.left-1 && text.right<=r.right+1 &&
+          r.left>=area.left-1 &&
+          r.right<=area.right+1 && document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)?.closest('button')===b;
+      });
+    })()""")
+    (page.folder / f"warehouse-tabs-{theme}-{width}.png").write_bytes(
+        base64.b64decode(page.call("Page.captureScreenshot", format="png")["data"]))
     for pos in (24, 240, 9999):
         page.js(f"document.querySelector('.content').scrollTop={pos}")
         if page.js("document.querySelector('.content').scrollHeight>document.querySelector('.content').clientHeight"):

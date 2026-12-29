@@ -108,10 +108,20 @@ async function run() {
 
     // 4：经营分析状态小字不截
     for (const w of [1536, 1280]) {
-      p = await page(cdp, w, 700, "zhumo-light", "/bi", `!!document.querySelector(".dsx-head-meta")`);
-      const cut = JSON.parse(await evaluate(p.send, `JSON.stringify((() => { const m = document.querySelector(".dsx-head-meta");
-        const last = m.lastElementChild; return [m.scrollWidth - m.clientWidth, last.scrollWidth - last.clientWidth]; })())`));
-      assert.ok(cut[0] <= 1 && cut[1] <= 1, `${w} 宽状态小字被截：${cut}`);
+      p = await page(cdp, w, 700, "zhumo-light", "/bi", `!!document.querySelector(".bi-page .bi-scroll > .bi-evidence .dsx-infotip")`);
+      const status = JSON.parse(await evaluate(p.send, `JSON.stringify((() => {
+        const row = document.querySelector(".bi-page .bi-evidence");
+        const head = document.querySelector(".bi-page .dsx-head").getBoundingClientRect();
+        const parts = [row, ...row.children].map(el => {
+          const r = el.getBoundingClientRect();
+          return { text: el.textContent, overflow: el.scrollWidth - el.clientWidth,
+            visible: r.width > 0 && r.height > 0 && r.left >= -1 && r.right <= innerWidth + 1 &&
+              r.top >= head.bottom - 1 && r.bottom <= innerHeight + 1 };
+        });
+        return {parts, currency: row.textContent.includes("原报表 CNY")};
+      })())`));
+      assert.ok(status.currency && status.parts.every(item => item.visible && item.overflow <= 1),
+        `${w} 宽经营状态、币种或提示图标被截：${JSON.stringify(status)}`);
       await p.close();
     }
 

@@ -49,7 +49,6 @@ def test_unmarked_legacy_enrollment_needs_no_new_ledger(tmp_path):
     history_heads.verify_enrollment(tmp_path, tmp_path / "none")
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="Linux custody only")
 def test_enrollment_requires_bound_control_file_outside_source(fresh, monkeypatch):
     root, db, ledger = fresh
     script = Path(__file__).resolve().parents[2] / "scripts/stage_upgrade.py"
@@ -59,13 +58,25 @@ def test_enrollment_requires_bound_control_file_outside_source(fresh, monkeypatc
     monkeypatch.setitem(review.__globals__, "trusted", inspected.append)
     uid = root.stat().st_uid
     entries = {Path(".ivyea-writer"): ()}
-    assert review(root, entries, uid)[:2] == (ledger, ledger.stat().st_size)
+    assert ledger.parent == root.parent and ledger.is_file()
+    with writer.lease(root):
+        assert (root / ".ivyea-writer").read_bytes() == writer._anchor(root).read_bytes()
+    if sys.platform == "win32":
+        # A native SID is a valid local binding, never a POSIX custodian identity.
+        assert (root / ".ivyea-writer").read_bytes().startswith(b"fresh-v3 S-1-")
+        with pytest.raises(RuntimeError, match="untrusted control parent|installation binding mismatch"):
+            review(root, entries, uid)
+    else:
+        assert review(root, entries, uid)[:2] == (ledger, ledger.stat().st_size)
     assert inspected == [root.parent]
     with pytest.raises(RuntimeError, match="without installation binding"):
         review(root, {}, uid)
     writer._anchor(root).write_text("wrong")
-    with pytest.raises(RuntimeError, match="control mismatch"):
-        review(root, entries, uid)
+    with pytest.raises(RuntimeError, match="安装身份或数据代次不符"), writer.lease(root):
+        pytest.fail("writer accepted a replaced installation control")
+    if sys.platform != "win32":
+        with pytest.raises(RuntimeError, match="control mismatch"):
+            review(root, entries, uid)
 
 
 def test_running_admin_can_retry_only_pending_projection(tmp_path, monkeypatch):
