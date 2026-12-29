@@ -29,6 +29,8 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
+from app.core.db_migrations import apply_migrations, checked_connect
+
 logger = logging.getLogger("ivyea.core.audit")
 
 _MIGRATIONS: tuple = ()
@@ -49,7 +51,7 @@ def _db_path() -> Path:
 def _connect() -> sqlite3.Connection:
     path = _db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(path), isolation_level=None, timeout=10.0)
+    conn = checked_connect(str(path), len(_MIGRATIONS), isolation_level=None, timeout=10.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=10000")
@@ -78,7 +80,6 @@ def init_db() -> None:
         conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_actor ON audit_log(actor_name, ts DESC)")
         conn.execute("""CREATE INDEX IF NOT EXISTS idx_settings_receipt ON audit_log(detail)
                         WHERE module IN ('settings','settings_recovery')""")
-        from app.core.db_migrations import apply_migrations
         apply_migrations(conn, _MIGRATIONS)
 
 

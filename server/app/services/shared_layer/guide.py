@@ -28,7 +28,15 @@ def for_external(system: str, *, skill: str = "") -> str:
     skill_line = (f"这次任务有现成的技能 {skill}：开始前先用 ivyea_skill_read 读它，按它的流程和输出格式做。"
                   if skill and visible("ivyea_skill_read") and _shared_skill_exists(skill) else "")
     available = catalog(row) if row else {}
-    business = ("分析本机经营历史先用 bi_query，核对来源、店铺、站点、币种和业务日。"
+    if row and row["turn"].summary_only:
+        return ("本轮仅可使用已列出的本机 API 历史脱敏汇总。按问题自主选择所需数据，不访问其他来源。"
+                "使用真实回执里的起止日期、币种和覆盖天数，未覆盖不等于零。"
+                "仅比较日期完整且同口径的指标，注意 source_warning 和 missing_fields，订单项不可当成去重订单。"
+                "不从相关性推断因果。无法核实的店铺、商品、库存或收入变化请说明证据不足。"
+                "已获汇总无需重查，日趋势按 truncated.paths 选路径并用 next_read 续读，不能与合计重复相加。"
+                "任务未结束用 ivyea_ops_task 取原回执。拒绝或无数据时不要换源或重试。")
+    business = ("分析本机经营历史按问题选择工具。销售与经营指标用 bi_query，核对来源、店铺、站点、币种和业务日。"
+                "沿用追问中已确定的筛选条件。已有可用结果不要重复调用，同一查询的多份回执不能累加。"
                 "指定的开始日和结束日用 start、end，sids 用编号字符串，单品用 view=asin 和 q。"
                 "用户指定范围不可放宽，拒绝授权或缺数据时不得切换来源、重采或重复试探。"
                 "按实际返回的范围、质量、source_warning 和缺失字段回答，只对完整可比的两期做环比。"

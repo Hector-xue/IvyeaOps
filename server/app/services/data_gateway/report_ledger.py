@@ -10,6 +10,7 @@ import time
 
 from app.core import risk_audit, secrets as credentials
 from app.core.config import settings
+from app.core.db_migrations import checked_connect
 from app.core.errors import ServiceError
 from . import accounts, member, routing, state
 from .web_query import ReadUnavailable
@@ -18,7 +19,7 @@ from .web_query import ReadUnavailable
 @contextmanager
 def _db():
     path = settings.data_dir / "lingxing_reports.sqlite3"
-    with closing(sqlite3.connect(path, timeout=10)) as db, db:
+    with closing(checked_connect(path, risk_audit.RECEIPT_VERSIONS[path.name], timeout=10)) as db, db:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA trusted_schema=OFF")
         db.execute("PRAGMA synchronous=FULL")

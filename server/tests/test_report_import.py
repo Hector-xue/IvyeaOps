@@ -234,3 +234,60 @@ def test_manual_schedule_never_relabels_order_codes_as_activities(web):
         save(web, "日期,店铺,活动名称,开始日期,结束日期\n" + DAY + ",示例-US,样本," + DAY + "," + DAY,
              "promotion_calendar")
     assert shop_reports.snapshot(rev, "promotion_calendar") == before
+
+
+@pytest.mark.parametrize("field", ["amount", "date", "identity"])
+def test_same_file_hash_and_row_count_are_not_enough_for_a_duplicate(field):
+    from copy import deepcopy
+
+    old = {"revision": 2, "export_sha256": "a" * 64, "data": {
+        "period": [DAY, DAY], "rows": [{"shop": "Demo", "site": "US", "asin": "B0TEST0001", "sales": 5}],
+    }}
+    item = deepcopy(old)
+    if field == "amount":
+        item["data"]["rows"][0]["sales"] = 6
+    elif field == "identity":
+        item["data"]["rows"][0]["asin"] = "B0TEST0002"
+    else:
+        item["data"]["period"] = ["2025-01-02", "2025-01-02"]
+    with pytest.raises(ServiceError) as problem:
+        ingest._merge("settlement", item, old)
+    assert problem.value.status_code == 409
+    assert ingest._merge("settlement", deepcopy(old), old) == 1
+
+
+@pytest.mark.parametrize("fault", [
+    "BEFORE INSERT ON entries BEGIN SELECT RAISE(IGNORE); END",
+    "AFTER INSERT ON entries BEGIN UPDATE entries SET body=x'00' WHERE k=new.k; END",
+    "BEFORE INSERT ON gateway_history BEGIN SELECT RAISE(IGNORE); END",
+])
+def test_warehouse_must_persist_both_snapshot_and_daily_observation(web, fault):
+    from contextlib import closing
+    from app.services.warehouse import store
+
+    head = "日期,店铺,币种,ASIN,销售额,毛利,广告费\n"
+    row = DAY + ",示例-US,USD,B0TEST0001,20,5,-4\n"
+    extra = row.replace("0001", "0002")
+    save(web, head + row)
+    key = shop_reports._key(web["revision"], "settlement")[0]
+    before = store.get(key), store.observations(key)
+    with closing(store._connect()) as db:
+        db.execute("CREATE TRIGGER interrupted " + fault)
+    with pytest.raises(ServiceError) as error:
+        save(web, head + row + extra)
+    assert error.value.status_code == 503
+    assert (store.get(key), store.observations(key)) == before
+
+
+def test_reimport_of_identical_verified_web_rows_preserves_original(web):
+    from copy import deepcopy
+
+    uploaded = save(web, HEAD + LINE)
+    rows = performance.snapshot(web["revision"], "USD")[DAY][0]
+    prior = {"currency_evidence": "verified_export", "rows": rows, "export_sha256": uploaded["sha256"]}
+    rows[0]["currency_source"] = "asinLists+download"
+    original = deepcopy(prior)
+    item = deepcopy(prior)
+    item["rows"][0]["currency_source"] = "manual"
+    assert ingest._merge("performance", item, prior) == 1
+    assert prior == original

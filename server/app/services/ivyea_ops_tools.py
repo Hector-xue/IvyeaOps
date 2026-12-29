@@ -1236,16 +1236,31 @@ STORE_READS = {"bi_query", "bi_margin_diagnosis", "lingxing_dashboard", "store_p
                "store_inventory", "lingxing_operate_tickets"}
 
 
-async def _execute(name: str, args: dict[str, Any], principal: dict[str, Any]) -> dict[str, Any]:
+async def _execute(name: str, args: dict[str, Any], principal: dict[str, Any],
+                   summary_only: bool = False) -> dict[str, Any]:
     cap = registry.get(name)
     tool = _TOOL_BY_NAME.get(name)
     owner = result_owner(principal)
     try:
+        if summary_only:
+            from app.services.bi import local_summary
+            if name not in local_summary.TOOLS or args.get("source") != "api":
+                raise ServiceError(403, "仅可查看本机 API 经营汇总")
         if name in STORE_READS and tool is not None and cap is None:
             # 旧读工具没有统一的参数模型。不能把未识别的过滤条件丢掉后查询全部店铺。
             props = tool.parameters["properties"]
             invalid_text = any(args.get(k) is not None and not isinstance(args[k], str)
                                for k in ("source", "view", "q", "start", "end", "currency", "report_currency"))
+            if name in ("bi_query", "bi_margin_diagnosis"):
+                for key, value in args.items():
+                    prop = props.get(key, {})
+                    if (prop.get("type") == "integer"
+                            and (type(value) is not int or value < prop.get("minimum", value)
+                                 or value > prop.get("maximum", value))
+                            or prop.get("type") == "string" and not isinstance(value, str)
+                            or "enum" in prop and value not in prop["enum"]):
+                        invalid_text = True
+                        break
             if invalid_text or args.keys() - props.keys():
                 raise ServiceError(422, "未执行查询，存在不支持的筛选参数或格式，请核对 " + "、".join(props))
         if name in STORE_READS and not args.get("source"):
@@ -1282,6 +1297,13 @@ async def _execute(name: str, args: dict[str, Any], principal: dict[str, Any]) -
                 "detail": HINTS[code] if code == "unknown" else safe_detail(str(exc)), "tool": name}
     result = _jsonable(result)
     state = ops_state((cap.legacy if cap else "") or name, result)
+    if summary_only:
+        if state:
+            return {"ok": False, "error": state, "detail": HINTS[state]}
+        try:
+            result = local_summary.project(name, result)
+        except (KeyError, TypeError, ValueError, AttributeError):
+            return {"ok": False, "error": "unknown", "detail": "无法确认汇总结构，已停止返回数据"}
     if state:
         result = clean_errors(result)
     try:
@@ -1298,6 +1320,7 @@ async def _execute(name: str, args: dict[str, Any], principal: dict[str, Any]) -
             "days", "requested_days", "complete_days", "missing_dates",
             "empty", "mixed_currency", "provisional", "summary", "totals", "prev_totals",
             "origin", "metric_note", "attribution_window", "offset", "next_offset", "total", "detail_note",
+            "conversion", "other_currencies",
         ) if k in result}
         if more and isinstance(result.get("fx"), dict):
             fx = result["fx"]
@@ -1342,6 +1365,9 @@ async def _execute(name: str, args: dict[str, Any], principal: dict[str, Any]) -
     out["result"] = shaped
     if name == "bi_query" and isinstance(shaped, dict) and shaped.get("next_offset") is not None:
         out["next_query"] = {**args, "start": shaped["start"], "end": shaped["end"], "offset": shaped["next_offset"]}
+        # 用户在续读间可能更改默认币种。下一页必须使用首份回执实际选中的原币种。
+        if not args.get("currency") and shaped.get("currency"):
+            out["next_query"]["report_currency"] = shaped["currency"]
     if more:
         if name in ("bi_query", "bi_margin_diagnosis") and more.get("result_id") and isinstance(result, dict):
             # 路径相对于存档根，不能带 result 前缀。仅列举确实存在的经营列表。
@@ -1356,7 +1382,7 @@ async def _execute(name: str, args: dict[str, Any], principal: dict[str, Any]) -
                     paths[key] = len(section)
             more["paths"] = paths
         out["truncated"] = more
-    if state:
+    if state or summary_only:
         return out
     try:
         card = cards.build(name, meta.get("title") or name, _CARD_BOARD.get(name) or meta.get("module") or "",
@@ -1389,7 +1415,7 @@ def _audit(name: str, risk: str, ctx_mode: str, principal: dict[str, Any], res: 
 async def call_tool(name: str, arguments: dict[str, Any] | None = None,
                     principal: dict[str, Any] | None = None, *,
                     ctx: BridgeContext | None = None, grant: str = "",
-                    wait: float | None = None) -> dict[str, Any]:
+                    wait: float | None = None, summary_only: bool = False) -> dict[str, Any]:
     """执行一个能力。**权限在这里收口**，不管调用方（agent / 界面）声称什么。"""
     name = (name or "").strip()
     desc = _describe(name)
@@ -1430,7 +1456,7 @@ async def call_tool(name: str, arguments: dict[str, Any] | None = None,
             return {"ok": False, "error": "permission_denied", "tool": name, "detail": HINTS["permission_denied"]}
         token = current_user.set(active)
         try:
-            res = await _execute(name, args, active)
+            res = await _execute(name, args, active, summary_only)
             _audit(name, risk, mode, active, res)
             try:
                 current = _current(active)

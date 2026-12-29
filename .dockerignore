@@ -13,3 +13,10 @@ server/.env
 client/dist
 server/.venv
 server/vendor/wheels
+
+# Keep non-runtime fixtures and caches out of the image and the build context.
+server/tests
+server/app/tests
+server/conftest.py
+**/.pytest_cache
+**/.ruff_cache

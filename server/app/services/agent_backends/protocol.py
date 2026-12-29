@@ -197,6 +197,7 @@ class ChatRequest:
     use_tools: bool = True
     persist: bool = True
     retrieval: bool = True
+    local_summary_only: bool = False
 
 
 #: chat() 吐出的事件，各家翻译成这几种（kind 字段）：

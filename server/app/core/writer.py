@@ -139,6 +139,35 @@ _FINISHED_TICKETS = ("guardrail_blocked", "review_rejected", "rejected", "failed
                      "executed", "rolled_back", "reconciled")
 
 
+def _report_record(key, encoded):
+    import json
+    try:
+        job = json.loads(encoded)
+        if (not key or job["id"] != key or not isinstance(job["sha256"], str)
+                or type(job["bytes"]) is not int or type(job["attempts"]) is not int
+                or job["attempts"] < 0 or not job["status"]):
+            raise ValueError
+    except (ValueError, TypeError, KeyError) as exc:
+        raise RuntimeError("报表任务与登记记录不一致") from exc
+    return job
+
+
+def _check_report_progress(db):
+    if not _has_table(db, "live", "reports"):
+        raise RuntimeError("已封存报表任务目录缺失")
+    for key, encoded, current in db.execute("""
+            SELECT old.id, old.body, kept.body FROM main.reports old
+            LEFT JOIN live.reports kept ON old.id=kept.id AND old.rev=kept.rev"""):
+        before = _report_record(key, encoded)
+        after = _report_record(key, current)
+        # Unfinished tasks may be retried and re-parsed. Their existing remote
+        # id and original survive retries. An imported task has no transitions.
+        if (before["status"] == "imported" and before != after
+                or before["attempts"] > after["attempts"]
+                or any(before.get(k) and before[k] != after.get(k) for k in ("sha256", "remote_id"))):
+            raise RuntimeError("已封存报表任务、原件或入库结果发生回退")
+
+
 def _check_report_ledger(root):
     """仅核对离线副本。已暂停的任务可恢复，仍有活动租约时不能封存。"""
     import hashlib
@@ -159,9 +188,21 @@ def _check_report_ledger(root):
         if db.execute("""SELECT 1 FROM leases WHERE typeof(until_ts) NOT IN ('integer','real')
                          OR until_ts>=CAST(strftime('%s','now') AS INT) LIMIT 1""").fetchone():
             raise RuntimeError("领星报表仍有未释放的处理租约，请先核实任务")
-        for digest, data in db.execute("SELECT sha,data FROM originals"):
-            if not isinstance(data, bytes) or not data or hashlib.sha256(data).hexdigest() != digest:
+        sizes = {}
+        for rev, digest, data in db.execute("SELECT rev,sha,data FROM originals"):
+            if not rev or not isinstance(data, bytes) or not data or hashlib.sha256(data).hexdigest() != digest:
                 raise RuntimeError("报表原件与登记摘要不符")
+            sizes[rev, digest] = len(data)
+        referenced = set()
+        for rev, ident, encoded in db.execute("SELECT rev,id,body FROM reports"):
+            job = _report_record(ident, encoded)
+            digest = job["sha256"]
+            if not rev or job["bytes"] != (sizes.get((rev, digest)) if digest else 0):
+                raise RuntimeError("报表原件与任务归属或长度不符")
+            if digest:
+                referenced.add((rev, digest))
+        if sizes.keys() != referenced:
+            raise RuntimeError("报表原件缺少对应任务")
 
 
 def check_cold_writers(root):
@@ -451,6 +492,8 @@ def check_history_progress(previous, current):
             with _compare_copies(previous / filename, current / filename) as db:
                 if _has_table(db, "main", "risk_events"):
                     _preserve_rows(db, "risk_events", "1", "已封存业务审计回执缺失或改变")
+                if filename == "lingxing_reports.sqlite3" and _has_table(db, "main", "reports"):
+                    _check_report_progress(db)
                 if filename == "lingxing_reports.sqlite3" and _has_table(db, "main", "originals"):
                     if not _has_table(db, "live", "originals") or db.execute("""
                         SELECT 1 FROM main.originals old LEFT JOIN live.originals kept

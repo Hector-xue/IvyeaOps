@@ -38,7 +38,9 @@ ARG IVYEA_AGENT_REF
 ARG IVYEA_AGENT_SHA
 RUN python -c 'import re,sys; sys.exit(not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", sys.argv[1]))' "$IVYEA_AGENT_REF"
 RUN test -z "$IVYEA_AGENT_SHA" || python -IB -c 'import re,sys; sys.exit(not re.fullmatch("[0-9a-f]{40}", sys.argv[1]))' "$IVYEA_AGENT_SHA"
-RUN /opt/build-tools/bin/python -IB -m pip --python /opt/ivyea/bin/python install --no-cache-dir -c server/locks/linux-312.txt "git+${IVYEA_AGENT_REPO}@${IVYEA_AGENT_SHA:-${IVYEA_AGENT_REF}}" && /opt/build-tools/bin/python -IB -m pip --python /opt/ivyea/bin/python check
+# Lock the extra dependencies of the bundled Agent on the scanned architecture.
+RUN set -eu; set --; if [ "$(dpkg --print-architecture)" = amd64 ]; then set -- -c server/locks/agent-linux-amd64-312.txt; fi; \
+    /opt/build-tools/bin/python -IB -m pip --python /opt/ivyea/bin/python install --no-cache-dir --no-compile -c server/locks/linux-312.txt "$@" "git+${IVYEA_AGENT_REPO}@${IVYEA_AGENT_SHA:-${IVYEA_AGENT_REF}}" && /opt/build-tools/bin/python -IB -m pip --python /opt/ivyea/bin/python check
 RUN test -z "$IVYEA_AGENT_SHA" || python -IB -c 'import importlib.metadata as md,json,sys; d=json.loads(md.distribution("ivyea-agent").read_text("direct_url.json")); sys.exit(not (d["url"]==sys.argv[1] and d["vcs_info"]["commit_id"]==sys.argv[2]))' "$IVYEA_AGENT_REPO" "$IVYEA_AGENT_SHA"
 
 # Ubuntu backports security updates. Compare Noble package revisions, not CPython micro versions.
@@ -47,6 +49,7 @@ COPY --from=browser-key /google.gpg /etc/apt/keyrings/browser.gpg
 RUN set -eu; \
     export DEBIAN_FRONTEND=noninteractive; \
     apt-get update; \
+    apt-get upgrade -y --no-install-recommends; \
     apt-get install -y --no-install-recommends \
         ca-certificates python3.12 nginx curl procps git fonts-noto-cjk tzdata \
         util-linux libatomic1 libgl1 libxml2 libsqlite3-0 libexpat1 login passwd; \
@@ -79,7 +82,7 @@ COPY server/locks/ ./server/locks/
 RUN --mount=type=bind,from=python-build,source=/opt/build-tools,target=/opt/build-tools,ro \
     /opt/build-tools/bin/python -IB -m pip --python /opt/ivyea/bin/python check
 COPY server/app/core/browser_driver.py ./server/app/core/browser_driver.py
-RUN python -c 'import importlib.metadata as md,ivyea_agent,sys; sys.exit(not ("v"+md.version("ivyea-agent")=="v"+ivyea_agent.__version__==sys.argv[1]))' "$IVYEA_AGENT_REF"
+RUN python -IB -c 'import importlib.metadata as md,ivyea_agent,sys; sys.exit(not ("v"+md.version("ivyea-agent")=="v"+ivyea_agent.__version__==sys.argv[1]))' "$IVYEA_AGENT_REF"
 COPY scripts/dependency_contract.py ./scripts/dependency_contract.py
 RUN --mount=type=bind,from=python-build,source=/opt/build-tools,target=/opt/build-tools,ro \
     PYTHONPATH=/opt/build-tools/lib/python3.12/site-packages python -B scripts/dependency_contract.py --installed linux --container

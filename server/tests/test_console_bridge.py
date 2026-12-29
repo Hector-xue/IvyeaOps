@@ -837,7 +837,7 @@ def test_replay_marks_omissions_and_carries_limited_query_scope():
     n = store.begin_turn(sid, "比较" + "甲" * 4200 + "仅美国站")
     query = {"id": "abc", "server": "ivyea-ops-task", "name": "bi_query", "status": "ok",
              "args": {"start": "2026-12-01", "source": "web", "sids": "1,2", "token": "private",
-                      "q": "exclude"}}
+                      "report_currency": "USD", "q": "exclude"}}
     steps = [query, {**query, "server": "other", "args": {"source": "foreign"}},
              {**query, "status": "error", "args": {"source": "failed"}}]
     answer = "结论" + "乙" * 6000 + "缺少退款凭证"
@@ -845,5 +845,6 @@ def test_replay_marks_omissions_and_carries_limited_query_scope():
     replay = F.history_prompt(store.history(sid, 1, include_sources=True), "改为英国站")
     assert all(x in replay for x in ("较早轮次已省略", "比较", "仅美国站", "中间省略", "缺少退款凭证",
                                      "bi_query", "2026-12-01", "web", "1,2", "改为英国站"))
+    assert '"report_currency":"USD"' in replay and "不得扩大范围" in replay
     assert all(x not in replay for x in ("oldest", "private", "exclude", "foreign", "failed", answer))
     assert store.detail(sid)["messages"][-1]["content"] == answer

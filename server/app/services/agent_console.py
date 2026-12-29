@@ -111,6 +111,8 @@ class ChatBody(BaseModel):
     workspace: str = Field(default="", max_length=1000)
     asin: str = Field(default="", max_length=80)
     ops_context: dict[str, Any] = Field(default_factory=dict)
+    local_summary_only: bool = Field(default=False, strict=True,
+        description="外部全局智能体一次性只读任务，仅向模型提供本机 API 历史的脱敏汇总")
     # 0 = 不限定，交给 agent serve 的 config 默认（chat_max_tool_steps，默认 200）。
     # 旧默认 12/上限 80 把 serve 端预算压死，复杂运营任务动辄撞"工具步数上限"。
     max_steps: int = Field(default=0, ge=0, le=400)
@@ -349,6 +351,7 @@ def _chat_payload(body: ChatBody) -> dict[str, Any]:
         payload.pop("use_tools", None)
     # source 无论取什么值都不该出现在下发给 daemon 的 payload 里。
     payload.pop("source", None)
+    payload.pop("local_summary_only", None)
     return payload
 
 
@@ -573,7 +576,7 @@ def _tee_files_only(chunks: Any, principal: str) -> Any:
             buf = b""
 
 
-def _resolve_workspace(body: ChatBody, user: str) -> tuple[dict[str, Any], str]:
+def _resolve_workspace(body: ChatBody, user: str, *, external: bool = False) -> tuple[dict[str, Any], str]:
     """把 payload 里的工作区**名字**换算成真实目录，返回 (payload, 名字)。
 
     这两件事很容易混：`ChatBody.workspace` 最终落到 `ToolContext.workspace`，那是
@@ -582,6 +585,12 @@ def _resolve_workspace(body: ChatBody, user: str) -> tuple[dict[str, Any], str]:
     一个不存在的地方。分组仍然按名字记（tee 用它登记会话归属）。
     """
     payload = _chat_payload(body)
+    if body.local_summary_only:
+        if (not external or body.persist or body.session_id or body.workspace or body.attachments or body.system
+                or body.inject_retrieval or body.skill or body.auto_skill or body.asin or body.ops_context
+                or not body.use_tools or not body.plan_mode or body.approval != "none" or body.goal_mode):
+            raise ServiceError(422, "脱敏汇总需要临时、只读、带工具的外部智能体对话，关闭检索并移除附加上下文")
+        payload["local_summary_only"] = True
     name = str(body.workspace or "")
     if name:
         payload["workspace"] = console_sessions.workspace_path(name, user)
@@ -1168,7 +1177,7 @@ def external_chat_stream(body: ChatBody, user: str):
         from app.core import security
         if not console_sessions.can_access(body.session_id, user, security.is_admin()):
             raise ServiceError(status_code=403, detail="这条会话不属于你")
-    payload, ws_name = _resolve_workspace(body, user)
+    payload, ws_name = _resolve_workspace(body, user, external=True)
     payload = {**payload, "plan_mode": body.plan_mode, "approval": body.approval,
                "interactive": body.interactive}
     holder: dict[str, str] = {}

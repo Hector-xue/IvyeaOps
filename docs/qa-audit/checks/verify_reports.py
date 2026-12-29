@@ -6,6 +6,12 @@ import sys
 
 
 def verify(root, attempt):
+    names = ["app", *(f"backend-{i}" for i in range(5)),
+             *(f"qa-{s}" for s in ("browser", "contracts", "dependencies", "metrics", "tools"))]
+    missing = [name for name in names if not (root / f"{name}-{attempt}" / "results.json").is_file()]
+    if missing:
+        raise ValueError(f"Attempt {attempt} missing receipts {missing}. Re-run the complete candidate together.")
+
     def load(name, group):
         folder = root / f"{name}-{attempt}"
         summary = json.loads((folder / "results.json").read_text(encoding="utf8"))
@@ -15,6 +21,13 @@ def verify(root, attempt):
 
     for suite in ("browser", "contracts", "metrics", "dependencies"):
         data = load("qa-" + suite, suite)
+        if suite == "dependencies":
+            for kind in ("pip", "linux", "macos", "windows"):
+                audit = data["audits"][kind + ".json"]
+                if audit["packages"] <= 0 or audit["advisories"] != 0 or audit["skipped"] != 0:
+                    raise ValueError(f"Incomplete or vulnerable {kind} audit")
+            if data["npm"]["high"] != 0 or data["npm"]["critical"] != 0:
+                raise ValueError("Unresolved npm audit")
         if suite == "contracts":
             records = data["junit"]["custody.xml"]["records"]
             if len({r[0] for r in records}) < 18 or any(r[2] != "passed" for r in records):

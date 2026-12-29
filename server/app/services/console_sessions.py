@@ -24,7 +24,7 @@ from pathlib import Path, PurePath
 from typing import Any, Iterator
 
 from app.core.config import settings
-from app.core.db_migrations import apply_migrations
+from app.core.db_migrations import apply_migrations, checked_connect
 
 DEFAULT_WORKSPACE = "默认工作区"
 
@@ -186,7 +186,7 @@ def _db_path() -> Path:
 def _conn() -> Iterator[sqlite3.Connection]:
     path = _db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(path), timeout=10)
+    conn = checked_connect(str(path), len(_MIGRATIONS), timeout=10)
     conn.row_factory = sqlite3.Row
     try:
         yield conn

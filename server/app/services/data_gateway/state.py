@@ -59,7 +59,8 @@ def db(write=False):
     with closing(sqlite3.connect(str(file), timeout=10)) as c, c:
         c.row_factory = sqlite3.Row
         if risk_audit.member_version(c) < risk_audit.MEMBER_SCHEMA_VERSION:
-            c.executescript(_SCHEMA + f"PRAGMA user_version={risk_audit.MEMBER_SCHEMA_VERSION};")
+            c.executescript("BEGIN IMMEDIATE;\n" + _SCHEMA +
+                            f"PRAGMA user_version={risk_audit.MEMBER_SCHEMA_VERSION}; COMMIT;")
         if write:
             c.execute("BEGIN IMMEDIATE")
         yield c

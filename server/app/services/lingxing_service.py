@@ -32,6 +32,7 @@ from typing import Any, Dict, List, Optional
 import httpx
 
 from app.core import hub_settings as _hs
+from app.core.db_migrations import checked_connect
 from app.core.config import settings
 from app.services import lingxing_openapi as _openapi
 from app.services import store_accounts as _accts
@@ -99,7 +100,7 @@ def _db_path() -> Path:
 
 def _connect() -> sqlite3.Connection:
     settings.data_dir.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(_db_path()), timeout=10)
+    conn = checked_connect(str(_db_path()), 0, timeout=10)
     conn.execute("PRAGMA journal_mode=WAL")
     return conn
 

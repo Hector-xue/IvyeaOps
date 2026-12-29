@@ -20,6 +20,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator, Optional
 
+from app.core.db_migrations import apply_migrations, checked_connect
+
 # --- Schema (mirrors claudecodeui modules/database/schema.ts) ---------------
 
 _PROJECTS_TABLE = """
@@ -80,7 +82,7 @@ def connect() -> sqlite3.Connection:
     """Open a connection with row access by name and FK enforcement on."""
     path = get_db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(path))
+    conn = checked_connect(str(path), len(_MIGRATIONS))
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
     return conn
@@ -146,7 +148,6 @@ _MIGRATIONS: tuple = ()
 def init_db() -> None:
     """Idempotently ensure the tables this backend owns exist + run any pending
     versioned migrations. Safe to call on every startup."""
-    from app.core.db_migrations import apply_migrations
     with db_conn() as conn:
         for ddl in _SCHEMA:
             conn.execute(ddl)

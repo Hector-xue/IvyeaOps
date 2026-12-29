@@ -300,17 +300,21 @@ def test_unavailable_agent_records_a_clear_error(monkeypatch):
     ({"is_error": True, "content": '{"isError":true,"state":"timeout"}'}, "timeout"),
     (None, "unknown"),
 ])
-def test_custom_schedule_follows_scoped_backend(monkeypatch, receipt, state):
+def test_custom_schedule_follows_scoped_backend(monkeypatch, tmp_path, receipt, state):
     from app.core import users, security
     from app.services import automation_steps, console_sessions, ivyea_agent_service as svc
     from app.services.agent_backends import ops_port, registry
     from app.services.agent_backends.protocol import Capabilities, TaskResult
-    from app.services.console_bridge import store
+    from app.services.console_bridge import store, turns
     from app.services.shared_layer import business, port
 
     monkeypatch.setattr(users, "get_by_id", lambda uid: users.list_users()[0] if uid == 17 else None)
     monkeypatch.setattr(svc, "ensure_available", lambda: pytest.fail("不应启动内置服务"))
     monkeypatch.setattr(ops_port, "_port", port.SharedLayerPort())
+    # 定时任务写入会话索引、外部对话与工作目录。三处都必须按用例隔离。
+    monkeypatch.setattr(console_sessions, "_db_path", lambda: tmp_path / "console_sessions.sqlite3")
+    monkeypatch.setattr(store, "_path", lambda: tmp_path / "console_external.sqlite3")
+    monkeypatch.setattr(turns, "_session_dir", lambda sid: str(tmp_path))
     console_sessions.init_db()
     notices = []
     monkeypatch.setattr(automation_steps, "after_failure", lambda *a: notices.append("failure"))

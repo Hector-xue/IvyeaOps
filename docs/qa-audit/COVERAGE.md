@@ -1,5 +1,16 @@
 # 变更与覆盖
 
+## 2026-12-29 候选回归范围
+
+| 编号 | 复验入口 | 验收内容 |
+|---|---|---|
+| BI-SUMMARY | test_business_mcp、test_console_bridge | 临时会话权限、汇总脱敏、分段续读、重复任务与错误参数 |
+| DB-SCHEMA | test_db_migrations、test_report_receipts | 拒绝较新或负版本、DDL 中断回滚、审计目标与来源兼容 |
+| REPORT-PROOF | test_report_import、test_report_receipts | 原件关联、同摘要异内容、忽略写入和写后变化 |
+| IMAGE-ORIGIN | test_policy、test_public_evidence、agent_source、image_scan、image_surface | 配套来源、公告覆盖、运行包与结果完整性 |
+
+这些入口验证各自范围。真实模型、跨平台安装及同版发布签核单独留证。
+
 ## 2026-12-28 发布候选复核
 
 首轮 PR 复核后，将原先在非特权进程跳过的 18 项首次纳管用例完整移入 Linux 隔离迁移作业，沿用私有挂载和断网环境。contracts 校验所有原用例及参数，汇总作业复核同次运行的回执。用例缺失、重复、失败或跳过都会阻断。普通测试和工具组仍以非特权身份运行。经营分析的四项排序与下载结果单独列出。依赖回执按平台列出公告编号及未审计数。

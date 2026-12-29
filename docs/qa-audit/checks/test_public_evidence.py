@@ -52,7 +52,7 @@ def test_platform_and_download_evidence():
         assert report["cases"]["downloads/results.json"] == [["DATA-031", "PASS"]]
         assert report["python_advisories"] == 2
         assert report["audits"] == {k + ".json": {
-            "advisories": 2, "ids": ["GHSA-rr9w-vmjp-9cg9"], "skipped": 1
+            "packages": 2, "advisories": 2, "ids": ["GHSA-rr9w-vmjp-9cg9"], "skipped": 1
         } for k in ("pip", "linux", "macos", "windows")}
 
 
@@ -72,6 +72,9 @@ def test_receipts():
                 out.mkdir()
                 record = {
                     "group": group,
+                    "audits": {key + ".json": {"packages": 44, "advisories": 0, "skipped": 0}
+                               for key in ("pip", "linux", "macos", "windows")},
+                    "npm": {"high": 0, "critical": 0},
                     "junit": {
                         "custody.xml": {"records": [[str(i), "", "passed", ""] for i in range(18)]},
                         "all.xml": {"records": [["same", "", "passed", ""]]},
@@ -80,6 +83,18 @@ def test_receipts():
                 }
                 (out / "results.json").write_text(json.dumps(record))
         verify(root, 1)
+        path = root / "qa-dependencies-1" / "results.json"
+        original = path.read_text()
+        for key, value in (("skipped", 1), ("packages", 0), ("advisories", 1)):
+            changed = json.loads(original)
+            changed["audits"]["windows.json"][key] = value
+            path.write_text(json.dumps(changed))
+            try:
+                verify(root, 1)
+            except ValueError:
+                continue
+            raise AssertionError(key)
+        path.write_text(original)
         path = root / "qa-contracts-1" / "results.json"
         original = path.read_text()
         for problem in ("missing", "skipped", "failure", "duplicate"):

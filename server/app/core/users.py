@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional
 
 import bcrypt
 
+from app.core.db_migrations import apply_migrations, checked_connect
 from app.core.config import settings
 
 _DB = settings.data_dir / "users.sqlite3"
@@ -27,7 +28,7 @@ VALID_STATUS = ("pending", "active", "suspended")
 
 
 def _connect() -> sqlite3.Connection:
-    conn = sqlite3.connect(str(_DB), isolation_level=None, timeout=10.0)
+    conn = checked_connect(str(_DB), len(_MIGRATIONS), isolation_level=None, timeout=10.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     return conn
@@ -75,7 +76,6 @@ def init_db() -> None:
                 conn.execute(f"ALTER TABLE users ADD COLUMN {col} TEXT NOT NULL DEFAULT {default}")
             except sqlite3.OperationalError:
                 pass  # column already exists
-        from app.core.db_migrations import apply_migrations
         conn.execute("BEGIN IMMEDIATE")
         apply_migrations(conn, _MIGRATIONS)
 

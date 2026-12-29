@@ -67,6 +67,55 @@ def source_integrity():
         (b / "extra.py").write_bytes(b"")
         rejected(compare, a, b)
         rejected(compare, b, a)
+        (b / "extra.py").unlink()
+        (b / "extra.json").write_bytes(b"{}")
+        rejected(compare, a, b)
+        (b / "extra.pyc").write_bytes(b"")
+        rejected(compare, a, b)
+
+
+def runtime_audits():
+    from types import SimpleNamespace
+    from agent_source import AGENT, CONTROL, advisories, coverage, locked
+
+    tag, sha = pair()
+    ok = {"vulns": [{"id": "OSV-2020-484"}]}
+    result = {"results": [{}, ok]}
+
+    def lookup(github, osv):
+        def fetch(url, body=None):
+            if url.startswith("https://api.github.com/repos/Hector-xue/ivyea-agent/security-advisories?"):
+                require(body is None and "state=published" in url, "unexpected GitHub request")
+                return github
+            require(url == "https://api.osv.dev/v1/querybatch"
+                    and body == {"queries": [{"commit": sha}, {"commit": CONTROL}]}, "incorrect commit")
+            return osv
+        return fetch
+
+    advisories(sha, lookup([], result))
+    for malformed in (None, {}, {"results": []}, {"results": [{}, {}]}, {"results": [ok, ok]},
+                      {"results": [{"next_page_token": "incomplete"}, ok]}):
+        rejected(advisories, sha, lookup([], malformed))
+    for github in (None, {}, [{"ghsa_id": "published"}]):
+        rejected(advisories, sha, lookup(github, result))
+
+    version = tag[1:]
+    expected = locked(version)
+    installed = [SimpleNamespace(name=n, version=str(v), read_text=lambda _: None) for n, v in expected.items()]
+    agent = {"name": AGENT, "skip_reason": f"Dependency not found on PyPI and could not be audited: {AGENT} ({version})"}
+    packages = [{"name": n, "version": str(v), "vulns": []} for n, v in expected.items() if n != AGENT]
+    rows = [agent, *packages]
+    coverage(installed, rows, version)
+    for incomplete in (installed[1:], installed[:-1], installed + installed[:1]):
+        rejected(coverage, incomplete, rows, version)
+    for incomplete in (rows[1:], rows[:-1], rows + rows[1:2], [{**agent, "skip_reason": "timeout"}, *packages],
+                       [agent, {**packages[0], "skip_reason": "ignored"}, *packages[1:]],
+                       [agent, {**packages[0], "version": "0"}, *packages[1:]],
+                       [agent, {**packages[0], "vulns": [{"id": "fixture"}]}, *packages[1:]]):
+        rejected(coverage, installed, incomplete, version)
+    installed[-1].read_text = lambda _: "{}"
+    rejected(coverage, installed, rows, version)
+    print("Runtime origin, OSV positive control, incomplete responses, skipped and vulnerable packages verified")
 
 
 def workflow():
@@ -95,6 +144,7 @@ def workflow():
         rejected(verify_node_inventory, entries, ids, scripts, scripts - {script})
     print("Verified browser script entries and missing outcomes", len(ids), len(scripts))
     source_integrity()
+    runtime_audits()
     folder = Path(".github/workflows")
 
     def jobs(name):

@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from app.core import risk_audit
+from app.core.db_migrations import schema_version
 
 PREFIX = "ivnode_"
 _lock = threading.RLock()
@@ -64,8 +65,9 @@ def _conn():
     c.row_factory = sqlite3.Row
     try:
         # 避免每次空轮询重建表。初始化时一次建全，迁移只在这里处理。
-        if not c.execute("PRAGMA user_version").fetchone()[0]:
-            c.executescript(_SCHEMA + "PRAGMA user_version=1;")
+        version = risk_audit.RECEIPT_VERSIONS["desk.sqlite3"]
+        if not schema_version(c, version):
+            c.executescript("BEGIN IMMEDIATE;\n" + _SCHEMA + f"PRAGMA user_version={version}; COMMIT;")
         with c:
             yield c
         if c.total_changes:

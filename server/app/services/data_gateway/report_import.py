@@ -451,9 +451,12 @@ def _merge(kind, item, prior):
     if kind == "promotion_calendar" and old:
         _require(previous.get("origin") == "activities" and all(r.get("promotion") and r.get("end") for r in old),
                  "订单编码与活动排期不能合并，请保留原日历，另选促销明细导入", 409)
-    if prior.get("export_sha256") == item["export_sha256"]:
-        _require(len(rows) == len(old), "同一原件的入库行数异常，已保留原记录", 409)
-        return len(rows)
+    same_file = prior.get("export_sha256") == item["export_sha256"]
+    if same_file:
+        # The same bytes can be reinterpreted with a different period, currency
+        # or schema. Only matching business keys and values count as duplicates.
+        _require(len(rows) == len(old) and previous.get("period") == spec.get("period"),
+                 "同一原件的入库行数或期间异常，已保留原记录", 409)
     if kind != "performance":
         earlier = previous.get("period") or []
         period = spec["period"]
@@ -489,6 +492,7 @@ def _merge(kind, item, prior):
         _require(all(before.get(k) == row.get(k) for k in (before.keys() | row.keys()) - ignored),
                  "已有同一业务记录，但金额、字段或标识不一致，未覆盖原报表", 409)
     if added:
+        _require(not same_file, "同一原件的业务标识发生变化，已保留原记录", 409)
         _require(len(old) + len(added) <= store_grid.MAX_ROWS, "合并后明细超出单表限制", 413)
         spec["rows"] = old + added
         if kind == "performance":
@@ -500,6 +504,35 @@ def _merge(kind, item, prior):
             spec.update(total=len(spec["rows"]), **shop_reports.amount_quality(kind, spec["rows"]))
             item.pop("export_sha256", None)
     return len(rows) - len(added)
+
+
+def _persist_entry(db, entry, *, observe):
+    """Read back both copies before committing. Ignore only a pre-existing daily observation."""
+    key = entry[0]
+    before = db.total_changes
+    archive = db.execute("""INSERT OR IGNORE INTO gateway_history(k,day,source,tool,args,body,fetched_at)
+                            SELECT k,date(fetched_at,'unixepoch'),source,tool,args,body,fetched_at
+                            FROM entries WHERE k=?""", (key,))
+    if not archive.rowcount and db.execute("""
+            SELECT 1 FROM entries e WHERE e.k=? AND NOT EXISTS (
+                SELECT 1 FROM gateway_history h WHERE h.k=e.k AND h.day=date(e.fetched_at,'unixepoch'))
+            """, (key,)).fetchone():
+        raise sqlite3.IntegrityError("旧报表未能存档")
+    db.execute("INSERT OR REPLACE INTO entries(k,source,tool,args,body,fetched_at,ttl,cost) "
+               "VALUES(?,?,?,?,?,?,?,?)", entry)
+    if observe:
+        # 与在线刷新一致，每天保留最后一份完整快照，含增量补行。
+        stamp = datetime.fromtimestamp(entry[5], timezone.utc).date().isoformat()
+        observation = (key, stamp, *entry[1:6])
+        db.execute("INSERT OR REPLACE INTO gateway_history(k,day,source,tool,args,body,fetched_at) "
+                   "VALUES(?,?,?,?,?,?,?)", observation)
+        if db.execute("SELECT k,day,source,tool,args,body,fetched_at FROM gateway_history WHERE k=? AND day=?",
+                      (key, stamp)).fetchone() != observation:
+            raise sqlite3.IntegrityError("报表日观测不一致")
+    if (db.total_changes != before + archive.rowcount + 1 + int(observe)
+            or db.execute("SELECT k,source,tool,args,body,fetched_at,ttl,cost FROM entries WHERE k=?",
+                          (key,)).fetchone() != entry):
+        raise sqlite3.IntegrityError("报表快照未能完整保存")
 
 
 def _run(data, filename, kind, *, revision, actor, currency="", start="", end="", proof=None):
@@ -526,16 +559,7 @@ def _run(data, filename, kind, *, revision, actor, currency="", start="", end=""
                 _require(isinstance(proof, str) and re.fullmatch("[a-f0-9]{64}", proof)
                          and hmac.compare_digest(signature, proof), "预览已变化，请重新核对原件、授权和入库范围", 409)
                 for entry in writes:
-                    db.execute("""INSERT OR IGNORE INTO gateway_history(k,day,source,tool,args,body,fetched_at)
-                                  SELECT k,date(fetched_at,'unixepoch'),source,tool,args,body,fetched_at
-                                  FROM entries WHERE k=?""", (entry[0],))
-                    db.execute("INSERT OR REPLACE INTO entries(k,source,tool,args,body,fetched_at,ttl,cost) "
-                               "VALUES(?,?,?,?,?,?,?,?)", entry)
-                    if info["kind"] != "performance":
-                        # 日观测与线上刷新统一为该日最新一次完整快照，增量补行也须可回读。
-                        stamp = datetime.fromtimestamp(entry[5], timezone.utc).date().isoformat()
-                        db.execute("INSERT OR REPLACE INTO gateway_history VALUES(?,?,?,?,?,?,?)",
-                                   (entry[0], stamp, *entry[1:6]))
+                    _persist_entry(db, entry, observe=info["kind"] != "performance")
     except (sqlite3.Error, zlib.error, KeyError, ValueError, TypeError):
         raise ServiceError(503, "入库校验未完成，请核对本机仓与存储空间，原件已保留") from None
     return {**info, "proof": signature, "duplicates": duplicates,

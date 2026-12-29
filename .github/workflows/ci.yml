@@ -114,6 +114,8 @@ jobs:
           [[ "$RELEASE_PAIR" != true || "$AGENT_SHA" == "$SHA" ]]
           python -m pip install "git+https://github.com/Hector-xue/ivyea-agent.git@$SHA"
           python -IB docs/qa-audit/checks/agent_release.py --installed
+          python -IB -m pip check
+          python -IB docs/qa-audit/checks/image_surface.py
       # --timeout 而不是任由它挂：挂起在 CI 上表现为"作业转 6 小时然后被杀"，
       # 日志要等作业结束才可读，等于什么线索都拿不到。有了每测试超时，挂起会变成
       # 一条指名道姓的失败。thread 方法在 Windows 上也有效（signal 方法只支持 POSIX）。

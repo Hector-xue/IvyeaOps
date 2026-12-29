@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from app.core import risk_audit
+from app.core.db_migrations import apply_migrations, checked_connect
 
 logger = logging.getLogger("ivyea.services.mcp_tokens")
 
@@ -42,7 +43,7 @@ def _db() -> Path:
 def _connect() -> sqlite3.Connection:
     path = _db()
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(path), isolation_level=None, timeout=10.0)
+    conn = checked_connect(str(path), len(_MIGRATIONS), isolation_level=None, timeout=10.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     return conn
@@ -63,7 +64,6 @@ def init_db() -> None:
                 revoked     INTEGER NOT NULL DEFAULT 0
             )
         """)
-        from app.core.db_migrations import apply_migrations
         apply_migrations(conn, _MIGRATIONS)
 
 

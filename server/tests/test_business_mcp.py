@@ -178,7 +178,8 @@ def test_local_analysis_discovery_argument_correction_and_cursors(ledger):
                                      dict(pointer, path="result.series"), error=True)
                 assert "rows" not in invalid and "path" in invalid["hint"]
                 details = await call(c, key, "bi_query", {**QUERY, "view": "asin", "limit": 1})
-                assert details["next_query"] == {**QUERY, "view": "asin", "limit": 1, "offset": 1}
+                assert details["next_query"] == {**QUERY, "view": "asin", "limit": 1, "offset": 1,
+                                                 "report_currency": "USD"}
                 last = await call(c, key, "bi_query", details["next_query"])
                 assert "next_query" not in last
                 assert details["result"]["rows"][0]["asin"] != last["result"]["rows"][0]["asin"]
@@ -417,4 +418,160 @@ def test_other_currency_coverage_only_for_authorized_store_and_period(ledger):
                 assert filtered["other_currency_coverage"] == [
                     {"sid": 52, "currency": "CNY", "days": 5, "prev_days": 6},
                 ]
+    asyncio.run(run())
+
+
+def test_summary_only_transport_and_private_archive(ledger, monkeypatch):
+    """端到端使用真实权限、查询和临时存档。仅替换 CLI 输出，不对模型能力计分。"""
+    import sys
+    backend = registry.current()
+    monkeypatch.setattr(registry, "detect", lambda k: Detection(k, "Codex", ready=True))
+    monkeypatch.setattr(backend, "_binary", lambda: sys.executable)
+    monkeypatch.setattr(codex, "_can_run_ephemeral", lambda *a: True)
+    args = {k: v for k, v in QUERY.items() if k != "sids"}
+    seen = []
+
+    def masked(value):
+        text = json.dumps(value)
+        assert not any(term in text for term in ('"sid"', '"asin"', '"store"', '"sids"', 'Fixture41',
+                       'B0000000', 'account_id', 'scope_id', 'actor_id', '"card"', 'seller_ref', 'item_name'))
+
+    async def transport(run):
+        assert "read-only" in run.argv and "--ephemeral" in run.argv
+        assert "features.shell_tool=false" in run.argv
+        key = run.env["IVYEA_OPS_MCP_TOKEN"]
+        seen.append(key)
+        async with client() as c:
+            names = {spec["name"] for spec in (await rpc(c, key, "tools/list"))["tools"]}
+            assert names == {"bi_query", "bi_margin_diagnosis", "bi_status", "ivyea_ops_read_result",
+                             "ivyea_ops_task"}
+            for name in ("lingxing_read", "ivyea_datasource_call", "ivyea_memory_search", "store_inventory"):
+                await rpc(c, key, "tools/call", status=404, name=name, arguments={})
+            for changes in ({"source": "web"}, {"view": "asin"}, {"sids": "41"}):
+                await call(c, key, "bi_query", {**args, **changes}, error=True)
+            status = await call(c, key, "bi_status", {"source": "api"})
+            masked(status)
+            assert status["result"]["coverage"]["rows"] == 42
+            margin = await call(c, key, "bi_margin_diagnosis", args)
+            masked(margin)
+            assert margin["result"]["profit"] == (20 + 4 + 20) * 7
+            result = await rpc(c, key, "tools/call", name="bi_query", arguments=args)
+            reply = json.loads(result["content"][0]["text"])
+            masked(reply)
+            assert reply["result"]["totals"]["amount"] == 1680 + 9999 * 7
+            assert reply["result"]["prev"]["totals"]["amount"] == 1960 + 9999 * 7
+            # 脱敏后两周汇总可能不再超过预算。另查整月，确保真实经过分页存档。
+            monthly = await call(c, key, "bi_query", {**args, "start": "2026-10-16"})
+            masked(monthly)
+            assert monthly["result"]["days"] == 30 and monthly["result"]["complete_days"] == 14
+            rid = monthly["truncated"]["result_id"]
+            page = await call(c, key, "ivyea_ops_read_result", {"result_id": rid, "path": "series", "limit": 2})
+            masked(page)
+            assert len(page["rows"]) == 2 and page["next_read"]["offset"] == 2
+            await call(c, key, "ivyea_ops_read_result", {"result_id": rid, "path": "stores"}, error=True)
+            for file in (settings.data_dir / "agent_results").rglob("*.json"):
+                masked(json.loads(file.read_text(encoding="utf-8")))
+        yield json.dumps({"type": "item.completed", "item": {"type": "mcp_tool_call", "id": "t",
+                          "status": "completed", "server": "ivyea-ops", "tool": "bi_query",
+                          "arguments": args, "result": result}})
+        yield json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "summary-ok"}})
+        run.returncode = 0
+        yield '{"type":"turn.completed"}'
+
+    monkeypatch.setattr(codex.CliRun, "lines", transport)
+
+    async def run():
+        async with client() as c:
+            c.cookies.set(settings.session_cookie_name, ledger[0])
+            payload = {"message": "帮我看下本周汇总", "local_summary_only": True, "plan_mode": True,
+                       "use_tools": True, "approval": "none", "persist": False, "inject_retrieval": False}
+            res = await c.post("/api/ivyea-agent/chat/stream", headers={"Origin": ORIGIN}, json=payload)
+            assert res.status_code == 200 and "summary-ok" in res.text, res.text
+            first = next(json.loads(s[5:]) for s in res.text.splitlines() if s.startswith("data:"))
+            assert first["read_only"] and first["local_summary_only"]
+            assert not store.session(first["session_id"])
+            await rpc(c, seen[0], "tools/list", status=401)
+            for change in ({"persist": True}, {"workspace": "hidden"}, {"inject_retrieval": True},
+                           {"use_tools": False}, {"approval": "auto"}, {"local_summary_only": "true"},
+                           {"system": "extra"}, {"ops_context": {"raw": 1}}, {"skill": "unknown"}):
+                res = await c.post("/api/ivyea-agent/chat", headers={"Origin": ORIGIN}, json={**payload, **change})
+                assert res.status_code == 422
+            assert len(seen) == 1
+
+            async def invented(run):
+                yield json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "invented"}})
+                run.returncode = 0
+                yield '{"type":"turn.completed"}'
+
+            monkeypatch.setattr(codex.CliRun, "lines", invented)
+            res = await c.post("/api/ivyea-agent/chat/stream", headers={"Origin": ORIGIN}, json=payload)
+            assert "invented" not in res.text and "汇总回执" in res.text
+            from app.services.agent_backends import ops_port
+            from app.services.agent_backends.protocol import SharedServer
+            monkeypatch.setattr(ops_port, "shared_server", lambda *_: SharedServer("ops", "", "static"))
+            res = await c.post("/api/ivyea-agent/chat/stream", headers={"Origin": ORIGIN}, json=payload)
+            assert "未取得本轮只读汇总工具授权" in res.text and "invented" not in res.text
+    asyncio.run(run())
+
+
+def test_pending_duplicate_uses_single_receipt(ledger, monkeypatch):
+    calls = []
+
+    async def pending(*a, **kw):
+        calls.append(1)
+        return {"ok": True, "pending": True, "task_id": "deferred"}
+
+    monkeypatch.setattr(business.ops, "call_tool", pending)
+
+    async def run():
+        async with client() as c:
+            with business.console_access(False):
+                key = business.handle()
+                first = await call(c, key, "bi_query", QUERY)
+                repeat = await call(c, key, "bi_query", dict(reversed(list(QUERY.items()))))
+                assert first["task_id"] == repeat["task_id"] == "deferred"
+                assert "ivyea_ops_task" in repeat["hint"] and len(calls) == 1
+            with business.console_access(False):
+                await call(c, business.handle(), "bi_query", QUERY)
+                assert len(calls) == 2
+    asyncio.run(run())
+
+
+def test_invalid_bi_bridge_arguments_dont_change_scope(ledger):
+    async def run():
+        async with client() as c:
+            with business.console_access(False):
+                key = business.handle()
+                bad = await call(c, key, "bi_status", {"source": "web", "revision": "stale"}, error=True)
+                assert "revision" in bad["hint"] and "result" not in bad
+                for extra in ({"limit": True}, {"limit": 0}, {"offset": -1}, {"order": "invalid"},
+                              {"sort": None}, {"source": None}, {"q": False}):
+                    result = await business.ops.call_tool("bi_query", {**QUERY, "view": "asin", **extra})
+                    assert not result["ok"] and result["status_code"] == 422
+                page = await call(c, key, "bi_query", {**QUERY, "view": "asin", "limit": 1})
+                assert page["next_query"]["report_currency"] == "USD"
+                hub_settings.save({"bi_currency": "CNY"})
+                more = await call(c, key, "bi_query", page["next_query"])
+                assert more["result"]["currency"] == "USD" and len(more["result"]["rows"]) == 1
+
+    asyncio.run(run())
+
+
+def test_status_and_business_query_follow_the_same_explicit_preference(ledger):
+    from app.services.data_gateway import store_scope
+
+    async def run():
+        async with client() as c:
+            with business.console_access(False):
+                key = business.handle()
+                names = {s["name"]: s for s in (await rpc(c, key, "tools/list"))["tools"]}
+                props = names["bi_status"]["inputSchema"]["properties"]
+                assert "revision" not in props and "default" not in props["source"]
+                store_scope.select(business.resolve(key)["ctx"].principal, "web")
+                for name in ("bi_status", "bi_query"):
+                    denied = await call(c, key, name, {}, error=True)
+                    assert denied["status_code"] == 403 and "result" not in denied
+                explicit = await call(c, key, "bi_status", {"source": "api"})
+                assert explicit["result"]["coverage"]["rows"] == 42
+
     asyncio.run(run())

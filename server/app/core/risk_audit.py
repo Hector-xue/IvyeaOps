@@ -11,22 +11,35 @@ import time
 import uuid
 
 from app.core import audit
+from app.core.db_migrations import schema_version
 
 _LOG = logging.getLogger(__name__)
-RECEIPT_DATABASES = ("mcp_tokens.sqlite3", "desk.sqlite3", "lingxing.sqlite3", "members.sqlite3",
-                     "lingxing_reports.sqlite3")
+# Recovery opens these databases outside their normal connection factories.
+# Check them and the central destination before acknowledging any receipt.
+RECEIPT_VERSIONS = {
+    "mcp_tokens.sqlite3": 0, "desk.sqlite3": 1, "lingxing.sqlite3": 0,
+    "members.sqlite3": 12, "lingxing_reports.sqlite3": 0,
+}
+RECEIPT_DATABASES = tuple(RECEIPT_VERSIONS)
+MEMBER_SCHEMA_VERSION = RECEIPT_VERSIONS["members.sqlite3"]
 _COLS = "ts, actor_id, actor_name, module, action, target, outcome, detail"
 
 
-# 成员库在恢复投递时独立打开，版本门禁必须与任务队列、冷封存一致。
-MEMBER_SCHEMA_VERSION = 12
-
-
 def member_version(conn):
-    version = conn.execute("PRAGMA user_version").fetchone()[0]
-    if not 0 <= version <= MEMBER_SCHEMA_VERSION:
-        raise RuntimeError("会员库版本不兼容，请核对迁移版本")
-    return version
+    return schema_version(conn, MEMBER_SCHEMA_VERSION, "会员库")
+
+
+def _check_versions(root, *, central_only=False):
+    versions = {"audit.sqlite3": len(audit._MIGRATIONS)}
+    if not central_only:
+        versions.update(RECEIPT_VERSIONS)
+    for filename, maximum in versions.items():
+        path = root / filename
+        if path.is_symlink() or (path.exists() and not path.is_file()):
+            raise RuntimeError("审计数据库路径异常")
+        if path.is_file():
+            with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+                schema_version(conn, maximum, "会员库" if filename == "members.sqlite3" else "审计库")
 
 
 def _has_receipts(conn):
@@ -107,12 +120,12 @@ def flush(conn, *, drain=False):
 
 
 def recover(root):
+    _check_versions(root)
     for filename in RECEIPT_DATABASES:
         path = root / filename
         if path.is_file() and not path.is_symlink():
             with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=rw", uri=True, timeout=10)) as conn:
-                if filename == "members.sqlite3":
-                    member_version(conn)
+                schema_version(conn, RECEIPT_VERSIONS[filename])
                 flush(conn, drain=True)
 
 
@@ -121,14 +134,14 @@ def pending():
     from app.core.config import settings
     total = 0
     try:
+        _check_versions(settings.data_dir, central_only=True)
         for filename in RECEIPT_DATABASES:
             path = settings.data_dir / filename
             if path.is_symlink():
                 return None
             if path.is_file():
                 with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
-                    if filename == "members.sqlite3":
-                        member_version(conn)
+                    schema_version(conn, RECEIPT_VERSIONS[filename])
                     if _has_receipts(conn):
                         total += conn.execute("SELECT count(*) FROM risk_pending").fetchone()[0]
     except (sqlite3.Error, OSError, RuntimeError):
@@ -149,6 +162,7 @@ def retry_projection():
 
 def check_projection(root):
     """Offline scratch trees only. No projection or replay during cold admission."""
+    _check_versions(root)
     for filename in RECEIPT_DATABASES:
         db = root / filename
         if not db.is_file():
@@ -156,8 +170,7 @@ def check_projection(root):
         with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
             conn.execute("PRAGMA trusted_schema=OFF")
             conn.execute("PRAGMA query_only=ON")
-            if filename == "members.sqlite3":
-                member_version(conn)
+            schema_version(conn, RECEIPT_VERSIONS[filename])
             try:
                 if not _has_receipts(conn):
                     continue

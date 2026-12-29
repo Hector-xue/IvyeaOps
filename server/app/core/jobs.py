@@ -31,6 +31,8 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from app.core.db_migrations import apply_migrations, checked_connect
+
 logger = logging.getLogger("ivyea.core.jobs")
 
 # 任务状态。沿用各子系统已有的词汇，只多一个 orphaned。
@@ -56,7 +58,7 @@ def _db_path() -> Path:
 def _connect() -> sqlite3.Connection:
     path = _db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(path), isolation_level=None, timeout=10.0)
+    conn = checked_connect(str(path), len(_MIGRATIONS), isolation_level=None, timeout=10.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=10000")
@@ -88,7 +90,6 @@ def init_db() -> None:
         """)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status, kind)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_jobs_created ON jobs(created_at DESC)")
-        from app.core.db_migrations import apply_migrations
         apply_migrations(conn, _MIGRATIONS)
 
 

@@ -102,8 +102,12 @@ def _sources(raw: str) -> str:
         name = str(step.get("name") or "")
         if not isinstance(args, dict) or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,64}", name):
             continue
-        filters = {k: str(args[k]) for k in ("source", "view", "start", "end", "sids", "currency", "marketplace")
+        keys = ("source", "view", "start", "end", "sids", "currency", "report_currency", "marketplace")
+        filters = {k: str(args[k]) for k in keys
                    if k in args and re.fullmatch(r"[a-zA-Z0-9,_.-]{1,80}", str(args[k]))}
+        if name == "bi_query" and (args.get("q") or any(args.get(k) and k not in filters for k in keys)):
+            # 不回放搜索原文或过长的编号清单，也不能让继续提问把有筛选的历史误当作全部。
+            filters["范围"] = "部分筛选条件已省略，不得扩大范围"
         if filters:
             scope = {"tool": name, **filters}
             if scope not in scopes:

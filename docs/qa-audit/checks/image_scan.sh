@@ -37,41 +37,9 @@ PY
     py="$out/tools/bin/python"
     "$py" -IB -m pip install pip-audit
     rc=0
-    # Source provenance supplements, and never substitutes for, the vulnerability scan.
-    python -B docs/qa-audit/checks/agent_source.py "$out/site" || rc=$?
+    # Keep pip-audit's actual exit code even when the independent Git scan succeeds.
     "$py" -IB -m pip_audit --path "$out/site" -f json -o "$out/python.json" || rc=$?
-    "$py" -IB - "$out" <<'PY'
-from importlib import metadata
-import json
-from pathlib import Path
-import sys
-from packaging.utils import canonicalize_name
-from packaging.version import Version
-
-out = Path(sys.argv[1])
-pkgs = json.loads((out / "python.json").read_text(encoding="utf-8"))["dependencies"]
-problems = [(p["name"], p.get("version"), p.get("vulns"), p.get("skip_reason"))
-            for p in pkgs if p.get("vulns") or p.get("skip_reason")]
-print("Distributions", len(pkgs), problems)
-expected = set()
-for line in Path("server/locks/linux-312.txt").read_text(encoding="utf-8").splitlines():
-    line = line.partition("#")[0].strip()
-    if line:
-        name, version = line.split("==")
-        expected.add((canonicalize_name(name), Version(version)))
-actual = {(canonicalize_name(d.metadata["Name"]), Version(d.version))
-          for d in metadata.distributions(path=[str(out / "site")])}
-covered = {(canonicalize_name(p["name"]), Version(p["version"]))
-           for p in pkgs if p.get("version") and not p.get("skip_reason")}
-print("Locked", len(expected), "installed", len(actual), "covered", len(covered))
-print("Missing from runtime", sorted(expected - actual))
-print("Not audited", sorted(actual - covered))
-assert len(pkgs) >= 44 and all(not p.get("skip_reason") for p in pkgs)
-assert expected and expected <= actual and actual == covered
-assert {"ivyea-agent", "pillow", "playwright", "imageio-ffmpeg"} <= {name for name, version in actual}
-assert {"pip", "setuptools", "wheel"}.isdisjoint(name for name, version in actual)
-assert not problems
-PY
+    "$py" -B docs/qa-audit/checks/agent_source.py "$out/site" "$out/python.json" || rc=$?
     exit "$rc"
 fi
 
@@ -104,10 +72,12 @@ for r in rows:
 print("critical",[v for v in sorted(hits) if v[3]=='CRITICAL'])
 print("affected packages",collections.Counter(v[0] for v in hits if v[3] in ('HIGH','CRITICAL')))
 print("unique advisories",len({v[2] for v in hits}))
-top = {(v["PkgName"],v["InstalledVersion"],v["VulnerabilityID"],v["Severity"],v.get("FixedVersion") or "-",v.get("Status") or "-") for r in rows for v in r.get("Vulnerabilities",[]) if v["Severity"] in ("CRITICAL","HIGH")}
+details = {(v["PkgName"],v["InstalledVersion"],v["VulnerabilityID"],v["Severity"],v.get("FixedVersion") or "-",v.get("Status") or "-") for r in rows for v in r.get("Vulnerabilities",[])}
+top = {row for row in details if row[3] in ("CRITICAL","HIGH")}
 print("unique high or critical",len({v[2] for v in top}))
 print("high or critical with listed fix",sum(row[4] != "-" for row in top))
-for row in sorted(top):
+print("all severities with listed fix",sum(row[4] != "-" for row in details))
+for row in sorted(details):
     print("triage",*row)
 os_names = {p["Name"].split(":")[0] for r in rows if r.get("Class") == "os-pkgs" for p in r.get("Packages", [])}
 lang_names = {re.sub(r"[-_.]+", "-", p["Name"]).lower() for r in rows if r.get("Class") == "lang-pkgs"

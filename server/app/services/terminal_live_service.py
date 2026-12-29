@@ -16,6 +16,7 @@ from pathlib import Path
 from threading import Lock
 from typing import Any
 
+from app.core.db_migrations import apply_migrations, checked_connect
 from app.core.config import settings
 from app.core.errors import ServiceError
 
@@ -64,7 +65,7 @@ def _sid() -> str:
 
 def _connect() -> sqlite3.Connection:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH, isolation_level=None, timeout=10.0)
+    conn = checked_connect(DB_PATH, len(_MIGRATIONS), isolation_level=None, timeout=10.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
@@ -109,7 +110,6 @@ def init_db() -> None:
               ON terminal_history(session_id, seq);
             """
         )
-        from app.core.db_migrations import apply_migrations
         apply_migrations(conn, _MIGRATIONS)
 
 

@@ -30,6 +30,9 @@ class Turn:
     scheduled: bool
     results: set[str] = field(default_factory=set)
     pending: set[str] = field(default_factory=set)
+    summary_only: bool = False
+    outstanding: dict[str, str] = field(default_factory=dict, repr=False)
+    answered: set[str] = field(default_factory=set, repr=False)
 
 
 _live: dict[str, Turn] = {}
@@ -40,10 +43,12 @@ def handle() -> str | None:
 
 
 @contextmanager
-def console_access(write: bool):
+def console_access(write: bool, *, summary_only: bool = False):
     """Bind once per attempt, including cancellation and CLI quota retries."""
     who = security.current_user.get()
     session = security.current_session.get()
+    if summary_only and (write or not session or not who or who.get("role") != "admin"):
+        raise ServiceError(403, "当前会话不可读取经营汇总")
     if not who or not session:
         # A delayed resume without a live login must not inherit a machine key.
         reset = _handle.set("")
@@ -55,7 +60,7 @@ def console_access(write: bool):
     active = security.session_principal(session)
     if not active or active["id"] != who.get("id") or active["role"] != who.get("role"):
         raise ServiceError(403, "请重新核实登录身份")
-    with _access(who, write, False):
+    with _access(who, write, False, summary_only=summary_only):
         yield
 
 
@@ -75,7 +80,7 @@ def scheduled_access(principal: dict):
 
 
 @contextmanager
-def _access(who: dict, write: bool, scheduled: bool):
+def _access(who: dict, write: bool, scheduled: bool, *, summary_only: bool = False):
     key = _PREFIX + secrets.token_urlsafe(32)
     bridge = ops.issue_bridge_token("scheduled" if scheduled else "none", principal=who)
     ctx = ops.bridge_context(bridge)
@@ -83,7 +88,7 @@ def _access(who: dict, write: bool, scheduled: bool):
     try:
         if not _eligible(ctx.principal):
             raise ServiceError(403, "智能体授权已变化")
-        _live[key] = Turn(bridge, write, ops.result_owner(ctx.principal), scheduled)
+        _live[key] = Turn(bridge, write, ops.result_owner(ctx.principal), scheduled, summary_only=summary_only)
         yield
     finally:
         _live.pop(key, None)
@@ -131,7 +136,7 @@ _TASK = "ivyea_ops_task"
 def allow_shared(row: dict, name: str) -> bool:
     if "turn" not in row:
         return True
-    if row["turn"].scheduled:
+    if row["turn"].scheduled or row["turn"].summary_only:
         return False
     principal = row["ctx"].principal
     if principal["role"] == "admin":
@@ -144,6 +149,15 @@ def allow_shared(row: dict, name: str) -> bool:
                   "ivyea_skills_list": "skill-hub", "ivyea_skill_read": "skill-hub",
                   "ivyea_skill_file": "skill-hub"}.get(name)
     return bool(permission and permission in (principal.get("permissions") or []))
+
+
+def summary_confirmed() -> bool:
+    """A model response alone does not prove that this turn read a scoped local result."""
+    row = resolve(handle() or "")
+    if not row or not row["turn"].summary_only:
+        return False
+    turn = row["turn"]
+    return bool(turn.answered and not turn.outstanding)
 
 
 def scheduled() -> bool:
@@ -168,9 +182,17 @@ def catalog(row: dict) -> dict:
             continue
         if spec["module"] in ("data_sources", "bi", "lingxing") and ctx.principal["role"] != "admin":
             continue
-        if name == "bi.status":
+        if turn.summary_only:
+            from app.services.bi import local_summary
+            if name not in local_summary.TOOLS:
+                continue
+            spec = local_summary.restricted(spec)
+        elif name == "bi.status":
             spec = {**spec, "description": "仅用于确认本机覆盖日期、店铺编号和同步状态。"
-                    "指定 source，网页 web 自动核对当前授权，省略 revision。查销售额和利润请直接用 bi_query。"}
+                    "省略 source 时沿用本人店铺来源。网页 web 自动核对当前授权，省略 revision。"
+                    "查销售额和利润请直接用 bi_query。",
+                    "parameters": {"type": "object", "required": [], "properties": {
+                        "source": {"type": "string", "enum": ["web", "api"]}}}}
         entries[name.replace(".", "_")] = spec
     from app.services.capabilities.receipts import OpsToolResultBody, OpsToolTaskBody
     for wire, model, desc in (
@@ -211,6 +233,35 @@ def _validate(schema, args):
             raise ValueError("参数超出范围 " + key)
 
 
+async def _dispatch(turn: Turn, ctx, name: str, args: dict) -> dict:
+    # 只关联本轮等参的只读请求，绝不把前次读取的业务值当缓存。新读取仍需核对实时授权。
+    if name not in {"bi_query", "bi_margin_diagnosis", "bi.status"}:
+        return await ops.call_tool(name, args, ctx=ctx, wait=20)
+    if name == "bi.status" and "source" not in args:
+        # HTTP 接口默认 API，MCP 查询与 bi_query 保持同一店铺来源，拒绝时不切换。
+        from app.services.data_gateway.store_scope import preferred
+        args = {**args, "source": preferred(ctx.principal)}
+    query = json.dumps([name, args], sort_keys=True)
+    if query in turn.outstanding:
+        tid = turn.outstanding[query]
+        if tid:
+            return {"ok": True, "pending": True, "task_id": tid, "hint": "相同查询正在处理，请用 ivyea_ops_task 续取"}
+        return {"ok": False, "error": "pending", "detail": "已有相同查询在执行，请等待原调用返回"}
+    turn.outstanding[query] = ""
+    try:
+        value = await ops.call_tool(name, args, ctx=ctx, wait=20, summary_only=turn.summary_only)
+        if value.get("pending") and value.get("task_id"):
+            turn.outstanding[query] = value["task_id"]
+        elif value.get("ok"):
+            if query in turn.answered:
+                value["hint"] = "本轮已查询过相同条件。本次为重新读取，不能把两次结果累加。"
+            turn.answered.add(query)
+        return value
+    finally:
+        if not turn.outstanding.get(query):
+            turn.outstanding.pop(query, None)
+
+
 async def call(row: dict, spec: dict, args: dict) -> dict:
     from app.services.capabilities.receipts import OpsToolResultBody, OpsToolTaskBody
     from pydantic import ValidationError
@@ -231,8 +282,15 @@ async def call(row: dict, spec: dict, args: dict) -> dict:
             if req.task_id not in turn.pending:
                 raise ValueError("本轮没有这项任务")
             value = await tasks.collect(turn.owner, req.task_id, min(req.wait, 20))
+            if not value.get("pending"):
+                turn.pending.discard(req.task_id)
+                for query, task_id in list(turn.outstanding.items()):
+                    if task_id == req.task_id:
+                        del turn.outstanding[query]
+                        if value.get("ok"):
+                            turn.answered.add(query)
         else:
-            value = await ops.call_tool(name, args, ctx=ctx, wait=20)
+            value = await _dispatch(turn, ctx, name, args)
             if value.get("pending") and value.get("task_id"):
                 turn.pending.add(value["task_id"])
         rid = (value.get("truncated") or {}).get("result_id")
@@ -242,8 +300,18 @@ async def call(row: dict, spec: dict, args: dict) -> dict:
         value = {"ok": False, "error": "bad_arguments", "detail": "请核对分页参数及范围"}
     except ValueError as exc:
         value = {"ok": False, "error": "bad_arguments", "detail": str(exc)}
-    if value.get("error") == "bad_arguments" or value.get("status_code") == 422:
-        if name in ("bi_query", "bi_margin_diagnosis"):
+    if turn.summary_only and not value.get("ok"):
+        # 不向临时汇总模型回传诊断原文。字段错误只提示该模式允许的条件。
+        code = value.get("error", "unknown")
+        value = {"ok": False, "error": code, "detail": ops.HINTS.get(code, "无法确认汇总，请核对授权或覆盖范围")}
+        if code == "bad_arguments":
+            value["hint"] = ("只读本机 API 的全部授权店铺，source=api。日期用 start、end，币种只选一种口径。"
+                             "用户指定网页、特定店铺或单品时请停止，不得改查其他来源或全部店铺。"
+                             "续读只使用本轮返回的路径和编号。")
+    elif value.get("error") == "bad_arguments" or value.get("status_code") == 422:
+        if name == "bi.status":
+            value["hint"] = "source 只能用 web 或 api，不要猜测 revision。已有版本冲突时停止，不能删去授权条件重试。"
+        elif name in ("bi_query", "bi_margin_diagnosis"):
             value["hint"] = ("保留原查询范围。source 用 web 或 api，sids 用逗号分隔的编号字符串，"
                              "日期用 start、end。不要提交 revision。原币省略 currency，折算时省略 report_currency。")
             if name == "bi_query":

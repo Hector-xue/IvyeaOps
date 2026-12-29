@@ -153,6 +153,7 @@ def summarize(root, dest, group):
                 result["python_advisories"] = len(ids)
             # Only publish advisory identifiers, never package origins or raw error text.
             result.setdefault("audits", {})[name] = {
+                "packages": len(packages),
                 "advisories": len(ids),
                 "ids": sorted(n for n in ids if re.fullmatch(
                     r"CVE-[0-9]{4}-[0-9]{4,10}|GHSA-[a-z0-9]{4}(?:-[a-z0-9]{4}){2}|PYSEC-[0-9]{4}-[0-9]+", n)),

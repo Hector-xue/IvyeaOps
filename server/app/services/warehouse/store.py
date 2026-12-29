@@ -14,6 +14,8 @@ import zlib
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.core.db_migrations import checked_connect
+
 _lock = threading.Lock()
 _ready: Dict[str, bool] = {}
 
@@ -39,7 +41,7 @@ def db_path() -> Path:
 def _connect() -> sqlite3.Connection:
     path = db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(path), timeout=10)
+    conn = checked_connect(str(path), 0, timeout=10)
     if not _ready.get(str(path)):
         conn.executescript("""
             CREATE TABLE IF NOT EXISTS entries (

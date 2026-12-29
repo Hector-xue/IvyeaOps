@@ -15,7 +15,7 @@
 
 ## 选择配套版本
 
-维护者在同一份 Ops 源码的 `.github/agent-release.json` 中核对 Agent 的正式标签和完整提交 SHA。当前试验锁为 `v1.17.2` 与 `f26a956658c9fb43c89d1987c8bb9eed076203f7`。锁文件只记录计划配套。该提交可以用于隔离验收，尚不能由此推断正式包已发布。
+维护者在同一份 Ops 源码的 `.github/agent-release.json` 中核对 Agent 的正式标签和完整提交 SHA。当前候选使用 [IvyeaAgent v1.17.2](https://github.com/Hector-xue/ivyea-agent/releases/tag/v1.17.2)，对应 `c426d9b0f0006fc04b2313e86b99dde43c7bcfb5`。已安装的早期候选即使版本号相同，也须核对源码和安装记录。Linux 离线依赖包中包含 Pillow 13.0.0，受 [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) 影响。修复版本通过复核前，避免向 ImageMath 提供不可信图像。原生图像路径验证与容器限制仅覆盖限定场景，依赖检查仍会报告风险。
 
 - 正式打包前必须有同名的已发布稳定 Release，轻量或附注标签最终指向锁定提交。仓库变量 `IVYEA_AGENT_REF` 如已设置，必须与锁定标签一致。正式流程检查通用包内 Agent 源码的 Git 提交、Windows 与 macOS 安装来源和版本。普通 PR 的后端、工具和经营指标作业同样先核对正式标签及锁定提交。后端检查安装来源，工具和经营指标检查配套源码的实际提交。
 - 如果合入 Agent 主线后实际发布的提交不同，先复核差异、更新锁、重新验证实际配套。用 `python docs/qa-audit/checks/release.py "$OPS_TAG" "$AGENT_TAG" --plan` 在完整 Ops 源码树生成验收清单。仅把已复核的结果和证据纳入发布审查。旧 SHA 的结果不能用于签署新提交，计划中的未测项保持未测。

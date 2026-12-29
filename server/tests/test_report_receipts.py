@@ -81,3 +81,38 @@ def test_cold_progress_includes_every_receipt_database():
     selected = runpy.run_path(str(script))["AUDIT_FILES"]
     assert set(selected) == {"audit.sqlite3", *risk_audit.RECEIPT_DATABASES}
     assert {"members.sqlite3", "lingxing_reports.sqlite3"} <= set(selected)
+
+
+@pytest.mark.parametrize("filename", [*risk_audit.RECEIPT_DATABASES, "audit.sqlite3"])
+def test_future_schema_blocks_projection_without_acknowledging_pending(rev, filename):
+    upload(rev)
+    with report_ledger._db() as db:
+        db.execute("INSERT INTO risk_pending SELECT id FROM risk_events")
+    with closing(sqlite3.connect(settings.data_dir / filename)) as db:
+        db.execute("PRAGMA user_version=98")
+    assert risk_audit.pending() is None
+    assert risk_audit.retry_projection() is None
+    with pytest.raises(RuntimeError, match="版本"):
+        risk_audit.check_projection(settings.data_dir)
+    with closing(sqlite3.connect(settings.data_dir / "lingxing_reports.sqlite3")) as db:
+        assert db.execute("SELECT count(*) FROM risk_pending").fetchone()[0] > 0
+
+
+@pytest.mark.parametrize("change", [
+    "DELETE FROM reports",
+    "UPDATE reports SET rev='another'",
+    "UPDATE reports SET id='another'",
+    "UPDATE reports SET body=replace(body, 'imported', 'failed')",
+])
+def test_reseal_checks_catalogue_against_original_and_previous_receipt(rev, tmp_path, change):
+    uploaded = upload(rev)
+    assert commit(rev, uploaded)["status"] == "imported"
+    sealed = tmp_path / "before"
+    sealed.mkdir()
+    path = settings.data_dir / "lingxing_reports.sqlite3"
+    shutil.copyfile(path, sealed / path.name)
+    writer.check_history_progress(sealed, settings.data_dir)
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute(change)
+    with pytest.raises(RuntimeError, match="报表"):
+        writer.check_history_progress(sealed, settings.data_dir)
