@@ -27,7 +27,14 @@ class HistoryConflict(Exception):
 def read(connect, table, limit, *, mention=None):
     with connection(connect) as db:
         db.execute("BEGIN")
-        history_heads.check(db)
+        try:
+            history_heads.check(db)
+        except HistoryUnavailable:
+            # 独立控制头先提交，读快照可能跨过两库的提交间隙。
+            # 仅异常时与同库写入串行重验一次，真实回退仍拒绝读取。
+            db.rollback()
+            db.execute("BEGIN IMMEDIATE")
+            history_heads.check(db)
         names = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         if db.execute("PRAGMA user_version").fetchone()[0] and "history_receipts" not in names:
             raise HistoryUnavailable("历史回执表缺失")

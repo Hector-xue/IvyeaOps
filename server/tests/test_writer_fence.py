@@ -1,12 +1,14 @@
 """No external calls, no live credentials or databases."""
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 import shutil
 import sqlite3
+from threading import Event
 
 import pytest
 
-from app.core import audit, risk_audit, writer
+from app.core import audit, history_heads, risk_audit, writer
 from app.core.config import settings
 from app.services import lingxing_operate as op, lingxing_service as gw, mcp_tokens, report_history
 from app.services import market_research as market
@@ -37,6 +39,54 @@ def test_running_v2_writer_loses_dml_access(isolated, table):
         with pytest.raises(sqlite3.OperationalError, match="ivyea_history_v2_bound"):
             conn.execute("INSERT INTO history_receipts VALUES('f','old',NULL)")
         assert conn.execute(f"SELECT report FROM {table}").fetchall() == [("original",)]
+
+
+def test_history_read_during_control_commit(isolated, monkeypatch):
+    path = isolated / "market_history.sqlite3"
+    monkeypatch.setattr(market, "history_db_path", lambda: str(path))
+    advanced, mismatch = Event(), Event()
+    advance, check = history_heads.advance, history_heads.check
+
+    def pause_before_commit(db, checkpoint):
+        advance(db, checkpoint)
+        advanced.set()
+        assert mismatch.wait(5)
+
+    def signal_mismatch(db):
+        try:
+            return check(db)
+        except report_history.HistoryUnavailable:
+            mismatch.set()
+            raise
+
+    with writer.lease(isolated):
+        market.write_history(**FIELDS, report="first")
+        monkeypatch.setattr(history_heads, "advance", pause_before_commit)
+        monkeypatch.setattr(history_heads, "check", signal_mismatch)
+        with ThreadPoolExecutor(max_workers=1) as workers:
+            pending = workers.submit(market.write_history, **{**FIELDS, "id": "second"}, report="second")
+            assert advanced.wait(5)
+            # The independent head is durable but the writer still holds the main transaction.
+            rows = market.list_history()
+            assert pending.result(timeout=5)["status"] == "created"
+            assert mismatch.is_set()
+            assert {row["id"] for row in rows} == {"r", "second"}
+
+
+def test_history_read_keeps_read_only_connections(isolated, monkeypatch):
+    path = isolated / "market_history.sqlite3"
+    monkeypatch.setattr(market, "history_db_path", lambda: str(path))
+
+    def read_only():
+        db = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, isolation_level=None)
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA query_only=ON")
+        return db
+
+    with writer.lease(isolated):
+        market.write_history(**FIELDS, report="first")
+        monkeypatch.setattr(market, "history_connect", read_only)
+        assert [row["report"] for row in market.list_history()] == ["first"]
 
 
 @pytest.mark.parametrize("fault", ["edit", "delete", "new", "foreign", "missing"])

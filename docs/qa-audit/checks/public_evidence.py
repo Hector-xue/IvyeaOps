@@ -160,6 +160,18 @@ def summarize(root, dest, group):
                 "skipped": sum(bool(p.get("skip_reason")) for p in packages),
             }
     # Only locally rendered offline fixtures. Never publish live, profile, login or arbitrary runner screenshots.
+    if group == "browser" and (root / "history/history.jsonl").exists():
+        # Retain only scenario identifiers and local source line numbers.
+        result["history_ui"] = []
+        for line in local(root / "history/history.jsonl").read_text(encoding="utf8").splitlines():
+            row = json.loads(line)
+            if row["kind"] not in ("playbook", "market") or row["width"] not in (1440, 390):
+                raise ValueError("Unknown history browser case")
+            result["history_ui"].append({
+                "kind": row["kind"], "width": row["width"], "passed": row["status"] == "PASS",
+                "checks": len(row["checks"]),
+                "lines": [i for i in row.get("lines", []) if type(i) is int and 0 < i < 10000],
+            })
     if group in {"browser", "metrics"}:
         for glob in (
             "ui/shots/UI-*.png",

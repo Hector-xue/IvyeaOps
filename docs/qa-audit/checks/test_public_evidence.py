@@ -26,6 +26,22 @@ def test_export():
         ]
 
 
+def test_history_browser_redaction():
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        out = root / "public"
+        canary = "qa-private-sentinel"
+        (root / "history").mkdir()
+        record = {"kind": "market", "width": 390, "status": "FAIL", "checks": [[canary, 3]],
+                  "error": canary, "lines": [208, canary, True, 0], "responses": [[canary]]}
+        (root / "history/history.jsonl").write_text(json.dumps(record))
+        summarize(root, out, "browser")
+        serialized = (out / "results.json").read_text()
+        assert canary not in serialized
+        assert json.loads(serialized)["history_ui"] == [
+            {"kind": "market", "width": 390, "passed": False, "checks": 1, "lines": [208]}]
+
+
 def test_platform_and_download_evidence():
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -128,5 +144,6 @@ def test_receipts():
 
 if __name__ == "__main__":
     test_export()
+    test_history_browser_redaction()
     test_platform_and_download_evidence()
     test_receipts()

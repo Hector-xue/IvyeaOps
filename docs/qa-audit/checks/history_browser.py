@@ -187,6 +187,15 @@ async def exercise(ctx, root, origin, out, record):
         response = await result.value
         assert response.status == status
         assert response.request.post_data_json["expected_version"]
+        # The HTTP response precedes the UI's read-back or conflict state.
+        draft = page.get_by_label("报告正文")
+        if status == 200:
+            await page.get_by_text("已保存到历史").wait_for()
+            await expect(draft).to_have_count(0)
+        else:
+            assert status == 409
+            await page.get_by_role("button", name="重试保存").wait_for()
+            await expect(draft).to_have_value(text)
 
     await ctx.route("**/*", dispatch)
     await ctx.route_web_socket("**/*", lambda ws: ws.close())
@@ -216,7 +225,9 @@ async def exercise(ctx, root, origin, out, record):
         release.set()
     saved = first.get_by_text("已保存到历史")
     for p in pages:
-        await p.get_by_text("已保存到历史").wait_for()
+        success = p.get_by_text("已保存到历史")
+        await success.or_(p.get_by_role("button", name="重试保存")).wait_for()
+        await expect(success).to_be_visible()
     expected = {title: REPORT + title for title in TITLES}
     rows = await verify("two-windows", expected)
     assert all(r[1] == 200 and r[2] == rows[r[0]]["id"] for r in responses)
@@ -424,6 +435,8 @@ async def main(out):
                             record["status"] = "PASS"
                         except Exception as exc:
                             record["error"] = type(exc).__name__
+                            record["lines"] = [frame.lineno for frame in traceback.extract_tb(exc.__traceback__)
+                                               if frame.filename == __file__]
                             traceback.print_exc()
                             for n, page in enumerate(ctx.pages):
                                 if not page.is_closed() and urlsplit(page.url).path == "/" + kind:
