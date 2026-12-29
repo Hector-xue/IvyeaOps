@@ -38,7 +38,7 @@ import zipfile
 from pathlib import Path
 from typing import AsyncGenerator
 from app.core import hub_settings as _hs
-from app.core.version import app_version
+from app.core.version import app_version, runtime_root
 
 logger = logging.getLogger("ivyea.services.setup_service")
 
@@ -97,7 +97,7 @@ def _powershell_bin() -> str | None:
 
 def _runtime_root() -> Path:
     if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent
+        return runtime_root()
 
     candidates = [
         Path.cwd(),

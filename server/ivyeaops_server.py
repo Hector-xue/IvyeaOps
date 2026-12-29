@@ -67,18 +67,7 @@ if len(sys.argv) > 1 and sys.argv[1] == "ivyea":
 import uvicorn
 
 
-def _runtime_root() -> Path:
-    if getattr(sys, "frozen", False):
-        exe_dir = Path(sys.executable).resolve().parent
-        # macOS .app: sys.executable is IvyeaOps.app/Contents/MacOS/IvyeaOps, but the
-        # data dirs (client/dist, skills, docs) ship in ../Resources. Windows onedir
-        # keeps them next to the exe, so only branch when we're clearly in a .app.
-        if sys.platform == "darwin" and exe_dir.name == "MacOS":
-            res = exe_dir.parent / "Resources"
-            if (res / "client" / "dist").exists() or (res / "client").exists():
-                return res
-        return exe_dir
-    return Path(__file__).resolve().parents[1]
+from app.core.version import runtime_root as _runtime_root
 
 
 # 桌面包在构建时备好独立浏览器。正常使用仍优先取已更新的系统 Edge 或 Chrome。

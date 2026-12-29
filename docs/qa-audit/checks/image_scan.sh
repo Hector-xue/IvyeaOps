@@ -37,10 +37,10 @@ PY
     py="$out/tools/bin/python"
     "$py" -IB -m pip install pip-audit
     rc=0
-    # Keep pip-audit's actual exit code even when the independent Git scan succeeds.
+    # Validate the scanner exit code and each finding together with the independent Git checks.
     "$py" -IB -m pip_audit --path "$out/site" -f json -o "$out/python.json" || rc=$?
-    "$py" -B docs/qa-audit/checks/agent_source.py "$out/site" "$out/python.json" || rc=$?
-    exit "$rc"
+    "$py" -B docs/qa-audit/checks/agent_source.py "$out/site" "$out/python.json" "$rc"
+    exit 0
 fi
 
 file=Linux-64bit.tar.gz
@@ -51,40 +51,4 @@ tar xzf "$out/$file" -C "$out" trivy
 "$out/trivy" --version
 "$out/trivy" image --scanners vuln --timeout 12m --no-progress --format json --list-all-pkgs \
     -o "$out/scan.json" --image-src docker "$image"
-python -IB - "$out/scan.json" "$digest" <<'PY'
-import collections
-import json
-import re
-import sys
-
-with open(sys.argv[1], encoding="utf-8") as stream:
-    report = json.load(stream)
-assert report["Metadata"]["ImageID"] == sys.argv[2], "scanner image ID mismatch"
-rows = report["Results"]
-packages = {(p["Name"],p["Version"]) for r in rows for p in r.get("Packages",[])}
-hits = {(v["PkgName"],v["InstalledVersion"],v["VulnerabilityID"],v["Severity"]) for r in rows for v in r.get("Vulnerabilities",[])}
-print("components",len(packages),"findings",len(hits),dict(collections.Counter(v[3] for v in hits)))
-print("identified",[p for p in sorted(packages) if p[0].lower() in ('pillow','chromium','google-chrome-stable','ffmpeg','node','playwright','ivyea-agent','cryptography','nodejs')])
-for r in rows:
-    for issue in r.get("Vulnerabilities",[]):
-        if issue["PkgName"] == "setuptools":
-            print("setuptools advisory source",r.get("Target"),issue["VulnerabilityID"],issue.get("PkgPath"))
-print("critical",[v for v in sorted(hits) if v[3]=='CRITICAL'])
-print("affected packages",collections.Counter(v[0] for v in hits if v[3] in ('HIGH','CRITICAL')))
-print("unique advisories",len({v[2] for v in hits}))
-details = {(v["PkgName"],v["InstalledVersion"],v["VulnerabilityID"],v["Severity"],v.get("FixedVersion") or "-",v.get("Status") or "-") for r in rows for v in r.get("Vulnerabilities",[])}
-top = {row for row in details if row[3] in ("CRITICAL","HIGH")}
-print("unique high or critical",len({v[2] for v in top}))
-print("high or critical with listed fix",sum(row[4] != "-" for row in top))
-print("all severities with listed fix",sum(row[4] != "-" for row in details))
-for row in sorted(details):
-    print("triage",*row)
-os_names = {p["Name"].split(":")[0] for r in rows if r.get("Class") == "os-pkgs" for p in r.get("Packages", [])}
-lang_names = {re.sub(r"[-_.]+", "-", p["Name"]).lower() for r in rows if r.get("Class") == "lang-pkgs"
-              for p in r.get("Packages", [])}
-missing_os = {"libxml2", "libsqlite3-0", "libexpat1", "python3.12", "google-chrome-stable", "login", "passwd"} - os_names
-missing_python = {"ivyea-agent", "pillow", "playwright", "cryptography", "imageio-ffmpeg"} - lang_names
-print("Missing OS packages", sorted(missing_os), "missing Python packages", sorted(missing_python))
-assert packages and not hits
-assert not missing_os and not missing_python, "missing scan coverage"
-PY
+python -IB docs/qa-audit/checks/dependency_risk.py image "$out/scan.json" "$digest"

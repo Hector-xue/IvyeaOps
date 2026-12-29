@@ -5,6 +5,19 @@ import sys
 import tempfile
 
 
+def check_imports(version, python, attempts, loaded):
+    # Pillow 11.3 eagerly probes its GIF plugin at preinit. The import guard
+    # must have rejected the attempt, and neither arithmetic module may load.
+    if loaded:
+        raise AssertionError(("ImageMath loaded", version, sorted(loaded)))
+    if attempts:
+        if ((python, version) != ((3, 9), "11.3.0")
+                or set(attempts) != {("PIL.GifImagePlugin", "PIL.ImageMath")}):
+            raise AssertionError(("Unexpected ImageMath access", version, sorted(set(attempts))))
+        print("::warning::Pillow 11.3.0 GifImagePlugin attempted ImageMath import. "
+              "Probe blocked it. Native installs do not inherit this test guard.")
+
+
 def probe():
     forbidden = {"PIL.ImageMath", "PIL._imagingmath"}
     assert not forbidden.intersection(sys.modules)
@@ -39,10 +52,8 @@ def probe():
                 with Image.open(BytesIO(data)) as image:
                     image.load()
                     assert image.size == (320, 480) and image.format == "PNG"
-    assert not attempts and not forbidden.intersection(sys.modules), (
-        "Pillow", __version__, "blocked imports", sorted(set(attempts)), "loaded", sorted(forbidden.intersection(sys.modules))
-    )
-    print("Pillow", __version__, "3 Agent loaders + 6 Ops canvas paths without ImageMath")
+    check_imports(__version__, sys.version_info[:2], attempts, forbidden.intersection(sys.modules))
+    print("Pillow", __version__, "3 Agent loaders + 6 Ops canvas paths with no ImageMath loaded during probe")
 
 
 if __name__ == "__main__":

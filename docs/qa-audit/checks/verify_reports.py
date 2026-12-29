@@ -5,6 +5,23 @@ from pathlib import Path
 import sys
 
 
+def verify_dependencies(data):
+    from dependency_risk import CVE
+
+    warnings = 0
+    for kind in ("pip", "linux", "macos", "windows"):
+        audit = data["audits"][kind + ".json"]
+        if (audit["packages"] <= 0 or audit["skipped"] != 0 or audit["ids"] not in ([], [CVE])
+                or audit["advisories"] != len(audit["ids"])):
+            raise ValueError(f"Incomplete or unreviewed {kind} audit")
+        warnings += audit["advisories"]
+    if data["group"] != "dependencies" or any(data["npm"][key] for key in ("total", "high", "critical")):
+        raise ValueError("Incorrect group or unresolved npm audit")
+    if data.get("risk") != {"schema": 1, "blocked": 0, "warnings": warnings, "ids": [CVE] if warnings else []}:
+        raise ValueError("Missing or inconsistent risk decision")
+    print("Verified dependency receipts, warnings", warnings, data["risk"]["ids"])
+
+
 def verify(root, attempt):
     names = ["app", *(f"backend-{i}" for i in range(5)),
              *(f"qa-{s}" for s in ("browser", "contracts", "dependencies", "metrics", "tools"))]
@@ -22,12 +39,7 @@ def verify(root, attempt):
     for suite in ("browser", "contracts", "metrics", "dependencies"):
         data = load("qa-" + suite, suite)
         if suite == "dependencies":
-            for kind in ("pip", "linux", "macos", "windows"):
-                audit = data["audits"][kind + ".json"]
-                if audit["packages"] <= 0 or audit["advisories"] != 0 or audit["skipped"] != 0:
-                    raise ValueError(f"Incomplete or vulnerable {kind} audit")
-            if data["npm"]["high"] != 0 or data["npm"]["critical"] != 0:
-                raise ValueError("Unresolved npm audit")
+            verify_dependencies(data)
         if suite == "contracts":
             records = data["junit"]["custody.xml"]["records"]
             if len({r[0] for r in records}) < 18 or any(r[2] != "passed" for r in records):
@@ -48,4 +60,7 @@ def verify(root, attempt):
 
 
 if __name__ == "__main__":
-    verify(Path(sys.argv[1]), int(sys.argv[2]))
+    if sys.argv[1] == "--dependencies":
+        verify_dependencies(json.loads(Path(sys.argv[2]).read_text(encoding="utf8")))
+    else:
+        verify(Path(sys.argv[1]), int(sys.argv[2]))

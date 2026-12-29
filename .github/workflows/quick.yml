@@ -1,7 +1,6 @@
 name: Quick checks
 on:
-  push:
-    branches-ignore: [main]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

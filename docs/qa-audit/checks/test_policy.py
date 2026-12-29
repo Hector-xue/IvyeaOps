@@ -150,7 +150,7 @@ def workflow():
     def jobs(name):
         return yaml.load((folder / (name + ".yml")).read_text(), Loader=yaml.BaseLoader)["jobs"]
 
-    ci = jobs("ci")
+    ci = jobs("full")
     require(any("trio" in step.get("run", "").split() for step in ci["server"]["steps"]),
             "platform tests require the Trio backend")
     require("trio>=0.25" in Path("docs/qa-audit/checks/requirements.txt").read_text().splitlines(),
@@ -191,9 +191,32 @@ def workflow():
                 and "continue-on-error" not in scan[0], "paired image scan missing or bypassed: " + check)
     target = ci["required"]
     require(set(target["needs"]) == set(ci) - {"required"}, "CI dependency omitted")
+    ci = jobs("ci")
+    target = ci["required"]
+    require(set(target["needs"]) == set(ci) - {"required"} == {"server", "client", "dependencies", "container"}
+            and target["if"] == "always()" and target["name"] == "IvyeaOps core", "core dependencies")
+    for name in ("server", "container"):
+        flow = ci[name]["steps"]
+        resolver = next(t for t in flow if t.get("id") == "reviewed")
+        install = next(t for t in flow if "SHA" in t.get("env", {}))
+        require(flow.index(resolver) < flow.index(install) and "agent_release.py --resolve" in resolver["run"]
+                and install["env"]["SHA"] == "${{ steps.reviewed.outputs.sha }}" and "$SHA" in install["run"]
+                and not any("continue-on-error" in step for step in flow), "core Agent binding")
+    for name, snippets in (
+        ("container", ["container.sh", "image_scan.sh python", "image_scan.sh trivy"]),
+        ("server", ["agent_release.py --installed", "image_surface.py", "test_report_history.py"]),
+        ("client", ["npm run build", "check-agent-neutral.mjs"]),
+        ("dependencies", ["run.sh dependencies", "verify_reports.py --dependencies", "test_dependency_risk.py"]),
+    ):
+        body = "\n".join(step.get("run", "") for step in ci[name]["steps"])
+        require(all(check in body for check in snippets), "missing core checks in " + name)
     release = jobs("release")
-    require(release["acceptance"]["with"]["agent_sha"] == "${{ needs.agent-ref.outputs.sha }}",
-            "CI must get the reviewed Agent commit")
+    require(any("release_source.sh" in step.get("run", "") for step in release["agent-ref"]["steps"]),
+            "missing same-tree check")
+    source = Path(".github/release_source.sh").read_text()
+    require(all(item in source for item in ["HEAD^{tree}", "merge-base --is-ancestor",
+                "actions/workflows/ci.yml/runs", '.conclusion == "success"', ".merge_commit_sha == $sha"]),
+            "unverified release source")
     require(any("agent_release.py --resolve" in step.get("run", "") for step in release["agent-ref"]["steps"]),
             "verify published release before resolving the pair")
     for job in ("build-windows-x64", "build-macos-app", "build-and-release"):
@@ -201,15 +224,19 @@ def workflow():
         contract = "rev-parse HEAD" if job == "build-and-release" else "agent_release.py --installed"
         require("needs.agent-ref.outputs.sha" in body and contract in body, "Agent origin not verified by " + job)
     require("IVYEA_AGENT_SHA" in Path("docs/qa-audit/checks/container.sh").read_text()
-            and "IVYEA_AGENT_SHA:-${IVYEA_AGENT_REF}" in Path("Dockerfile").read_text(),
+            and ".github/agent-release.json" in Path("Dockerfile").read_text()
+            and "git+${IVYEA_AGENT_REPO}@${IVYEA_AGENT_SHA}" in Path("Dockerfile").read_text(),
             "container release must install the exact Agent commit")
     publish = release["publish"]
     require(
-        {"acceptance", "field-evidence", "build-and-release", "build-windows-x64", "build-macos-app"}
+        {"agent-ref", "build-and-release", "build-windows-x64", "build-macos-app"}
         == set(publish["needs"]),
         "release dependency omitted",
     )
-    require("if" not in publish and release["acceptance"]["uses"] == "./.github/workflows/ci.yml", "release policy")
+    require("if" not in publish and release["build-and-release"]["needs"] == "agent-ref"
+            and "SHA256SUMS.txt" in publish["steps"][-1]["with"]["files"]
+            and any("verify_archives.py" in step.get("run", "") for step in publish["steps"]),
+            "release policy")
     require(
         [k for k, v in release.items() if v.get("permissions", {}).get("contents") == "write"] == ["publish"],
         "publish permissions",

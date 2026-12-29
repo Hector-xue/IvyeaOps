@@ -32,6 +32,9 @@ with httpx.Client(base_url="http://127.0.0.1", trust_env=False,timeout=10) as c:
         time.sleep(1)
     else:
         raise RuntimeError("app and proxy not ready")
+    from pathlib import Path
+    assert c.get("/api/health").json()["version"] == Path("/app/VERSION").read_text().strip()
+    assert Path("/app/docs/UPGRADE.md").is_file() and any(Path("/app/skills").rglob("SKILL.md"))
     assert "/assets/" in c.get("/").text
     assert c.get("/api/auth/me").status_code==401
     assert c.post("/api/auth/login",json=dict(username="admin",password=os.environ["ADMIN_PASSWORD"])).json()["role"]=="admin"

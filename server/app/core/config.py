@@ -5,10 +5,11 @@ import hmac
 import os
 import logging
 import secrets
-import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
+
+from app.core.version import runtime_root
 
 
 def _detect_root() -> Path:
@@ -16,10 +17,7 @@ def _detect_root() -> Path:
     explicit = os.getenv("IVYEA_OPS_ROOT", "").strip()
     if explicit:
         return Path(explicit).expanduser().resolve()
-    if getattr(sys, "frozen", False):
-        # PyInstaller one-file/one-folder builds run from the packaged exe.
-        return Path(sys.executable).resolve().parent
-    return Path(__file__).resolve().parents[3]  # repo root
+    return runtime_root()
 
 
 _ROOT = _detect_root()

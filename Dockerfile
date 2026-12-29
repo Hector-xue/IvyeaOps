@@ -36,12 +36,25 @@ RUN /opt/build-tools/bin/python -IB -m pip --python /opt/ivyea/bin/python instal
 ARG IVYEA_AGENT_REPO=https://github.com/Hector-xue/ivyea-agent.git
 ARG IVYEA_AGENT_REF
 ARG IVYEA_AGENT_SHA
-RUN python -c 'import re,sys; sys.exit(not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", sys.argv[1]))' "$IVYEA_AGENT_REF"
-RUN test -z "$IVYEA_AGENT_SHA" || python -IB -c 'import re,sys; sys.exit(not re.fullmatch("[0-9a-f]{40}", sys.argv[1]))' "$IVYEA_AGENT_SHA"
+COPY .github/agent-release.json ./agent-release.json
+# Caller-provided release coordinates must agree with the reviewed pair.
+RUN python -IB - "$IVYEA_AGENT_REPO" "$IVYEA_AGENT_REF" "$IVYEA_AGENT_SHA" <<'PY'
+import json, re, sys
+from pathlib import Path
+repo, tag, sha = sys.argv[1:]
+lock = json.loads(Path("agent-release.json").read_bytes())
+if (repo != "https://github.com/Hector-xue/ivyea-agent.git"
+        or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag) or tag != lock["tag"]
+        or not re.fullmatch("[0-9a-f]{40}", lock["sha"]) or (sha and sha != lock["sha"])):
+    raise SystemExit("IvyeaAgent source or version differs from the release lock")
+Path("agent.sha").write_text(lock["sha"])
+PY
 # Lock the extra dependencies of the bundled Agent on the scanned architecture.
-RUN set -eu; set --; if [ "$(dpkg --print-architecture)" = amd64 ]; then set -- -c server/locks/agent-linux-amd64-312.txt; fi; \
-    /opt/build-tools/bin/python -IB -m pip --python /opt/ivyea/bin/python install --no-cache-dir --no-compile -c server/locks/linux-312.txt "$@" "git+${IVYEA_AGENT_REPO}@${IVYEA_AGENT_SHA:-${IVYEA_AGENT_REF}}" && /opt/build-tools/bin/python -IB -m pip --python /opt/ivyea/bin/python check
-RUN test -z "$IVYEA_AGENT_SHA" || python -IB -c 'import importlib.metadata as md,json,sys; d=json.loads(md.distribution("ivyea-agent").read_text("direct_url.json")); sys.exit(not (d["url"]==sys.argv[1] and d["vcs_info"]["commit_id"]==sys.argv[2]))' "$IVYEA_AGENT_REPO" "$IVYEA_AGENT_SHA"
+RUN set -eu; IVYEA_AGENT_SHA="$(cat agent.sha)"; \
+    set --; if [ "$(dpkg --print-architecture)" = amd64 ]; then set -- -c server/locks/agent-linux-amd64-312.txt; fi; \
+    /opt/build-tools/bin/python -IB -m pip --python /opt/ivyea/bin/python install --no-cache-dir --no-compile -c server/locks/linux-312.txt "$@" "git+${IVYEA_AGENT_REPO}@${IVYEA_AGENT_SHA}" && \
+    /opt/build-tools/bin/python -IB -m pip --python /opt/ivyea/bin/python check && \
+    python -IB -c 'import importlib.metadata as md,json,sys; d=json.loads(md.distribution("ivyea-agent").read_text("direct_url.json")); sys.exit(not (d["url"]==sys.argv[1] and d["vcs_info"]["commit_id"]==d["vcs_info"]["requested_revision"]==sys.argv[2]))' "$IVYEA_AGENT_REPO" "$IVYEA_AGENT_SHA"
 
 # Ubuntu backports security updates. Compare Noble package revisions, not CPython micro versions.
 FROM ubuntu:24.04
@@ -111,6 +124,9 @@ ENV IVYEA_OPS_IMMUTABLE_IMAGE=1
 
 # Copy backend source
 COPY server/ ./server/
+COPY VERSION ./VERSION
+COPY skills/ ./skills/
+COPY docs/*.md ./docs/
 
 # Copy built frontend from stage 1
 COPY --from=frontend-build /build/dist /app/client/dist

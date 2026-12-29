@@ -8,6 +8,18 @@
 
 ## [Unreleased]
 
+## [v1.14.2] - 2026-12-29
+
+### 安装与已知风险
+
+- 本版配套 IvyeaAgent v1.17.2。提供 Windows x64、Apple Silicon macOS 和通用包。请先按 SHA256SUMS.txt 核对下载文件，已有安装按随包 `docs/UPGRADE.md` 备份和隔离旧写入端。
+- 修正 macOS 桌面包和 Docker 的版本、帮助及内置技能路径。三个包共享同一次前端构建。
+- [Pillow 安全公告](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9)涉及 ImageMath 整数运算导致进程退出。上游[修复](https://github.com/python-pillow/Pillow/pull/10641)已合入源码，发布检查时暂无修复版。常用图像路径有专项检查，原生安装仍包含受影响库，避免对不可信输入执行自定义 ImageMath 运算。建议使用 Python 3.12。
+- Ubuntu 容器底层包仍有已记录、暂无修复版本的中低风险公告。可查看[复核明细](https://github.com/Hector-xue/IvyeaOps/blob/v1.14.2/docs/qa-audit/checks/noble_reviewed.csv)。版本、等级或修复状态变化需重新评估。
+- 本次未重新登录领星或执行在线报表导出。涉及在线供应商的功能需有效授权。
+
+### 经营数据与可靠性
+
 - 修复两个窗口同时保存报告时，回读偶尔误判历史库回退、提示未确认保存的问题。真实的版本冲突和回退仍会阻止操作。
 
 - 全局智能体可按本机 API 历史做临时汇总分析，汇总模式下只返回日期、币种、覆盖范围和经营指标。重复请求会关联进行中的任务，翻页保留已选原币。

@@ -1,5 +1,7 @@
 # 0139 · 只读经营汇总、数据库版本和依赖来源
 
+> 安全公告的发布判定已由 [0140](0140-release-verification.md) 更新。以下保留原决策。
+
 2026-12-29
 
 经营总览可能包含商品和店铺信息。仅要求模型不复述这些信息，仍然会把明细发送给模型。任务台流式请求可显式设置 `local_summary_only=true`，限制在管理员发起的一次性只读会话。使用支持按会话限制工具的外部智能体，设置 `persist=false`、`plan_mode=true`、`approval="none"`、`use_tools=true`、`inject_retrieval=false`、`interactive=false`。不附会话、工作区、技能、文件或其他上下文。提问文本仍会发给模型，请勿在问题中包含敏感内容。

@@ -23,13 +23,23 @@ if [[ $suite == dependencies ]]; then
   # The package registries receive public dependency names and versions only.
   rc=0
   (cd client && npm audit --audit-level=high --json) >"$out/npm.json" || rc=1
-  pip-audit -r server/requirements.txt --format json --output "$out/pip.json" || rc=1
+  # Preserve scanner exit and JSON separately. Only the matched advisory outcome
+  # can produce a warning, never a failed scanner or an incomplete package set.
+  audit_python() {
+    local target=$1 status=0
+    shift
+    pip-audit "$@" --format json --output "$out/$target.json" || status=$?
+    printf '%s\n' "$status" >"$out/$target.exit"
+  }
+  audit_python pip -r server/requirements.txt
   python scripts/dependency_contract.py >"$out/platform-locks.txt" || rc=1
   python "$check/test_build_safety.py" >"$out/installer.txt" 2>&1 || rc=1
   for platform in linux macos windows; do
-    pip-audit --no-deps --disable-pip -r "server/locks/$platform-312.txt" --format json --output "$out/$platform.json" || rc=1
+    audit_python "$platform" --no-deps --disable-pip -r "server/locks/$platform-312.txt"
   done
-  exit "$rc"
+  if [[ "$rc" != 0 ]]; then exit "$rc"; fi
+  python -IB "$check/dependency_risk.py" dependencies "$out"
+  exit 0
 fi
 if [[ $suite == contracts ]]; then
   python "$check/gate.py" changes "$base" >"$out/diff.txt" 2>&1 || { cat "$out/diff.txt"; exit 1; }

@@ -159,6 +159,14 @@ def summarize(root, dest, group):
                     r"CVE-[0-9]{4}-[0-9]{4,10}|GHSA-[a-z0-9]{4}(?:-[a-z0-9]{4}){2}|PYSEC-[0-9]{4}-[0-9]+", n)),
                 "skipped": sum(bool(p.get("skip_reason")) for p in packages),
             }
+    if group == "dependencies" and (root / "risk.json").is_file():
+        from dependency_risk import CVE
+        receipt = json.loads(local(root / "risk.json").read_text(encoding="utf8"))
+        count = sum(a["advisories"] for a in result["audits"].values())
+        expected = {"schema": 1, "blocked": 0, "warnings": count, "ids": [CVE] if count else []}
+        if receipt != expected:
+            raise ValueError("Invalid dependency receipt")
+        result["risk"] = expected
     # Only locally rendered offline fixtures. Never publish live, profile, login or arbitrary runner screenshots.
     if group == "browser" and (root / "history/history.jsonl").exists():
         # Retain only scenario identifiers and local source line numbers.

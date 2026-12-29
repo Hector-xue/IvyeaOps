@@ -88,9 +88,10 @@ def test_receipts():
                 out.mkdir()
                 record = {
                     "group": group,
-                    "audits": {key + ".json": {"packages": 44, "advisories": 0, "skipped": 0}
+                    "audits": {key + ".json": {"packages": 44, "advisories": 0, "skipped": 0, "ids": []}
                                for key in ("pip", "linux", "macos", "windows")},
-                    "npm": {"high": 0, "critical": 0},
+                    "npm": {"total": 0, "high": 0, "critical": 0},
+                    "risk": {"schema": 1, "blocked": 0, "warnings": 0, "ids": []},
                     "junit": {
                         "custody.xml": {"records": [[str(i), "", "passed", ""] for i in range(18)]},
                         "all.xml": {"records": [["same", "", "passed", ""]]},
@@ -110,6 +111,19 @@ def test_receipts():
             except ValueError:
                 continue
             raise AssertionError(key)
+        from dependency_risk import CVE
+        changed = json.loads(original)
+        changed["audits"]["linux.json"].update(advisories=1, ids=[CVE])
+        changed["risk"].update(warnings=1, ids=[CVE])
+        path.write_text(json.dumps(changed))
+        verify(root, 1)
+        for invalid in (None, {**changed["risk"], "blocked": 1}, {**changed["risk"], "ids": []}):
+            path.write_text(json.dumps({**changed, "risk": invalid}))
+            try:
+                verify(root, 1)
+            except ValueError:
+                continue
+            raise AssertionError("accepted invalid risk receipt")
         path.write_text(original)
         path = root / "qa-contracts-1" / "results.json"
         original = path.read_text()

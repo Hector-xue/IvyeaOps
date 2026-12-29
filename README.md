@@ -6,7 +6,7 @@
 
 **开源，可自托管。** 卖家和运营团队可以在自己的电脑或服务器上复盘店铺，用自然语言派任务，核对原始报表、工具调用和待复核的工单。
 
-[Windows x64](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.1/IvyeaOps-Windows-x64-v1.14.1.zip) · [macOS（Apple Silicon）](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.1/IvyeaOps-macOS-v1.14.1.zip) · [Linux](#linux) · [v1.14.1 发行说明](https://github.com/Hector-xue/IvyeaOps/releases/tag/v1.14.1) · [AGPL-3.0](LICENSE)
+[Windows x64](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.2/IvyeaOps-Windows-x64-v1.14.2.zip) · [macOS（Apple Silicon）](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.2/IvyeaOps-macOS-v1.14.2.zip) · [Linux](#linux) · [v1.14.2 发行说明](https://github.com/Hector-xue/IvyeaOps/releases/tag/v1.14.2) · [AGPL-3.0](LICENSE)
 
 <a href="https://ivyea.com/ivyea-v31/ops/a3c0ad0445146baeb79b/media/ops-demo.mp4"><picture><source media="(max-width: 540px)" srcset="docs/demo/ops-phone.webp"><img alt="经营分析 · 30 天销售趋势 · 30-day sales trends" src="docs/demo/ops-bi.webp"></picture></a>
 
@@ -52,28 +52,28 @@
 
 ## 第一次运行
 
-从 [v1.14.1](https://github.com/Hector-xue/IvyeaOps/releases/tag/v1.14.1) 下载并完整解压，核对 [SHA256SUMS.txt](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.1/SHA256SUMS.txt)。Windows x64 双击 `IvyeaOpsServer.exe`，保持控制窗口开启。Apple Silicon Mac 打开 `IvyeaOps.app`，按系统提示确认来源。预构建桌面包无需单独安装 Python 或 Node。
+从 [v1.14.2](https://github.com/Hector-xue/IvyeaOps/releases/tag/v1.14.2) 下载并完整解压，核对 [SHA256SUMS.txt](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.2/SHA256SUMS.txt)。Windows x64 双击 `IvyeaOpsServer.exe`，保持控制窗口开启。Apple Silicon Mac 打开 `IvyeaOps.app`，按系统提示确认来源。预构建桌面包无需单独安装 Python 或 Node。
 
 ### Linux
 
 在空目录运行。准备 Python 3.9+（建议 3.12）、venv、curl、unzip 和 sha256sum，安装依赖需要联网。
 
 ```bash
-base=https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.1
-curl -fL "$base/IvyeaOps-v1.14.1.zip" -o IvyeaOps-v1.14.1.zip &&
+base=https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.2
+curl -fL "$base/IvyeaOps-v1.14.2.zip" -o IvyeaOps-v1.14.2.zip &&
 curl -fL "$base/SHA256SUMS.txt" -o SHA256SUMS.txt &&
-grep '  IvyeaOps-v1\.14\.1\.zip$' SHA256SUMS.txt | sha256sum -c - &&
-unzip IvyeaOps-v1.14.1.zip &&
+grep '  IvyeaOps-v1\.14\.2\.zip$' SHA256SUMS.txt | sha256sum -c - &&
+unzip IvyeaOps-v1.14.2.zip &&
 cd IvyeaOps &&
-IVYEA_GH_PROXY=none IVYEA_GH_PROXY=none bash scripts/install.sh &&
+IVYEA_GH_PROXY=none bash scripts/install.sh &&
 bash scripts/start.sh
 ```
 
-安装时在终端设置管理员密码，或按回车生成并妥善保存。示例用 `IVYEA_GH_PROXY=none` 避免安装脚本设置全局 Git 地址重写。可另设 `IVYEA_CN=0` 关闭自动镜像选择。
+安装时在终端设置管理员密码，或按回车生成并妥善保存。示例用 `IVYEA_GH_PROXY=none` 直连 GitHub。可另设 `IVYEA_CN=0` 关闭自动镜像选择。
 
 ### 登录与第一次查询
 
-打开 `http://127.0.0.1:8001`，用 `admin` 和安装时的密码登录。Windows x64 首次启动后，在解压目录的 `data/IvyeaOps 登录信息.txt` 查初始密码，桌面上也可能有副本。macOS 在 Finder 中对应用选择「显示包内容」，查看 `Contents/Resources/data/IvyeaOps 登录信息.txt`。请妥善保管登录文件，替换应用包前先备份。
+打开 `http://127.0.0.1:8001`，用 `admin` 和安装时的密码登录。Windows x64 和 macOS 桌面包首次创建管理员时，请保存一次性对话框显示的密码，首次登录后修改。已有安装请先备份并阅读[升级说明](docs/UPGRADE.md)。
 
 先到 **本机数据仓 → 查数据 → 演示**，看来源和采集时间。再按需要配置模型地址、名称和密钥。跨电脑只读查询可选用 [Windows 助手](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.1/Ivyea-Windows-Local.zip)和[数据仓指南](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.1/Ivyea-Warehouse-Guide.pdf)。直接在工作台授权无需助手。
 

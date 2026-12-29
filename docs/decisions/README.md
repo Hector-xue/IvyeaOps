@@ -21,7 +21,7 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 | [0001](./0001-self-hosted-web-workbench.md) | 做成自托管 Web 工作台，而不是桌面软件 | 2026-04-19 |
 | [0002](./0002-own-the-frontend.md) | 放弃反向代理别人的 Dashboard，自己拥有整个前端 | 2026-05-03 |
 | [0003](./0003-unify-under-one-workbench.md) | 所有 Web 能力收编到一个工作台 | 2026-05-09 |
-| [0004](./0004-five-step-dev-flow.md) | 五步开发流：未经确认不得跳步写代码 | 2026-05-12 |
+| [0004](./0004-five-step-dev-flow.md) | 五步开发流，已由 [0140](./0140-release-verification.md) 取代 | 2026-05-12 |
 | [0005](./0005-agpl-license.md) | 许可证选 AGPL-3.0 | 2026-06-07 |
 | [0006](./0006-rename-to-ivyeaops.md) | 更名 ops-hub → IvyeaOps | 2026-06-03 |
 | [0007](./0007-lingxing-gateway.md) | 领星 ERP 走自建网关，写操作一律人工确认 | 2026-06-04 |
@@ -157,6 +157,7 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 | [0138](./0138-report-and-release-integrity.md) | 经营工具读取、报表回执和发布核对 | 2026-12-28 |
 | [0139](./0139-aggregate-and-recovery.md) | 只读经营汇总、数据库版本和依赖来源 | 2026-12-29 |
 | [0132](./0132-scoped-business-mcp.md) | 全局智能体按轮取得经营查询权限 | 2026-12-28 |
+| [0140](./0140-release-verification.md) | 按变更范围验证，发布复用同版证据，按风险处理依赖公告 | 2026-12-29 |
 
 ## 模板
 

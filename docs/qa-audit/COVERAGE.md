@@ -1,5 +1,16 @@
 # 变更与覆盖
 
+## 2026-12-29 验证范围调整
+
+下表列出复核入口和预期条件。实际结果以对应提交的检查记录为准。历史记录中的阻断、未测与部分覆盖保留当时结论，现行规则见 [0140](../decisions/0140-release-verification.md)。
+
+| 编号 | 复核入口 | 应核实的行为 |
+|---|---|---|
+| CI-CORE | [CI](../../.github/workflows/ci.yml) | 日常开发按范围运行核心检查。必要检查未执行、失败或缺结果应阻止放行。 |
+| RELEASE-PAIR | [发布流程](../../.github/workflows/release.yml)、`checks/agent_release.py` | 只采信与对应源码及配套组件匹配的成功结果。安装包与标签分别核验。 |
+| SEC-REVIEW | `checks/dependency_risk.py`、`checks/test_dependency_risk.py`、`checks/image_surface.py` | 已审查的无修复低中风险项保留警告，范围变化、新发现、高危、可修复、工具失败与漏扫均应阻断。 |
+| QA-SPECIAL | `checks/run.sh`、`checks/release.py --plan` | 按需选择验证，回执与原始失败分开保留。生成计划不计作已完成验收。 |
+
 ## 2026-12-29 候选回归范围
 
 | 编号 | 复验入口 | 验收内容 |
@@ -9,7 +20,7 @@
 | REPORT-PROOF | test_report_import、test_report_receipts | 原件关联、同摘要异内容、忽略写入和写后变化 |
 | IMAGE-ORIGIN | test_policy、test_public_evidence、agent_source、image_scan、image_surface | 配套来源、公告覆盖、运行包与结果完整性 |
 
-这些入口验证各自范围。真实模型、跨平台安装及同版发布签核单独留证。
+这些入口验证各自范围。真实模型、跨平台安装及同版发布核验单独留证。
 
 ## 2026-12-28 发布候选复核
 
@@ -89,7 +100,7 @@ AT-OPS 的工具清单补入汇率写缓存、三项回补和四项报表能力�
 - 网页订单日表、原币结算和 CSV 质量标记见 test_web_amount_followup、test_bi_sort_export。广告期间、明细切换和预算见 test_ad_web_period、test_lingxing_web_evidence、test_ad_report_period。
 - 网页取消、授权与分页见 test_web_report_lease、test_sprite_paging。冷迁移与审计见 test_cold_reconciliation、cold_upgrade。离线引导与容器组件见 test_installer_security。详见 [0129](../decisions/0129-web-report-evidence.md)。局部验收，保留 NO-GO。
 
-本目录记录可重复判据。合成回放只证明相应组件，业务验收与发布证据另存。当前不具备发布条件。
+本目录记录可重复判据。合成回放只证明相应组件，业务验收与发布证据另存。当时不具备发布条件。
 
 | 范围 | 主要永久检查与判据 |
 |---|---|

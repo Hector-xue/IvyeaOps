@@ -1,6 +1,8 @@
 data/
 .git
 *.md
+!docs/*.md
+!skills/**/*.md
 deploy/systemd
 deploy/nginx
 deploy/cron.d

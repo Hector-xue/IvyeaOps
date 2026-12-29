@@ -3,7 +3,8 @@ services:
     build:
       context: .
       args:
-        IVYEA_AGENT_REF: ${IVYEA_AGENT_REF:-}
+        IVYEA_AGENT_REF: ${IVYEA_AGENT_REF:-v1.17.2}
+        IVYEA_AGENT_SHA: ${IVYEA_AGENT_SHA:-c426d9b0f0006fc04b2313e86b99dde43c7bcfb5}
     container_name: ivyea-ops
     restart: "on-failure:3"
     security_opt:

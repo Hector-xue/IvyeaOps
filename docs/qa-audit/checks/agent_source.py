@@ -12,6 +12,7 @@ from packaging.utils import canonicalize_name
 from packaging.version import Version
 
 from agent_release import REPO, URL, check_install, pair
+from dependency_risk import python_findings, verify_pillow
 
 AGENT = "ivyea-agent"
 # The documented OSV commit query control must also return its known advisory.
@@ -101,7 +102,7 @@ def locked(version):
     return expected
 
 
-def coverage(installed, rows, agent_version):
+def coverage(installed, rows, agent_version, status=0):
     expected = locked(agent_version)
     actual = {}
     for dist in installed:
@@ -112,7 +113,7 @@ def coverage(installed, rows, agent_version):
     if actual != expected or {"pip", "setuptools", "wheel"}.intersection(actual):
         raise ValueError("Unexpected installed packages: " + str(sorted(actual.items() ^ expected.items())))
     audited = {}
-    problems = []
+    registry = []
     for row in rows:
         name = canonicalize_name(row["name"], validate=True)
         if name in audited:
@@ -128,15 +129,20 @@ def coverage(installed, rows, agent_version):
         audited[name] = Version(row["version"])
         if not isinstance(row.get("vulns"), list):
             raise ValueError("No advisory outcome: " + name)
-        problems.extend((name, row["version"], v["id"], v.get("fix_versions", [])) for v in row["vulns"])
-    print("Locked", len(expected), "installed", len(actual), "audited by source", len(audited), "findings", problems)
-    if actual != audited or problems:
-        raise ValueError("Uncovered runtime distributions or unresolved advisory")
+        registry.append(row)
+    print("Locked", len(expected), "installed", len(actual), "audited by source", len(audited))
+    if actual != audited:
+        raise ValueError("Uncovered runtime distributions")
+    findings = python_findings(registry, status)
+    if findings:
+        verify_pillow()
 
 
 if __name__ == "__main__":
     source = Path(sys.argv[1])
     version = verify(source)
-    if len(sys.argv) == 3:
+    if len(sys.argv) != 2:
+        if len(sys.argv) != 4:
+            raise SystemExit("Require both pip-audit report and exit status")
         packages = json.loads(Path(sys.argv[2]).read_text(encoding="utf8"))["dependencies"]
-        coverage(metadata.distributions(path=[str(source)]), packages, version)
+        coverage(metadata.distributions(path=[str(source)]), packages, version, int(sys.argv[3]))
