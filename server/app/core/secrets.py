@@ -111,6 +111,8 @@ def decrypt(value: Any) -> Any:
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
     try:
+        if not _key_path().is_file():
+            raise ValueError("缺少原主密钥")
         raw = base64.urlsafe_b64decode(value[len(_PREFIX):])
         nonce, blob = raw[:_NONCE_BYTES], raw[_NONCE_BYTES:]
         return AESGCM(master_key()).decrypt(nonce, blob, None).decode("utf-8")
@@ -123,8 +125,15 @@ def decrypt(value: Any) -> Any:
 
 def encrypt_mapping(data: dict) -> dict:
     """按字段名决定加不加密，返回可落盘的字典。"""
-    return {k: (encrypt(v) if is_secret_key(k) and isinstance(v, str) else v)
-            for k, v in data.items()}
+    result = {k: (encrypt(v) if is_secret_key(k) and isinstance(v, str) else v)
+              for k, v in data.items()}
+    # 自定义模型的凭据嵌在一个 JSON 字符串内。空列表不需要生成主密钥。
+    models = result.get("lingxing_custom_models")
+    if models and models != "[]":
+        if not isinstance(models, str):
+            raise ValueError("自定义模型配置格式错误")
+        result["lingxing_custom_models"] = encrypt(models)
+    return result
 
 
 def decrypt_mapping(data: dict) -> dict:
@@ -132,41 +141,34 @@ def decrypt_mapping(data: dict) -> dict:
 
 
 def decrypt_settings_file_in_place() -> int:
-    """把 ``hub_settings.json`` 里的密文全部还原成明文，返回改了几条。
-
-    **降级逃生舱**：密文一旦落盘，回退到不认识 ``enc:v1:`` 的旧版本时，旧代码会
-    把整串密文当成 key 去调 API —— 表现为"所有集成突然全部鉴权失败"，而且极难
-    联想到是版本回退造成的。留这个口子，回退前跑一次即可：
-
-        python -m app.core.secrets --decrypt-all
-
-    这是有意保留的单向风险出口，不是调试工具；跑完盘上就是明文，别在日常用。
-    """
+    """仅限离线副本。所有密文均能解开后才允许一次性写回明文。"""
     import json
+    from app.core import settings_io as hs
 
-    from app.core.config import settings
-
-    path = Path(settings.data_dir) / "hub_settings.json"
+    path = hs._path()
     if not path.is_file():
         return 0
-    data = json.loads(path.read_text(encoding="utf-8"))
-    changed = 0
-    for key, value in list(data.items()):
-        if is_encrypted(value):
-            data[key] = decrypt(value)
-            changed += 1
-    if changed:
-        tmp = path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-        tmp.replace(path)
-    return changed
+    with hs.settings_lock():
+        raw = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=hs._unique_fields)
+        if not isinstance(raw, dict):
+            raise ValueError("配置文件不是对象")
+        changed = sum(is_encrypted(v) for v in raw.values())
+        if changed:
+            data = decrypt_mapping(raw)
+            if any(is_encrypted(v) and not data[k] for k, v in raw.items()):
+                raise ValueError("部分配置无法解密，已保留原件")
+            hs._publish_json(path, data)
+        return changed
 
 
 if __name__ == "__main__":  # pragma: no cover - 运维口子
     import sys
 
     if "--decrypt-all" in sys.argv:
+        from app.core.config import settings
+        if not (Path(settings.data_dir) / ".restore-quarantine").is_file():
+            sys.exit("仅允许在已隔离的离线恢复副本中操作，禁止解密运行目录")
         n = decrypt_settings_file_in_place()
-        print(f"已还原 {n} 项为明文：降级到旧版本前用的口子，跑完请尽快升回来。")
+        print(f"已还原 {n} 项为明文：仅限离线核对，禁止接入运行环境。")
     else:
         print("用法: python -m app.core.secrets --decrypt-all")

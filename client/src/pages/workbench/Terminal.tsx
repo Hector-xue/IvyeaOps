@@ -95,6 +95,12 @@ function buildTranscript(history: TerminalHistoryItem[]): string {
   return chunks.join("\n\n").trim();
 }
 
+function observedTtyd(data: LegacyTtydStatus | null) {
+  if (data?.active === true && data.status === "active") return data;
+  if (data?.active === false && (data.status === "inactive" || data.status === "failed")) return data;
+  return null;
+}
+
 export default function Terminal() {
   const confirm = useConfirm();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -128,6 +134,11 @@ export default function Terminal() {
   const [error, setError] = useState<string | null>(null);
   const [ttydStatus, setTtydStatus] = useState<LegacyTtydStatus | null>(null);
   const [ttydBusy, setTtydBusy] = useState(false);
+  const ttydRead = useRef(false);
+  const ttydWriting = useRef(false);
+  const ttydVersion = useRef(0);
+  const ttydLabel = !ttydStatus ? "状态未知" : ttydStatus.active ? "运行中" :
+    ttydStatus.status === "failed" ? "服务异常" : "已停止";
   // Configured ttyd URL ("新窗口" button target when legacy status has no URL).
   const [externalTtydUrl, setExternalTtydUrl] = useState<string>("");
   useEffect(() => {
@@ -162,11 +173,17 @@ export default function Terminal() {
   }, [showArchived]);
 
   const loadLegacyStatus = useCallback(async () => {
+    // 轮询不叠加，启停前已发出的读取不得覆盖新的操作结果。
+    if (ttydRead.current || ttydWriting.current) return;
+    ttydRead.current = true;
+    const version = ttydVersion.current;
     try {
       const data = await getLegacyTtydStatus();
-      setTtydStatus(data);
+      if (version === ttydVersion.current) setTtydStatus(observedTtyd(data));
     } catch {
-      setTtydStatus(null);
+      if (version === ttydVersion.current) setTtydStatus(null);
+    } finally {
+      ttydRead.current = false;
     }
   }, []);
 
@@ -446,13 +463,18 @@ export default function Terminal() {
   }
 
   async function handleLegacyAction(action: "start" | "stop") {
+    if (!ttydStatus || ttydWriting.current || ttydStatus.active === (action === "start")) return;
+    ttydWriting.current = true;
+    ttydVersion.current++;
     try {
       setTtydBusy(true);
       const data = action === "start" ? await startLegacyTtyd() : await stopLegacyTtyd();
-      setTtydStatus(data);
+      setTtydStatus(observedTtyd(data));
     } catch (e: any) {
-      alert(errText(e, action === "start" ? "启动主终端失败" : "停止主终端失败"));
+      setTtydStatus(null);
+      alert(errText(e, "主终端操作结果未确认，请刷新状态"));
     } finally {
+      ttydWriting.current = false;
       setTtydBusy(false);
     }
   }
@@ -497,7 +519,7 @@ export default function Terminal() {
         <span className={`term-dot ${ttydStatus?.active ? "live" : "closed"}`} />
         <span className="terminal-session-name" title="长期常驻的 tmux 主会话，多设备复用同一画面">主终端</span>
         <span className={`terminal-session-state ${ttydStatus?.active ? "live" : "closed"}`}>
-          {ttydStatus?.active ? "运行中" : "已停止"}
+          {ttydLabel}
         </span>
       </div>
   
@@ -549,7 +571,7 @@ export default function Terminal() {
             </span>
             <span className="terminal-unified-session-state">
               {activeIsLegacy
-                ? (ttydStatus?.active ? "运行中 · 多设备共用" : "已停止")
+                ? (ttydStatus?.active ? "运行中 · 多设备共用" : ttydLabel)
                 : current
                   ? (current.archived ? "已归档" : current.status === "live" ? "运行中" : current.status === "idle" ? "空闲" : "已停止")
                   : "未选择"}
@@ -643,7 +665,7 @@ export default function Terminal() {
                 <button className="tbtn" onClick={(e) => { e.stopPropagation(); window.open(ttydStatus?.url || externalTtydUrl, "_blank", "noopener,noreferrer"); setShowMobileActionSheet(false); }}>
                   新窗打开
                 </button>
-                <button className="tbtn" disabled={ttydBusy || !!ttydStatus?.active} onClick={() => { setShowMobileActionSheet(false); handleLegacyAction("start").catch(() => void 0); }}>
+                <button className="tbtn" disabled={ttydBusy || !ttydStatus || ttydStatus.active} onClick={() => { setShowMobileActionSheet(false); handleLegacyAction("start").catch(() => void 0); }}>
                   启动主终端
                 </button>
                 <button className="tbtn" disabled={ttydBusy || !ttydStatus?.active} onClick={() => { setShowMobileActionSheet(false); handleLegacyAction("stop").catch(() => void 0); }} style={{ color: "var(--red)", borderColor: "rgba(248,113,113,.35)" }}>
@@ -718,7 +740,7 @@ export default function Terminal() {
                 <div className="terminal-current-title">{activeIsLegacy ? "主终端" : current?.title || "未选择终端"}</div>
                 <div className="terminal-current-meta">
                   {activeIsLegacy
-                    ? `状态 ${ttydStatus?.status || "unknown"} · ${ttydStatus?.substate || "-"}`
+                    ? `状态 ${ttydStatus?.status || "未知"} · ${ttydStatus?.substate || "-"}`
                     : current
                       ? `${current.archived ? "已归档" : current.status === "live" ? "运行中" : current.status === "idle" ? "空闲" : "已停止"} · 创建于 ${fmtTime(current.created_at)}`
                       : "请选择左侧终端"}
@@ -729,7 +751,7 @@ export default function Terminal() {
                   <>
                     <Button size="sm" kind="ghost" icon="regenerate" onClick={() => loadLegacyStatus().catch(() => void 0)}>刷新状态</Button>
                     <Button size="sm" kind="ghost" icon="preview" onClick={() => window.open(ttydStatus?.url || externalTtydUrl, "_blank", "noopener,noreferrer")}>新窗打开</Button>
-                    <Button size="sm" disabled={ttydBusy || !!ttydStatus?.active} onClick={() => handleLegacyAction("start").catch(() => void 0)}>启动服务</Button>
+                    <Button size="sm" disabled={ttydBusy || !ttydStatus || ttydStatus.active} onClick={() => handleLegacyAction("start").catch(() => void 0)}>启动服务</Button>
                     <Button size="sm" kind="ghost" className="tmx-danger" disabled={ttydBusy || !ttydStatus?.active} onClick={() => handleLegacyAction("stop").catch(() => void 0)}>停止服务</Button>
                   </>
                 ) : (
@@ -758,10 +780,19 @@ export default function Terminal() {
                   </div>
                 ) : (
                   <div className="terminal-empty" style={{ gap: 10, padding: 24, textAlign: "center" }}>
-                    <div>主终端当前未运行。</div>
-                    <button className="tbtn" disabled={ttydBusy} onClick={() => handleLegacyAction("start").catch(() => void 0)}>
-                      启动主终端
-                    </button>
+                    {ttydStatus ? (
+                      <>
+                        <div>{ttydStatus.status === "failed" ? "主终端服务异常。" : "主终端当前未运行。"}</div>
+                        <button className="tbtn" disabled={ttydBusy} onClick={() => handleLegacyAction("start").catch(() => void 0)}>
+                          启动主终端
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <div role="status">主终端状态未知，请重新检查。</div>
+                        <button className="tbtn" disabled={ttydBusy} onClick={loadLegacyStatus}>重新检查</button>
+                      </>
+                    )}
                   </div>
                 )
               ) : current ? (

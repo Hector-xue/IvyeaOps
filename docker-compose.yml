@@ -1,17 +1,30 @@
 services:
   app:
-    build: .
+    build:
+      context: .
+      args:
+        IVYEA_AGENT_REF: ${IVYEA_AGENT_REF:-v1.17.2}
+        IVYEA_AGENT_SHA: ${IVYEA_AGENT_SHA:-c426d9b0f0006fc04b2313e86b99dde43c7bcfb5}
     container_name: ivyea-ops
-    restart: unless-stopped
+    restart: "on-failure:3"
+    security_opt:
+      - no-new-privileges:true
     ports:
       - "${PORT:-8080}:80"
     volumes:
-      - ivyea-ops-data:/app/data
+      - ivyea-ops-data-v3:/app/data
+      - ivyea-ops-control-v3:/app/control
+      - ivyea-ops-data:/app/legacy:ro
     env_file:
       - .env
     environment:
       - IVYEA_OPS_DATA_DIR=/app/data
+      - IVYEA_OPS_CHECK_LEGACY=1
 
 volumes:
   ivyea-ops-data:
+    driver: local
+  ivyea-ops-data-v3:
+    driver: local
+  ivyea-ops-control-v3:
     driver: local

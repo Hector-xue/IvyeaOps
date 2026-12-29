@@ -142,6 +142,8 @@ export default function SkillTools({ embedded }: { embedded?: boolean } = {}) {
     return () => window.clearTimeout(t);
   }, [searchInput]);
 
+  const [catalogError, setCatalogError] = useState("");
+  const catalogRequest = useRef(0);
   const handleDelete = useCallback(async (tool: SkillToolMeta, e?: React.MouseEvent) => {
     e?.stopPropagation();
     const ok = await confirm({
@@ -152,18 +154,24 @@ export default function SkillTools({ embedded }: { embedded?: boolean } = {}) {
     });
     if (!ok) return;
     try {
-      if (tool.pinned) { try { await pinTool(tool.name, false); } catch { /**/ } }
-      await deleteSkill(tool.name);
+      setCatalogError("");
+      // Pinned is part of the skill file. Moving it to trash also removes its sidebar entry.
+      const receipt = await deleteSkill(tool.name);
+      if (!receipt?.id || receipt.original_name !== tool.name) throw new Error("删除回执不匹配，请核对回收站");
+      setTools(cur => cur.filter(t => t.name !== tool.name));
       window.dispatchEvent(new CustomEvent("ivyea-ops:pinned-changed"));
       if (activeTool?.name === tool.name) setActiveTool(null);
       await loadTools();
-    } catch { /**/ }
-  }, [confirm, activeTool]);
+    } catch (error) { setCatalogError(errText(error, "删除工具失败")); }
+  }, [confirm, activeTool, filterCat, search]);
 
   const loadTools = useCallback(async () => {
+    const request = ++catalogRequest.current;
     setLoading(true);
+    setCatalogError("");
     try {
       const res = await listTools(filterCat || undefined, search || undefined);
+      if (request !== catalogRequest.current) return;
       setTools(res.tools);
       setCategories(res.categories);
       const want = new URLSearchParams(window.location.search).get("tool");
@@ -171,7 +179,9 @@ export default function SkillTools({ embedded }: { embedded?: boolean } = {}) {
         const hit = res.tools.find((t) => t.name === want);
         if (hit) setActiveTool(hit);
       }
-    } catch { /**/ }
+    } catch (error) {
+      if (request === catalogRequest.current) setCatalogError(errText(error, "工具列表刷新失败"));
+    }
     setLoading(false);
   }, [filterCat, search]);
 
@@ -195,9 +205,10 @@ export default function SkillTools({ embedded }: { embedded?: boolean } = {}) {
       setTools(res.tools);
       setCategories(res.categories);
       setActiveTool((cur) => (cur ? res.tools.find((t) => t.name === cur.name) ?? cur : cur));
-    } catch { /**/ }
+    } catch (error) { setCatalogError(errText(error, "已更新，工具列表刷新失败")); }
   }, [filterCat, search]);
 
+  const notice = catalogError && <div role="alert" style={{color: "var(--red)"}}>{catalogError}</div>;
   // ── Active tool: panel view ──
   if (activeTool) {
     return (
@@ -216,9 +227,14 @@ export default function SkillTools({ embedded }: { embedded?: boolean } = {}) {
             删除工具
           </button>
         </div>
+        {notice}
         <ToolPanel
           key={activeTool.name + ":" + activeTool.inputs.length}
           tool={activeTool}
+          onPinChange={updated => {
+            setTools(cur => cur.map(t => t.name === updated.name ? updated : t));
+            setActiveTool(cur => cur?.name === updated.name ? updated : cur);
+          }}
           onToolChanged={refreshActiveTool}
         />
       </div>
@@ -245,6 +261,7 @@ export default function SkillTools({ embedded }: { embedded?: boolean } = {}) {
 
   return (
     <div ref={wrapRef}>
+      {notice}
       {!embedded && <div className="ptitle">运营商店</div>}
 
       <div className="skx-toolbar">
@@ -281,7 +298,7 @@ export default function SkillTools({ embedded }: { embedded?: boolean } = {}) {
         </div>
       )}
 
-      {!loading && scoped.length === 0 && (
+      {!catalogError && !loading && scoped.length === 0 && (
         <Card><EmptyState icon="skill" title="还没有技能" desc="在「创建」里用一句话生成一个，会自动出现在这里。" /></Card>
       )}
 
@@ -364,7 +381,7 @@ function ToolCard({ tool: t, onOpen, onDelete }: {
 }
 
 // ── Tool execution panel ──────────────────────────────────────────────────────
-function ToolPanel({ tool, onToolChanged }: { tool: SkillToolMeta; onToolChanged?: () => Promise<void> | void }) {
+function ToolPanel({ tool, onPinChange, onToolChanged }: { tool: SkillToolMeta; onPinChange: (tool: SkillToolMeta) => void; onToolChanged?: () => Promise<void> | void }) {
   const [params, setParams] = useState<Record<string, string>>(() => {
     const init: Record<string, string> = {};
     for (const inp of tool.inputs) init[inp.name] = inp.default || "";
@@ -387,11 +404,24 @@ function ToolPanel({ tool, onToolChanged }: { tool: SkillToolMeta; onToolChanged
   const [enrich, setEnrich]           = useState<RepairResult | null>(null);
   const [enriching, setEnriching]     = useState(false);
   const [applyingEnrich, setApplyingEnrich] = useState(false);
-  const [pinned, setPinned]           = useState(!!tool.pinned);
+  const pinned = !!tool.pinned;
   const [pinning, setPinning]         = useState(false);
 
+  const [historyError, setHistoryError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [incomplete, setIncomplete] = useState("");
+  const historyRequest = useRef(0);
+  const viewRequest = useRef(0);
   const loadHistory = useCallback(async () => {
-    try { setRuns(await listRuns(tool.name)); } catch { /**/ }
+    const request = ++historyRequest.current;
+    try {
+      const next = await listRuns(tool.name);
+      if (historyRequest.current !== request) return;
+      setRuns(next);
+      setHistoryError("");
+    } catch (error) {
+      if (historyRequest.current === request) setHistoryError(errText(error, "历史刷新失败"));
+    }
   }, [tool.name]);
   useEffect(() => { loadHistory(); }, [loadHistory]);
 
@@ -435,7 +465,8 @@ function ToolPanel({ tool, onToolChanged }: { tool: SkillToolMeta; onToolChanged
             onChange={async (e) => {
               const file = e.target.files?.[0];
               if (!file) return;
-              try { set(await toBase64(file)); } catch { /**/ }
+              e.target.value = "";
+              try { set(await toBase64(file)); } catch { set(""); setActionError("文件读取失败，请重新选择"); }
             }} />
         </label>
         {val && (
@@ -475,6 +506,8 @@ function ToolPanel({ tool, onToolChanged }: { tool: SkillToolMeta; onToolChanged
   };
 
   const run = useCallback(async (override?: Record<string, string>) => {
+    if (abortRef.current) return;
+    viewRequest.current++;
     let effective = override || params;
     if (override) setParams(override);
     for (const inp of tool.inputs) {
@@ -491,15 +524,25 @@ function ToolPanel({ tool, onToolChanged }: { tool: SkillToolMeta; onToolChanged
       if (task.trim()) effective = { ...effective, task: task.trim() };
     }
     setLoading(true); setError(""); setOutput(""); setProvider(""); setRepair(null);
+    setActionError(""); setIncomplete("");
+    let done = false, failed = false, hasText = false;
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     try {
       await runTool(tool.name, effective, (evt: SseEvent) => {
-        if (evt.type === "token") { setOutput((p) => p + evt.text); setProvider(evt.provider); }
-        else if (evt.type === "error") setError(evt.detail);
+        if (evt.type === "token") {
+          if (evt.text?.trim()) hasText = true;
+          setOutput(p => p + evt.text); setProvider(evt.provider);
+        } else if (evt.type === "error") {
+          failed = true;
+          setError(evt.detail || "执行失败");
+        } else if (evt.type === "done") done = true;
       }, ctrl.signal);
+      if (failed) setIncomplete("执行失败，结果不完整");
+      else if (!done) setIncomplete("未收到完成回执，请先核对历史记录");
+      else if (!hasText) setIncomplete("执行结束，未返回内容");
     } catch (e: any) {
-      if (e.name !== "AbortError") setError(e?.message || "执行失败");
+      setIncomplete(e.name === "AbortError" ? "已停止接收，任务状态请查历史记录" : errText(e, "执行中断，请核对历史记录"));
     } finally {
       setLoading(false); abortRef.current = null; loadHistory();
     }
@@ -541,25 +584,43 @@ function ToolPanel({ tool, onToolChanged }: { tool: SkillToolMeta; onToolChanged
   }, [repair, tool.name, run]);
 
   const viewRun = useCallback(async (id: string) => {
-    try { const f = await getRun(tool.name, id); setOutput(f.output); setProvider(f.provider); setError(f.error || ""); }
-    catch { /**/ }
+    const request = ++viewRequest.current;
+    setActionError("");
+    try {
+      const f = await getRun(tool.name, id);
+      if (request !== viewRequest.current) return;
+      setOutput(f.output); setProvider(f.provider); setError(f.error || "");
+      setIncomplete(f.status === "done" && !f.error && f.output?.trim() ? "" : "记录没有完整结果");
+    } catch (error) {
+      if (request === viewRequest.current) setActionError(errText(error, "读取记录失败"));
+    }
   }, [tool.name]);
 
   const removeRun = useCallback(async (id: string) => {
-    try { await deleteRun(tool.name, id); await loadHistory(); } catch { /**/ }
+    setActionError("");
+    try {
+      await deleteRun(tool.name, id);
+      setRuns(cur => cur.filter(row => row.id !== id));
+      await loadHistory();
+    } catch (error) { setActionError(errText(error, "删除记录失败")); }
   }, [tool.name, loadHistory]);
 
   const togglePin = useCallback(async () => {
-    setPinning(true);
+    setActionError(""); setPinning(true);
     try {
       const next = !pinned;
-      await pinTool(tool.name, next);
-      setPinned(next);
+      const updated = await pinTool(tool.name, next);
+      if (updated?.name !== tool.name || updated.pinned !== next) throw new Error("未确认固定状态，请刷新核对");
+      onPinChange(updated);
       window.dispatchEvent(new CustomEvent("ivyea-ops:pinned-changed"));
-    } catch { /**/ } finally { setPinning(false); }
-  }, [pinned, tool.name]);
+    } catch (error) { setActionError(errText(error, "固定状态更新失败")); } finally { setPinning(false); }
+  }, [pinned, tool.name, onPinChange]);
 
-  const copyOut = () => { void navigator.clipboard?.writeText(output); };
+  const copyOut = async () => {
+    setActionError("");
+    try { await navigator.clipboard.writeText(output); }
+    catch { setActionError("复制失败，请手动复制"); }
+  };
   const exportOut = () => {
     saveText(output, `${tool.name.split("/").pop()}.md`, "text/markdown;charset=utf-8");
   };
@@ -684,6 +745,9 @@ function ToolPanel({ tool, onToolChanged }: { tool: SkillToolMeta; onToolChanged
         )}
       </div>
 
+      {incomplete && <div role="alert" style={{color:"var(--amber)"}}>{incomplete}</div>}
+      {actionError && <div role="alert" style={{color:"var(--red)"}}>{actionError}</div>}
+      {historyError && <div role="alert" style={{color:"var(--red)"}}>{historyError}</div>}
       {/* ── Error + repair ── */}
       {error && (
         <div style={{ marginTop: 12 }}>
@@ -757,10 +821,10 @@ function ToolPanel({ tool, onToolChanged }: { tool: SkillToolMeta; onToolChanged
           {/* Output header */}
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6, ...S.accentBar }}>
             <span style={{ fontSize: "var(--fs-9)", color: "var(--t3)", letterSpacing: ".10em", textTransform: "uppercase", flex: 1 }}>
-              {loading ? <><span className="spin" style={{ marginRight: 4 }} />生成中…</> : "输出结果"}
+              {loading ? <><span className="spin" style={{ marginRight: 4 }} />生成中…</> : incomplete ? "非完整输出" : "输出结果"}
             </span>
             {provider && <span style={{ fontSize: "var(--fs-9)", color: "var(--t3)" }}>via {provider}</span>}
-            {!loading && output && (
+            {!loading && !incomplete && output && (
               <span style={{ display: "flex", gap: 6 }}>
                 <button className="tbtn" onClick={copyOut} style={{ fontSize: "var(--fs-9)" }}>复制</button>
                 <button className="tbtn" onClick={exportOut} style={{ fontSize: "var(--fs-9)" }}>导出 .md</button>
@@ -806,16 +870,16 @@ function ToolPanel({ tool, onToolChanged }: { tool: SkillToolMeta; onToolChanged
                     <tr key={r.id}>
                       <td style={{ color: "var(--t3)", fontSize: "var(--fs-10)" }}>{r.started_at}</td>
                       <td>
-                        <span style={{ fontSize: "var(--fs-10)", color: r.status === "error" ? "var(--red)" : "var(--acc)" }}>
-                          {r.status === "error" ? "✕ 失败" : "✓ 完成"}
+                        <span style={{ fontSize: "var(--fs-10)", color: r.status === "done" ? "var(--acc)" : "var(--red)" }}>
+                          {r.status === "done" ? "✓ 完成" : r.status === "error" ? "✕ 失败" : r.status === "empty" ? "无输出" : "未确认"}
                         </span>
                         {r.elapsed_s > 0 && <span style={{ fontSize: "var(--fs-9)", color: "var(--t3)", marginLeft: 4 }}>{r.elapsed_s}s</span>}
                       </td>
                       <td style={{ fontSize: "var(--fs-10)", color: "var(--t3)" }}>{r.provider}</td>
                       <td style={{ textAlign: "right" }}>
                         <span style={{ display: "flex", gap: 4, justifyContent: "flex-end" }}>
-                          <button className="tbtn" style={{ fontSize: "var(--fs-9)" }} onClick={() => viewRun(r.id)}>查看</button>
-                          <button className="tbtn" style={{ fontSize: "var(--fs-9)" }} onClick={() => run(Object.fromEntries(Object.entries(r.params).map(([k, v]) => [k, String(v)])))}>重跑</button>
+                          <button className="tbtn" style={{ fontSize: "var(--fs-9)" }} disabled={loading} onClick={() => viewRun(r.id)}>查看</button>
+                          <button className="tbtn" style={{ fontSize: "var(--fs-9)" }} disabled={loading} onClick={() => run(Object.fromEntries(Object.entries(r.params).map(([k, v]) => [k, String(v)])))}>重跑</button>
                           <button className="tbtn" style={{ fontSize: "var(--fs-9)" }} onClick={() => removeRun(r.id)}>删</button>
                         </span>
                       </td>

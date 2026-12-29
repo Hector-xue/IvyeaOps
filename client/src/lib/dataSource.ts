@@ -1,3 +1,4 @@
+import { readPreference, writePreference } from "./devicePrefs";
 // Shared market-data source selection, used by 首页 / 市场调研 / 打法推荐.
 // Availability is surface-specific so unsupported providers can never fall
 // through to a different backend silently.
@@ -143,7 +144,7 @@ export function loadCustomDataSources(force = false): Promise<DataSourceMeta[]> 
       const stored = (body.member_views || []).filter(x=>["web:sellersprite","web:helium10"].includes(x.id))
         .map((x): DataSourceMeta => ({id:x.id as DataSourceId,name:x.name,custom:true,ready:true,
           surfaces:["home","market","playbook"],onDemand:!!x.on_demand||!!x.direct,direct:!!x.direct,
-          note:x.direct?"优先使用本机数据，缺少时直接查卖家精灵。刷新会重新读取网页。":
+          note:x.direct?"先读本机，缺失或过期时自动查卖家精灵网页并保存。":
             x.on_demand ? "先读数据仓。手动查单条时，缺数据才打开已授权网页" : "仅读取已入库的单品和关键词",
           caps:["home_asin_pulse","home_keyword_pulse","keyword_pipeline","asin_pipeline"]}));
       setCustomDataSources([...(body.sources || []).map(toMeta),...stored]);
@@ -190,15 +191,15 @@ export function useDataSources(): DataSourceMeta[] {
 }
 
 export function getDataSource(): DataSourceId {
-  const v = (typeof localStorage !== "undefined" ? localStorage.getItem(KEY) : null) as DataSourceId | null;
+  const v = readPreference(KEY) as DataSourceId | null;
   // 缺失或已暂停的来源也保留选择，以免刷新时改用有费用的来源。
   return v && (v.startsWith("web:") || v.startsWith("custom:") || allDataSources().some((s) => s.id === v)) ? v : "sorftime";
 }
 
 export function setDataSource(id: DataSourceId): void {
-  localStorage.setItem(KEY, id);
+  writePreference(KEY, id);
   if (id.startsWith("web:") || id.startsWith("custom:")) {
-    for (const surface of ["market","playbook"]) localStorage.setItem("ivyea-ops.source-all."+surface,"0");
+    for (const surface of ["market","playbook"]) writePreference("ivyea-ops.source-all."+surface,"0");
   }
 }
 

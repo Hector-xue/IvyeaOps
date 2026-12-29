@@ -28,6 +28,8 @@ def db(tmp_path, monkeypatch):
     # 只改这个模块的落盘位置，**不动全局 settings.data_dir** —— 那是所有模块共享的
     # 同一个对象，改它会波及别的测试（实测撞坏了 test_auto_sync 那个起后台线程
     # 往 data_dir 写标记的用例）。
+    from app.services.console_bridge import store
+    monkeypatch.setattr(store, "_path", lambda: tmp_path / "console_external.sqlite3")
     monkeypatch.setattr(cs, "_db_path", lambda: tmp_path / "console_sessions.sqlite3")
     cs.init_db()
     yield

@@ -93,7 +93,10 @@ def test_claude_is_error_result_raises_with_reason(tmp_path, located):
 def test_claude_task_keeps_the_long_report_not_the_closing_line(tmp_path, located, monkeypatch):
     from app.services.agent_backends.claude import ClaudeBackend
     from app.services.agent_backends.protocol import TaskRequest
-    from app.services.shared_layer import endpoint
+    from app.services.agent_backends import ops_port
+    from app.services.shared_layer import endpoint, port
+    # 单独跑这里时没有导入 app.main，在本用例显式装入同一个共享层端口。
+    monkeypatch.setattr(ops_port, "_port", port.SharedLayerPort())
     monkeypatch.setattr(endpoint, "token_for", lambda *a, **k: "tok-123")
     report = "# 报告\n" + "正文" * 200
     located["claude"] = str(_fake(tmp_path, "claude", _lines(

@@ -45,7 +45,7 @@ def _analyses(asin: str) -> List[Dict[str, Any]]:
 def _audits(asin: str) -> List[Dict[str, Any]]:
     from app.services import asin_audit
     out = []
-    for j in asin_audit.list_jobs(limit=100):
+    for j in asin_audit.list_jobs(limit=10, asin=asin):
         if str(j.get("asin") or "").upper() != asin:
             continue
         out.append({k: j.get(k) for k in ("job_id", "asin", "marketplace", "status",
@@ -76,16 +76,25 @@ def asin_detail(asin: str, marketplace: str = "", _user: Any = Depends(require_u
 
     run("monitor", lambda: _monitor(asin, marketplace),
         {"watch": [], "history": [], "latest": {}, "changes": []})
-    run("listing", lambda: _listing(asin), [])
-    run("analyses", lambda: _analyses(asin), [])
-    run("audits", lambda: _audits(asin), [])
+    # 聚合摘要和原始路由共用模块权限。撤销授权后也不能先读再隐藏。
+    permissions = (current_user.get() or {}).get("permissions") or []
+    for key, module, load in (("listing", "listing", _listing),
+                              ("analyses", "tools", _analyses),
+                              ("audits", "tools", _audits)):
+        if _is_admin() or module in permissions:
+            run(key, lambda read=load: read(asin), [])
+        else:
+            result[key] = []
+            errors[key] = "无该板块访问权限"
     # 店铺经营数据（领星）只给管理员 —— 与 /api/cockpit、/api/store 同一道闸。
     if _is_admin():
         if store_source == "web":
             from app.services.data_gateway.store_boards import cached_for_asin
         else:
             from app.services.store_insights_service import cached_for_asin
-        run("store", lambda: cached_for_asin(asin),
+        run("store", lambda: cached_for_asin(asin, marketplace),
             {"inventory": [], "profit": [], "inventory_synced_at": "", "profit_synced_at": ""})
+        if result["store"].get("stale"):
+            errors["store"] = result["store"]["stale"]
     result["errors"] = errors
     return result

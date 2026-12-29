@@ -2,7 +2,7 @@
 
 Workflow: upload -> start -> poll -> download.
 
-- POST /ad-audit/upload     multipart xlsx/csv -> returns job_id in state=uploaded
+- POST /ad-audit/upload     multipart xlsx/xlsm/csv -> returns job_id in state=uploaded
 - POST /ad-audit/start      attach task context -> state=queued/running
 - GET  /ad-audit/{job_id}   status + structured result
 - GET  /ad-audit/{job_id}/download?fmt=md|json|xlsx

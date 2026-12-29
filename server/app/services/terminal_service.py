@@ -10,11 +10,13 @@ import re
 import sqlite3
 import subprocess
 import sys
+import tempfile
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
 from pydantic import BaseModel
 from app.core.config import settings
+from app.core.errors import ServiceError
 from app.services import terminal_live_service as live_svc
 from app.services.terminal_live_manager import manager as live_manager
 
@@ -32,21 +34,23 @@ def _legacy_ttyd_url() -> str:
     return (_hs.get("terminal_url") or "").strip()
 
 
+def _ttyd_command(args: list[str], **options) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(args, capture_output=True, text=True, **options)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ServiceError(503, "无法确认主终端服务状态，请检查系统服务和权限后刷新") from exc
+
+
 def _legacy_ttyd_status() -> dict:
-    active = subprocess.run(
+    active = _ttyd_command(
         ["systemctl", "is-active", f"{_LEGACY_TTYD_SERVICE}.service"],
-        capture_output=True,
-        text=True,
         timeout=5,
     )
-    show = subprocess.run(
+    show = _ttyd_command(
         ["systemctl", "show", f"{_LEGACY_TTYD_SERVICE}.service", "--property=ActiveState", "--property=SubState"],
-        capture_output=True,
-        text=True,
         timeout=5,
     )
-    status = active.stdout.strip() or active.stderr.strip() or "unknown"
-    active_state = status
+    active_state = active.stdout.strip()
     substate = "unknown"
     if show.returncode == 0:
         for line in show.stdout.splitlines():
@@ -54,6 +58,8 @@ def _legacy_ttyd_status() -> dict:
                 active_state = line.split("=", 1)[1].strip() or active_state
             elif line.startswith("SubState="):
                 substate = line.split("=", 1)[1].strip() or substate
+    if active_state not in {"active", "inactive", "failed"}:
+        raise ServiceError(503, "主终端服务状态尚未确定，请稍后刷新")
     return {
         "service": _LEGACY_TTYD_SERVICE,
         "active": active_state == "active",
@@ -64,10 +70,8 @@ def _legacy_ttyd_status() -> dict:
 
 
 def _legacy_ttyd_action(action: str) -> dict:
-    subprocess.run(
+    _ttyd_command(
         ["systemctl", action, f"{_LEGACY_TTYD_SERVICE}.service"],
-        capture_output=True,
-        text=True,
         timeout=10,
         check=True,
     )
@@ -388,7 +392,8 @@ def save_upload_image(filename: str, content: bytes) -> dict:
     _UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     suffix = Path(filename or "img.png").suffix or ".png"
-    name = f"upload_{ts}{suffix}"
-    dest = _UPLOAD_DIR / name
-    dest.write_bytes(content)
-    return {"ok": True, "path": str(dest), "size": len(content)}
+    # A single paste may contain several images with the same extension.
+    # Reserve each destination exclusively, including across worker processes.
+    with tempfile.NamedTemporaryFile(dir=_UPLOAD_DIR, prefix=f"upload_{ts}_", suffix=suffix, delete=False) as image:
+        image.write(content)
+    return {"ok": True, "path": image.name, "size": len(content)}

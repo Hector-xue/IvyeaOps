@@ -66,6 +66,8 @@ export async function ivyeaAgentChat(payload: {
   max_steps?: number;
   plan_mode?: boolean;
   persist?: boolean;
+  /** 只读本机 API 历史汇总，需关闭持久化和检索，不附带会话、工作区或额外上下文。 */
+  local_summary_only?: boolean;
   inject_retrieval?: boolean;
   /** false = 纯文本轮次，不给模型任何工具（跟进建议这类小活用它，便宜且快）。 */
   use_tools?: boolean;
@@ -152,6 +154,8 @@ export type IvyeaChatPayload = {
   max_steps?: number;
   plan_mode?: boolean;
   persist?: boolean;
+  /** 只读本机 API 历史汇总，需关闭持久化和检索，不附带会话、工作区或额外上下文。 */
+  local_summary_only?: boolean;
   inject_retrieval?: boolean;
   /** 显式指定本轮必须遵循的 skill id。 */
   skill?: string;
@@ -249,6 +253,8 @@ export type ResultCardData = {
 };
 
 export type IvyeaStepEvent = {
+  receipt_checked?: boolean;
+  outcome?: "cancelled";
   cards?: ResultCardData[];
   type: "step";
   id: string;
@@ -258,7 +264,7 @@ export type IvyeaStepEvent = {
   tool?: string;
   server?: string;
   args?: Record<string, any>;
-  status: "running" | "ok" | "error" | "blocked";
+  status: "running" | "ok" | "error" | "blocked" | "unknown" | "submitted" | "partial" | "timeout" | "pending" | "cancelled" | "permission_denied" | "bad_arguments" | "rate_limited";
   ms?: number | null;
   session_id?: string;
   turn_id?: string;

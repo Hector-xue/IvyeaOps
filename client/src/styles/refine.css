@@ -341,7 +341,7 @@ html[data-family="ivy"] .content .dsx-range-dates { color: var(--rf-ink-3); font
 html[data-family="ivy"] .content .dsx-tabs:not(#rf) { border-bottom: 0 !important; }
 html[data-family="ivy"] .content .dsx-head-row:not(#rf) { --bt-line: var(--rf-line); }
 html[data-family="ivy"] .content .dsx-tab:not(#rf) {
-  font-size: 14px !important; font-weight: 500 !important; color: var(--rf-ink-3) !important; letter-spacing: 0;
+  font-size: var(--gw-tab-size, 14px) !important; font-weight: 500 !important; color: var(--rf-ink-3) !important; letter-spacing: 0;
 }
 html[data-family="ivy"] .content .dsx-tab:not(#rf):hover { color: var(--rf-ink-2) !important; }
 html[data-family="ivy"] .content .dsx-tab.on:not(#rf) { color: var(--rf-ink-1) !important; font-weight: 600 !important; }
@@ -631,7 +631,7 @@ html[data-family="ivy"] .login-box button[type=submit]:not(#rf) {
 html[data-family="ivy"] .login-box button[type=submit]:not(#rf):hover:not(:disabled) { background: var(--rf-g700) !important; }
 html[data-family="ivy"] .login-box button[type=submit]:not(#rf):disabled { background: #e7eaee !important; color: var(--rf-ink-4) !important; box-shadow: none !important; opacity: 1 !important; }
 html[data-family="ivy"] .login-box .login-switch:not(#rf) { font-size: 13px; color: var(--rf-ink-3); margin-top: 20px; }
-html[data-family="ivy"] .login-box .login-switch a:not(#rf) { color: var(--rf-g600); font-weight: 500; cursor: pointer; }
+html[data-family="ivy"] .login-box .login-switch button:not(#rf) { color: var(--rf-g600); font-weight: 500; cursor: pointer; }
 
 /* 系统配置：每一项一张独立的卡（维护者 2026-12-02 定：「看图模型、网页搜索这一行没做色块区分，
    连起来看还是一张大卡片」→ 6d466c9 拆成每项一张卡）。卡片本身的样式在 ds-craft.css，这里只调标题栏。

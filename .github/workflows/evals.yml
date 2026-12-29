@@ -1,16 +1,13 @@
 name: Evals
 
 # 任务台端到端评测：真模型 + 隔离环境 + 固定假数据（server/app/evals/console_live.py）。
-# 每周一跑一次；改了能力表、权限、系统提示词或想换模型时手动跑。
+# 改了能力表、权限、系统提示词或想换模型时手动跑。
 #
-# 要在仓库 Settings → Secrets 里配 EVAL_API_KEY（模型密钥）。没配就跳过，不算失败 ——
-# fork 出去的仓库没有密钥，不该每周红一次。
+# 要在仓库 Settings → Secrets 里配 EVAL_API_KEY（模型密钥）。没配密钥时跳过。
 #
 # **不在 pull_request 上跑**：那会让任何人开个 PR 就能花这把密钥的钱。
 
 on:
-  schedule:
-    - cron: "17 1 * * 1"      # 周一 09:17（北京时间）
   workflow_dispatch:
     inputs:
       only:

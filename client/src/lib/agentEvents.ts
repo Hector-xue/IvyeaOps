@@ -19,5 +19,5 @@ export function onAgentChanged(cb: () => void): () => void {
 
 /** 这些系统配置项一改，任务台的模型位就可能变（IvyeaAgent 的主脑、各家指定的模型）。 */
 export function touchesAgentModel(keys: string[]): boolean {
-  return keys.some((k) => k === "ivyea_agent_provider" || k === "ivyea_agent_model" || k === "agent_models");
+  return keys.some((k) => k === "ivyea_agent_provider" || k === "ivyea_agent_model" || k === "agent_models" || k.startsWith("image_"));
 }

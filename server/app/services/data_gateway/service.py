@@ -90,7 +90,18 @@ def _metric(v):
     return int(v)
 
 
+def _sorftime_detail(data, query):
+    detail = providers.sorftime.unwrap(data.get("detail"))
+    if isinstance(detail, dict) and "keyword" in detail:
+        term = detail["keyword"]
+        if not isinstance(term, str) or not isinstance(query, str) or term.strip().casefold() != query.strip().casefold():
+            raise ServiceError(422, "来源返回的关键词与查询不符")
+    return detail
+
+
 def project(name, data):
+    if name == routing.KEYWORD and data.get("data_source") == "sorftime":
+        _sorftime_detail(data, data.get("keyword"))
     if name == routing.SHOP and "skus" in data:
         raise ServiceError(409, "这个 ASIN 在该店铺有多个 MSKU，请在「我的店铺」按商家 SKU 查看")
     if name == "monthly_sales":
@@ -107,6 +118,8 @@ def project(name, data):
         return {"asin": data["asin"], "monthly_sales": _metric(data.get("est_sales"))}
     if name == "search_volume":
         detail = data.get("detail")
+        if data.get("data_source") == "sorftime":
+            detail = _sorftime_detail(data, data.get("keyword"))
         if isinstance(detail, dict):
             for field in ("monthly_search_volume", "月搜索量", "searchVolume", "search_volume"):
                 if detail.get(field) is not None:
@@ -132,6 +145,8 @@ async def _load(addr, source, cfg, method, query, site, actor):
         raise ServiceError(502, "数据来源暂时不可用，请核对连接或查询对象。未改用其他来源") from None
     now = time.time()
     _check_grant(source, cfg)
+    if source == "sorftime" and method == routing.KEYWORD:
+        _sorftime_detail(result["data"], query)
     saved = not result["warnings"] and cache.remember(addr, result, now)
     return result, now, saved
 
@@ -181,6 +196,8 @@ async def lookup(name, *, asin="", keyword="", site="US", source="auto", actor="
         stored = None if force else cache.get(addr, days * policy.DAY)
         if stored:
             try:
+                if key == "sorftime" and spec.method == routing.KEYWORD:
+                    _sorftime_detail(stored[0]["data"], query)
                 project(name, stored[0]["data"])
             except ServiceError:
                 if source in {"auto", "stored"} or (not cache_only and source in routing.WEB):

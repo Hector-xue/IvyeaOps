@@ -70,6 +70,9 @@ def client(tmp_path, monkeypatch):
     skills = tmp_path / "skills"
     skills.mkdir()
     monkeypatch.setattr("app.core.skill_paths.SKILLS_ROOT", skills)
+    # 仓库模块在导入时保存根目录引用，必须让安装和卸载使用同一棵隔离树。
+    monkeypatch.setattr("app.services.skill_repo.SKILLS_ROOT", skills)
+    monkeypatch.setattr("app.services.trash.TRASH_DIR", tmp_path / "trash")
     audit.init_db()
 
     store = {"skill_market_enabled": True, "skill_market_url": "https://fake/api/market",
@@ -247,6 +250,10 @@ def test_happy_path_install_then_uninstall(client, monkeypatch):
     r = c.post("/api/skill-market/uninstall", json={"slug": "amazon/ads-waste"})
     assert r.status_code == 200
     assert sm.installed() == {}
+    assert r.json()["to_trash"] and not installed_dir.exists()
+    from app.services import trash
+    entry, = trash.list_trash()
+    assert entry.original_name == "community/amazon/ads-waste"
 
 
 def test_tarball_path_traversal_is_refused(client, monkeypatch):

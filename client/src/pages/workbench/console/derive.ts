@@ -146,7 +146,7 @@ export function roundsOf(turns: Turn[]): Round[] {
       cur.firstTokenMs = Math.max(0, (m.firstTokenAt as number) - m.startedAt);
     }
     if (t.running) cur.running = true;
-    if (t.failed) cur.failed = true;
+    if (t.failed || (!t.running && t.steps?.some(s => s.status !== "ok"))) cur.failed = true;
   }
   close();
   return out;

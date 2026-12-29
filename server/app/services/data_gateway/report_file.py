@@ -18,7 +18,7 @@ def _label(cell):
     return re.sub(r"\s+", "", store_fields.clean(cell)).casefold()
 
 
-def _rows(data, ext):
+def _rows(data, ext, check_format=None):
     if ext == "csv":
         try:
             txt = data.decode("utf-8-sig")
@@ -38,7 +38,13 @@ def _rows(data, ext):
         sheet = book.worksheets[0]
         if (sheet.max_column or 0) > COLUMNS or (sheet.max_row or 0) > store_grid.MAX_ROWS + 1:
             raise ServiceError(413, "工作表超过 10000 行数据或 120 列，请缩小范围")
-        yield from sheet.iter_rows(values_only=True, max_col=COLUMNS + 1)
+        if check_format is None:
+            yield from sheet.iter_rows(values_only=True, max_col=COLUMNS + 1)
+        else:
+            for index, cells in enumerate(sheet.iter_rows(max_col=COLUMNS + 1)):
+                if index:
+                    check_format(cells)
+                yield [cell.value for cell in cells]
     finally:
         book.close()
 

@@ -51,7 +51,7 @@ STEPS: List[Dict[str, Any]] = [
      "when": "每周一 09:00", "link": "/store?tab=ads&seg=suggest"},
     {"id": "neg_cleanup", "lane": "ads", "kind": "neg", "name": "否词周清理", "writes": True,
      "desc": "规则引擎按 30 天数据找出点击够多却 0 单的词。", "requires": ["lingxing"],
-     "when": "每周一 10:00", "link": "/store?tab=tickets"},
+     "when": "每周一 10:00", "link": "/store?tab=tickets&source=api"},
     {"id": "stock_alert", "lane": "inventory", "kind": "schedule", "name": "每日库存预警",
      "desc": "快断货、已断货、压库龄的 SKU。", "requires": ["lingxing"],
      "template": _t("每日库存预警", "30 8 * * *", "每天 08:30")},

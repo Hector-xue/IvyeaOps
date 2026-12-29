@@ -37,7 +37,7 @@ _ACCEPT = "application/json, text/event-stream"
 _NON_DATA_MARKERS = (
     "please specify", "please provide", "not found", "no data",
     "invalid", "unauthorized", "forbidden", "quota", "rate limit",
-    "请指定", "请提供", "未找到", "无数据", "无效", "未授权", "额度",
+    "请指定", "请提供", "未找到", "无数据", "无效", "未授权", "额度", "积分不足", "余额不足",
 )
 
 # 数据节点的常见容器名，按顺序试。后两个是 Sorftime 的类目报告用的名字 ——
@@ -414,6 +414,8 @@ async def _call_tool_once(state: Dict[str, Any], tool: str, arguments: Dict[str,
     if result.get("isError"):
         _raise_if_rate_limited(tool, text)
         raise CustomSourceError(f"{tool}：{(text or '工具返回错误')[:200]}")
+    if "structuredContent" in result:
+        checked_payload(tool, result["structuredContent"])
     if not text:
         # 有的服务器把结构化结果放 structuredContent，没有 text 内容
         structured = result.get("structuredContent")
@@ -426,10 +428,22 @@ async def _call_tool_once(state: Dict[str, Any], tool: str, arguments: Dict[str,
         if _is_non_data_text(text):
             raise CustomSourceError(f"{tool}：{text.strip()[:200]}") from None
         return {"_text": text[:8000]}
+    return checked_payload(tool, parsed)
+
+
+def checked_payload(tool: str, parsed: Any) -> Any:
+    """同一数据源的文本、结构化内容和缓存走相同错误检查。"""
+    message = parsed.get("_text", "") if isinstance(parsed, dict) else parsed
+    if isinstance(message, str) and _is_non_data_text(message):
+        from app.services.tool_outcome import safe_detail
+        raise CustomSourceError(f"{tool}：{safe_detail(message)[:200]}")
     if isinstance(parsed, dict):
         code = str(parsed.get("code") or "")
-        if code and code.upper() not in ("OK", "0", "200", "SUCCESS"):
-            raise CustomSourceError(f"{tool} {code}：{str(parsed.get('message') or '')[:200]}")
+        if (code and code.upper() not in ("OK", "0", "200", "SUCCESS")) or (
+                parsed.get("ok") is False or parsed.get("isError") is True):
+            from app.services.tool_outcome import safe_detail
+            reason = safe_detail(str(parsed.get("message") or parsed.get("error") or "工具返回错误"))
+            raise CustomSourceError(f"{tool} {safe_detail(code)}：{reason[:200]}")
     return parsed
 
 

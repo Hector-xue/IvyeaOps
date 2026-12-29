@@ -100,12 +100,12 @@ html[data-family="zhumo"] .login-box .err:not(#zm) {
 }
 html[data-family="zhumo"] .login-box .login-notice:not(#zm) { animation: zm-up .4s both !important; }
 html[data-family="zhumo"] .login-box .login-switch:not(#zm) { margin-top: 18px; text-align: center; font-size: 13.5px; color: var(--x-ink-3); }
-html[data-family="zhumo"] .login-box .login-switch a:not(#zm) {
+html[data-family="zhumo"] .login-box .login-switch button:not(#zm) {
   color: var(--x-ink); font-weight: 600; cursor: pointer;
   text-decoration: underline; text-decoration-color: var(--zm-vermilion); text-decoration-thickness: 1.5px; text-underline-offset: 3px;
   transition: text-underline-offset .2s, color .2s;
 }
-html[data-family="zhumo"] .login-box .login-switch a:not(#zm):hover { color: var(--zm-vermilion-ink); text-underline-offset: 5px; }
+html[data-family="zhumo"] .login-box .login-switch button:not(#zm):hover { color: var(--zm-vermilion-ink); text-underline-offset: 5px; }
 
 /* 卡里的东西依次浮现 */
 html[data-family="zhumo"] .login-box .login-brand:not(#zm),

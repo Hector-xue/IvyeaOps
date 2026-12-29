@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import FieldSelect, { siteOptions } from "../../../components/ds/FieldSelect";
 import { useState, useEffect, useRef } from "react";
 import { ArrowRight, ChartNoAxesCombined, Clock, Database, Package, Search, Store, type LucideIcon } from "lucide-react";
+import { historyLabel, grantLabels } from "../../../api/dataSources";
 import type { GatewayCatalog, GatewayResult, MemberState } from "../../../api/dataSources";
 import { COUNTRY_NAME } from "../../../lib/marketplaces";
 import { WarehouseSources } from "./WarehouseSources";
@@ -109,7 +110,8 @@ export function WarehouseQuery({form:q,set,config,state,busy,run,saveDays,connec
   const asin = spec.kind==="asin";
   const sources = config.sources.filter(s=>s.capabilities.includes(q.cap));
   const cards = ["home_asin_pulse","home_keyword_pulse","monthly_sales","search_volume","product_detail"];
-  const web = state.channels.filter(r=>r.enabled && (shop ? r.source==="web:lingxing" :
+  const history = shop && state.channels.find(r=>r.source==="web:lingxing" && r.history_only);
+  const web = state.channels.filter(r=>r.enabled && !r.history_only && (shop ? r.source==="web:lingxing" :
     r.source!=="web:lingxing" && cards.includes(q.cap)));
   const stored = q.source==="stored";
   const member = web.find(s=>s.source===q.source);
@@ -129,7 +131,7 @@ export function WarehouseQuery({form:q,set,config,state,busy,run,saveDays,connec
   const metrics=[...common.flatMap(k=>config.capabilities.filter(c=>c.key===k)),
     ...config.capabilities.filter(c=>!common.includes(c.key)).sort((a,b)=>a.kind.localeCompare(b.kind))];
   const supported=!member || memberSites.has(q.site);
-  const showLogin=(shop || cards.includes(q.cap)) && !web.length && !sources.some(s=>s.id==="helium10" || s.id==="rest:lingxing");
+  const showLogin=!history && (shop || cards.includes(q.cap)) && !web.length && !sources.some(s=>s.id==="helium10" || s.id==="rest:lingxing");
   const recent=config.recent.filter(r=>shop===(r.capability==="lingxing_item")).slice(0,3);
   const filled = q.query.trim() || (asin?"B0TESTA123":"travel bag");
   const example = requestFor({...q,query:filled,site:q.site||"US",shop:q.shop||"Demo-US"},spec.kind,stored);
@@ -141,8 +143,9 @@ export function WarehouseQuery({form:q,set,config,state,busy,run,saveDays,connec
     <section className="cmx-box gw-query">
       <div className="cmx-row gw-query-title"><Search size={17}/><h3>想查什么？</h3>
         <button type="button" className="gw-text gw-go-setup" disabled={busy} onClick={connect}>
-          {options.length?"管理账号":"登录账号"}<ArrowRight size={14}/></button></div>
-      {shop && <Link className="gw-text" to="/store?source=web&tab=inventory&view=listing">去我的店铺，直接读取领星商品列表<ArrowRight size={14}/></Link>}
+          {options.length||history?"管理账号":"登录账号"}<ArrowRight size={14}/></button></div>
+      {history && <p className="gw-hint">{historyLabel(history.history_reason)}。<Link to="/bi?source=web">查看经营分析</Link></p>}
+      {shop && <Link className="gw-text" to="/store?source=web&tab=inventory&view=listing">{history?"查看本机已有的商品和销量":"去我的店铺，直接读取领星商品列表"}<ArrowRight size={14}/></Link>}
       <fieldset disabled={busy}>
         <div className="cmx-grid gw-fields">
           <label className="gw-kind">查询项目<FieldSelect title="查询项目" className="gw-cap" value={q.cap} disabled={busy}
@@ -175,9 +178,10 @@ export function WarehouseQuery({form:q,set,config,state,busy,run,saveDays,connec
         </div>
         {asin && q.query.trim() && !/^[A-Za-z0-9]{10}$/.test(q.query.trim()) && <small className="cmx-warn">请输入 10 位 ASIN 或含 ASIN 的商品链接。</small>}
         {!stored && <div className="gw-hint">
-          {!usable ? <b>这个账号已断开，请重新登录或选择其他来源。</b> :
+          {!usable && history && q.source==="web:lingxing" ? <b>领星网页查询已暂停。</b> : !usable ? <b>这个账号已断开，请重新登录或选择其他来源。</b> :
           <>优先读本机记录。没有时查{displayName}，{queryTerms(q.source)}。
             {!supported && <p className="cmx-warn">这个网页账号暂不支持该站点，请切换站点或来源。</p>}
+            {member && <p>{member.grant_state?grantLabels[member.grant_state]:"网站会话待验证"}。读取本机记录不会验证会话。</p>}
             {member && (!online || !registered) && <p className="cmx-warn">
               {!online ? "已配对电脑离线或已锁屏" : "电脑未登记这类查询或站点"}，仍可查本机记录。</p>}
             {!!member?.retry_in && <Countdown key={member.retry_in} seconds={member.retry_in}/>}
@@ -208,14 +212,14 @@ export function WarehouseQuery({form:q,set,config,state,busy,run,saveDays,connec
           <div className="cmx-row">{options.slice(0,4).map(s=><button key={s.id} className="dsx-btn sm gw-once" type="button"
             disabled={!ready || busy || !config.enabled || (s.id.startsWith("web:") && !memberSites.has(q.site))} onClick={()=>run(false,s.id)}>用{s.name}查</button>)}</div></>}
         {!stored && <span> 可以用{displayName}查询新数据。</span>}
-        {!options.length && !showLogin && <button className="gw-text" onClick={connect}>连接支持该指标的接口</button>}
+        {!options.length && !showLogin && !history && <button className="gw-text" onClick={connect}>连接支持该指标的接口</button>}
       </div> : error && <p className="cmx-error" role="alert">{error}</p>}
     </section>
     {result && <Result data={result}/>}
     {config.enabled && !busy && !result && stored && <>
       {showLogin && <WarehouseSources state={state} config={config} onSave={onSave} compact shop={shop}/>}
       {!showLogin && !miss && !!options.length && !recent.length && <section className="cmx-box gw-ready">
-        <h3>用已连接的账号查新数据</h3><div className="cmx-row">
+        <h3>选择账号查新数据</h3><div className="cmx-row">
           {options.map(s=><button type="button" key={s.id} className="dsx-btn gw-choose" onClick={()=>set({...q,source:s.id})}>
             {s.name}<ArrowRight size={14}/></button>)}
         </div>

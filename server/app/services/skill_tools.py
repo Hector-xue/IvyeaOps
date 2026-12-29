@@ -7,14 +7,16 @@ Endpoints:
 from __future__ import annotations
 
 import asyncio
-import logging
 import contextlib
+import json
+import logging
 import re
 import time
 from typing import Any, AsyncGenerator
 from pydantic import BaseModel, Field
 
 from app.core.errors import ServiceError
+from app.core.streaming import HEARTBEAT
 from app.services import agent_skills, skill_repo
 
 logger = logging.getLogger("ivyea.services.skill_tools")
@@ -202,8 +204,8 @@ def _skill_prompt(skill_name: str, params: dict) -> str:
     """把「技能 + 用户填的参数」组织成一次任务指令。"""
     # `task` is the universal free-form input the store shows for skills without
     # a declared input schema — surface it as the task itself, not a mere param.
-    task = str((params or {}).get("task") or "").strip()
-    rest = {k: v for k, v in (params or {}).items() if k != "task" and v}
+    task = str(params["task"]).strip() if (params or {}).get("task") is not None else ""
+    rest = {k: v for k, v in (params or {}).items() if k != "task" and v is not None and v != ""}
     params_section = "\n".join(f"- {k}: {v}" for k, v in rest.items())
     return (
         f"请执行 skill「{skill_name}」。\n\n"
@@ -263,51 +265,130 @@ async def _run_skill_agent(skill_name: str, params: dict, skill_body: str,
 
     def _pump() -> None:
         """在线程里消费阻塞式 SSE，把事件搬进 asyncio 队列。"""
+        from app.services.agent_backends.receipts import final_state
+
+        states: dict[str, str] = {}
+        names: dict[str, str] = {}
+        final = None
+        streamed_text = ""
+
+        def send(kind: str, text: str) -> None:
+            loop.call_soon_threadsafe(queue.put_nowait, (kind, text))
+
         try:
             for event, data in agent_svc.chat_stream_events(payload):
-                if event == "token":
-                    text = str((data or {}).get("text") or "")
-                    if text:
-                        loop.call_soon_threadsafe(queue.put_nowait, ("ivyea-agent", text))
-                elif event == "error":
-                    detail = str((data or {}).get("detail") or (data or {}).get("error") or "执行失败")
-                    loop.call_soon_threadsafe(queue.put_nowait, ("error", detail))
-                    break
+                data = data or {}
+                if event == "cancelled":
+                    send("error", "技能已取消，请核对已提交的操作")
+                    return
+                if event == "error":
+                    send("error", str(data.get("detail") or data.get("error") or "执行失败"))
+                    return
+                if final is not None and event in ("final", "step", "token"):
+                    send("error", "完成回执冲突，请核对历史记录")
+                    return
+                if event == "step":
+                    key = str(data.get("id") or "")
+                    status = str(data.get("status") or "unknown")
+                    if data.get("name") or data.get("tool"):
+                        names[key] = str(data.get("name") or data.get("tool"))
+                    states[key] = status if states.get(key) in (None, "running", status) else "unknown"
+                elif event == "token":
+                    text = data.get("text")
+                    if isinstance(text, str) and text:
+                        if not streamed_text and text.strip():
+                            streamed_text = text
+                        send("ivyea-agent", text)
                 elif event == "final":
-                    # final.text 是规范化后的完整答案。流式已经把正文吐过一遍，
-                    # 这里只在一个字都没吐出来时兜底（例如引证门把正文压到了收尾）。
-                    loop.call_soon_threadsafe(queue.put_nowait, ("__final__", str((data or {}).get("text") or "")))
+                    final = data
+
+            # A closed transport is not a terminal receipt. Only a real final
+            # frame may use an earlier token for the non-empty text check.
+            if final is None:
+                send("error", "未收到技能完成回执，请核对历史记录")
+                return
+            text = final.get("text") or ""
+            if not isinstance(text, str) or (not text.strip() and not streamed_text):
+                send("error", "技能执行无输出，请核对历史记录")
+                return
+            if final_state({**final, "text": text if text.strip() else streamed_text}, states, names) != "done":
+                send("error", "技能未确认完成，请核对任务及工具回执")
+                return
+            if not streamed_text:
+                send("ivyea-agent", text)
         except Exception as exc:  # noqa: BLE001
             loop.call_soon_threadsafe(queue.put_nowait, ("error", f"IvyeaAgent 执行失败：{exc}"))
         finally:
             loop.call_soon_threadsafe(queue.put_nowait, None)
 
     task = loop.run_in_executor(None, _pump)
-    streamed = False
-    final_text = ""
     try:
         while True:
             item = await queue.get()
             if item is None:
                 break
             kind, text = item
-            if kind == "__final__":
-                final_text = text
-                continue
             if kind == "error":
                 yield ("error", text)
                 return
-            streamed = True
             yield (kind, text)
     finally:
         with contextlib.suppress(Exception):
             await task
 
-    if not streamed:
-        if final_text.strip():
-            yield ("ivyea-agent", final_text)
-        else:
-            yield ("error", "技能执行无输出（模型未产出内容，可稍后重试）")
+
+def _external_input_allowed(params: dict) -> bool:
+    """不把凭据及内嵌文件塞进外部 CLI 的提示或技能历史。keyword 等正常参数保持原义。"""
+    from app.core.redact import redact
+
+    raw = json.dumps(params, ensure_ascii=False)
+    return (redact(raw) == raw and not re.search(
+        r'(?i)(?:\bbearer\s+|data:[^,]*;base64,|(?:^|[^a-z0-9])(?:api[_-]?key|authorization|'
+        r'cookie|[a-z_-]{0,32}token|password|passwd|secret|credentials?|session[_-]?id|密码|密钥)["\s]*[:=])', raw))
+
+
+async def _external_result(backend, skill: str, params: dict, user: str, access, attempt) -> str:
+    """只读执行当前选定的技能。复用任务台回执判断，不复用长期 MCP 密钥或任务台存档。"""
+    from app.core import security
+    from app.services.agent_backends import ops_port
+    from app.services.agent_backends.protocol import ChatRequest
+    from app.services.console_bridge.frames import TurnFrames
+
+    caps = backend.capabilities()
+    if not caps.tools or not caps.scoped_mcp:
+        raise ServiceError(409, f"{backend.label} 不支持技能所需的独立只读工具授权")
+    if skill.split("/", 1)[0] not in agent_skills.EXPOSED_DOMAINS:
+        raise ServiceError(409, "该技能未向外部智能体共享，请检查共享范围")
+    who = security.current_user.get()
+    if not access or not attempt or not who or who.get("email") != user or not security.current_session.get():
+        raise ServiceError(403, "没有可核验的本轮登录身份，请重新打开技能")
+    if access.handle() is not None:
+        raise ServiceError(403, "不能从已有工具授权再次启动技能")
+    with access.console_access(False):
+        key = access.handle()
+        row = access.resolve(key) if key else None
+        if not row or not access.allow_shared(row, "ivyea_skill_read"):
+            raise ServiceError(403, "当前账号没有读取共享技能的权限")
+        principal = row["ctx"].principal
+        if principal.get("email") != user or not security._module_allowed(principal, "tools"):
+            raise ServiceError(403, "技能运行权限已变化")
+        server = ops_port.shared_server(backend.id, backend.label)
+        if not server or server.token != key:
+            raise ServiceError(403, "未取得本轮只读工具授权")
+        req = ChatRequest(message=_skill_prompt(skill, params), skill=skill, persist=False, write=False,
+                          retrieval=False, system="仅使用本次指定的技能和必要的只读资料。请先读取该技能说明。"
+                          "不要运行脚本、写入或查询无关记忆；缺少工具或资料时说明限制。")
+        frames = TurnFrames("", backend.label)
+        await attempt(asyncio.Queue(), frames, backend, req)
+        if not access.resolve(key):
+            raise ServiceError(403, "本轮授权已失效，请核对登录及权限")
+    steps = frames.recorded_steps()
+    if not frames.final or not frames.answer().strip() or any(s["status"] != "ok" for s in steps):
+        raise ServiceError(409, "技能未确认完成，请核对任务及工具回执")
+    if not any(re.fullmatch(re.escape(server.name) + r"(?:-task[0-9]*)?", s["server"])
+               and s["name"] == "ivyea_skill_read" and s["args"].get("name") == skill for s in steps):
+        raise ServiceError(409, "未收到读取指定技能的成功回执")
+    return frames.answer()
 
 
 def _fill_params(body: str, params: dict) -> str:
@@ -321,8 +402,7 @@ def _fill_params(body: str, params: dict) -> str:
 async def _run_llm_only(detail, params: dict):
     """Execute a runtime=llm-only skill.
 
-    If any param value is a base64 data-URI image, routes to Claude Vision via
-    the main brain. Otherwise plain text.
+    Text and image inputs use the configured text and vision routes.
     """
     from app.services import ai_synthesis_service
 
@@ -333,10 +413,10 @@ async def _run_llm_only(detail, params: dict):
                    if not (isinstance(v, str) and v.startswith("data:"))}
 
     filled = _fill_params(detail.content_body, text_params)
-    task = str((params or {}).get("task") or "").strip()
+    task = str(params["task"]).strip() if (params or {}).get("task") is not None else ""
     params_section = "\n".join(
         f"- {k}: {'[图片已附]' if isinstance(v, str) and v.startswith('data:') else v}"
-        for k, v in (params or {}).items() if v and k != "task"
+        for k, v in (params or {}).items() if k != "task" and v is not None and v != ""
     )
     prompt = (
         "你是一个严格按说明书执行任务的助手。请按下面这份 Skill 说明完成任务，"
@@ -432,23 +512,30 @@ def pin_tool(body: PinBody) -> SkillToolMeta:
     return _build_meta(detail, bool(body.pinned))
 
 
-def list_runs(skill_name: str, limit: int = 50) -> list[dict]:
+def list_runs(skill_name: str, limit: int = 50, *, user: str | None = None) -> list[dict]:
     """List recent runs for a skill (newest first). skill_name in query because
     skill names contain forward slashes."""
     from app.services import skill_runs
-    return skill_runs.list_runs(skill_name, limit=max(1, min(limit, 200)))
+    n = max(1, min(limit, 200))
+    if user is None:
+        return skill_runs.list_runs(skill_name, limit=n)
+    # 摘要不含所有者。先核对原记录归属再分页，不能把其他账号的参数或摘要暴露出去。
+    rows = skill_runs.list_runs(skill_name, limit=200)
+    return [r for r in rows if (skill_runs.get_run(skill_name, r["id"]) or {}).get("user") == user][:n]
 
 
-def get_run(run_id: str, skill_name: str) -> dict:
+def get_run(run_id: str, skill_name: str, *, user: str | None = None) -> dict:
     from app.services import skill_runs
     rec = skill_runs.get_run(skill_name, run_id)
-    if rec is None:
+    if rec is None or (user is not None and rec.get("user") != user):
         raise ServiceError(404, "run not found")
     return rec
 
 
-def delete_run(run_id: str, skill_name: str) -> dict:
+def delete_run(run_id: str, skill_name: str, *, user: str | None = None) -> dict:
     from app.services import skill_runs
+    if user is not None:
+        get_run(run_id, skill_name, user=user)
     return {"ok": skill_runs.delete_run(skill_name, run_id)}
 
 
@@ -504,7 +591,7 @@ async def repair_tool(body: RepairBody) -> dict:
     }
 
 
-def run_events(skill_name: str, params: dict, user: str) -> AsyncGenerator[dict, None]:
+def run_events(skill_name: str, params: dict, user: str, *, access=None, attempt=None) -> AsyncGenerator[Any, None]:
     """运行一个技能，返回事件流（phase / token / error / done）。
 
     技能找不到时**在调用时**就抛 ServiceError(404)，而不是等到开始读流 —— 这样
@@ -512,7 +599,7 @@ def run_events(skill_name: str, params: dict, user: str) -> AsyncGenerator[dict,
 
     Runtime routing (from the Tool Spec `tool.runtime`):
       · llm-only → 主脑纯文本
-      · mcp / unset → ivyea-agent 带工具执行（说明书注入 system，默认只读）
+      · mcp / unset → 全局智能体带工具执行，外部只接受当次登录的只读授权
     Every run is recorded to the lightweight history store.
     """
     from app.services import skill_runs
@@ -526,27 +613,50 @@ def run_events(skill_name: str, params: dict, user: str) -> AsyncGenerator[dict,
     runtime = str(tool.get("runtime") or "").lower()
     skill_basename = detail.name.rsplit("/", 1)[-1]
 
-    async def events() -> AsyncGenerator[dict, None]:
+    async def events() -> AsyncGenerator[Any, None]:
+        from app.services.agent_backends import catalog, registry
+        from app.services.agent_backends.protocol import AgentError
+        from app.services.tool_outcome import safe_detail
         start = time.time()
         chunks: list[str] = []
         provider_used = ""
+        saved_params = params
         err: str | None = None
         yield {"type": "phase", "phase": "executing"}
         try:
-            if runtime == "llm-only":
-                gen = _run_llm_only(detail, params)
+            backend = None if runtime == "llm-only" else registry.current()
+            if backend and not backend.capabilities().native_console:
+                provider_used = backend.id
+                if not _external_input_allowed(params):
+                    saved_params = {}
+                    raise ServiceError(422, "外部技能请使用脱敏文本，移除凭据、邮箱和内嵌文件")
+                # 长轮次保持连接，只发通过回执校验的终稿，避免把 CLI 过程说明当成报告。
+                job = asyncio.create_task(_external_result(backend, detail.name, params, user, access, attempt))
+                try:
+                    while not (await asyncio.wait({job}, timeout=12))[0]:
+                        yield HEARTBEAT
+                    result = await job
+                finally:
+                    if not job.done():
+                        job.cancel()
+                        await asyncio.gather(job, return_exceptions=True)
+                chunks.append(result)
+                yield {"type": "token", "text": result, "provider": provider_used}
             else:
-                gen = _run_skill_agent(skill_basename, params, detail.content_body,
-                                       agent_skills.skill_dir(detail.name))
-
-            async for prov, chunk in gen:
-                if prov == "error":
-                    err = chunk
-                    yield {"type": "error", "detail": chunk}
-                    break
-                provider_used = prov
-                chunks.append(chunk)
-                yield {"type": "token", "text": chunk, "provider": prov}
+                if backend is None:
+                    gen = _run_llm_only(detail, params)
+                else:
+                    provider_used = catalog.runner_of(backend.id)
+                    gen = _run_skill_agent(skill_basename, params, detail.content_body,
+                                           agent_skills.skill_dir(detail.name))
+                async for prov, chunk in gen:
+                    if prov == "error":
+                        err = chunk
+                        yield {"type": "error", "detail": chunk}
+                        break
+                    provider_used = prov
+                    chunks.append(chunk)
+                    yield {"type": "token", "text": chunk, "provider": prov}
 
             elapsed = round(time.time() - start, 1)
             output = "".join(chunks)
@@ -555,8 +665,8 @@ def run_events(skill_name: str, params: dict, user: str) -> AsyncGenerator[dict,
             run_id = None
             try:
                 rec = skill_runs.record_run(
-                    skill_name=detail.name, user=user, params=params,
-                    output=output, provider=provider_used or (runtime or "ivyea-agent"),
+                    skill_name=detail.name, user=user, params=saved_params,
+                    output=output, provider=provider_used or runtime,
                     runtime=runtime or "mcp", status=status,
                     started_at=start, elapsed_s=elapsed, error=err,
                 )
@@ -565,16 +675,17 @@ def run_events(skill_name: str, params: dict, user: str) -> AsyncGenerator[dict,
                 logger.debug("skill_runs.record_run 失败（旁路，已忽略）", exc_info=True)
 
             if not err:
-                yield {"type": "done", "provider": provider_used or "ivyea-agent", "elapsed_s": elapsed, "run_id": run_id}
+                yield {"type": "done", "provider": provider_used or runtime, "elapsed_s": elapsed, "run_id": run_id}
         except Exception as exc:
-            yield {"type": "error", "detail": str(exc)}
+            err = safe_detail(str(exc)) if isinstance(exc, (AgentError, ServiceError)) else "技能执行失败，请核对连接和授权"
+            yield {"type": "error", "detail": err}
             try:
                 skill_runs.record_run(
-                    skill_name=detail.name, user=user, params=params,
-                    output="".join(chunks), provider=provider_used or (runtime or "ivyea-agent"),
+                    skill_name=detail.name, user=user, params=saved_params,
+                    output="".join(chunks), provider=provider_used or runtime,
                     runtime=runtime or "mcp", status="error",
                     started_at=start, elapsed_s=round(time.time() - start, 1),
-                    error=str(exc),
+                    error=err,
                 )
             except Exception:
                 logger.debug("skill_runs.record_run 失败（旁路，已忽略）", exc_info=True)

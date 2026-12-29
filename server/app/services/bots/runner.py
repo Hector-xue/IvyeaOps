@@ -120,7 +120,18 @@ async def _chat_once(backend: Any, req: ChatRequest, on_progress: Optional[Calla
     parts: list[str] = []
     final: Optional[str] = None
     cost = 0.0
+    from app.services.agent_backends.receipts import message_state
+    pending: dict[str, str] = {}
     async for ev in backend.chat(req):
+        key = str(ev.get("id") or "")
+        if ev.get("kind") == "tool_start":
+            pending[key] = str(ev.get("name") or "")
+        if ev.get("kind") == "tool_end":
+            name = pending.pop(key, "")
+            if not ev.get("ok", True) or message_state(name, ev.get("content")):
+                if on_progress:
+                    steps.relay(on_progress, [{"type": "tool_result", "tool_use_id": key, "is_error": True}])
+                raise AgentError(backend.id, "工具未确认成功，已停止流转，请先核对回执", kind="unconfirmed")
         kind = ev.get("kind")
         if kind == "text":
             parts.append(str(ev.get("text") or ""))
@@ -135,6 +146,8 @@ async def _chat_once(backend: Any, req: ChatRequest, on_progress: Optional[Calla
         elif kind == "done":
             final = str(ev.get("text") or "")
             cost = float(ev.get("cost_usd") or 0)
+    if pending or final is None:
+        raise AgentError(backend.id, "未收到完整执行回执，请先核对历史", kind="unconfirmed")
     text = final if final else "".join(parts)
     return RunOutcome(text=text.strip(), cost_usd=cost)
 
@@ -177,6 +190,17 @@ async def run_agent(bot_id: str, system: str, prompt: str, *, cwd: str, write: b
     req = TaskRequest(prompt=prompt, system=system, max_steps=TASK_MAX_STEPS, cwd=cwd, write=write,
                       timeout=TASK_TIMEOUT, retrieval=True, on_progress=on_progress, goal_mode=goal_mode, **opts)
     res = await limits.run_task(backend, req)
+    from app.services.agent_backends.receipts import message_state
+    names = {}
+    for ev in getattr(res, "events", None) or []:
+        if ev.get("type") == "tool_use":
+            names[ev.get("id")] = str(ev.get("name") or "")
+        if ev.get("type") == "tool_result":
+            name = names.pop(ev.get("tool_use_id"), "")
+            if ev.get("is_error") or message_state(name, ev.get("content")):
+                raise AgentError(backend.id, "工具未确认成功，请先核对回执", kind="unconfirmed")
+    if names:
+        raise AgentError(backend.id, "缺少工具结果，请先核对回执", kind="unconfirmed")
     return RunOutcome(text=res.text or "", cost_usd=float(res.cost_usd or 0), cost_cny=float(res.cost_cny or 0), engine=backend.id)
 
 
@@ -188,6 +212,34 @@ async def run_program(principal: dict[str, Any], tool: str, args: dict[str, Any]
         return await asyncio.wait_for(ivyea_ops_tools.call_tool(tool, args, ctx=ctx), PROGRAM_TIMEOUT)
     except asyncio.TimeoutError:
         return {"ok": False, "error": "timeout", "detail": f"超过 {int(PROGRAM_TIMEOUT)} 秒没跑完"}
+
+
+async def collect_images(task_id: str, workdir) -> dict[str, Any]:
+    """只收取这张程序卡已经提交的图片。超时、失败不重发计费请求。"""
+    from app.services import assistant_media as media, image_model
+    from app.core.errors import ServiceError
+    deadline = asyncio.get_running_loop().time() + 2100
+    while asyncio.get_running_loop().time() < deadline:
+        data = await media.image_status(task_id)
+        if data["status"] in ("cancelled", "canceled"):
+            return {"task_id": task_id, "state": "cancelled"}
+        if data["status"] in ("unknown", "timeout"):
+            raise ServiceError(504, "未取得完整图片，请核对原任务")
+        if data["status"] in ("completed", "partial", "failed", "error"):
+            names = []
+            for index, url in enumerate(data.get("images") or [], 1):
+                raw = image_model._validate(await media.source_image(url))
+                ext, _ = media._sniff_image(raw)
+                name = f"成图-{index}.{ext}"
+                (workdir / name).write_bytes(raw)
+                names.append(name)
+            if data["status"] == "partial" or (names and data["status"] != "completed"):
+                return {"task_id": task_id, "state": "partial", "images": names}
+            if data["status"] != "completed" or not names:
+                raise ValueError(data.get("error") or "没有取得完整图片")
+            return {"task_id": task_id, "images": names, "text": "已保存 " + "、".join(names)}
+        await asyncio.sleep(4)
+    raise ServiceError(504, "图片还没有返回，已停止等待，未重复提交")
 
 
 def label(bot_id: str) -> str:

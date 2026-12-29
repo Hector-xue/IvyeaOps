@@ -1,13 +1,15 @@
 """GET /api/settings  ·  PATCH /api/settings  ·  GET /api/settings/health"""
 from __future__ import annotations
 
+import asyncio
 import logging
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List
 import httpx
 from pydantic import BaseModel, ConfigDict
 from app.core import hub_settings as _hs
-from app.services.image_model import ready as _image_ready
+from app.services.image_model import status as _image_status
 from app.core.version import app_version
 
 logger = logging.getLogger("ivyea.services.settings_center")
@@ -145,6 +147,24 @@ def _slot_endpoint(body: ModelCatalogBody, cfg: Dict[str, Any]) -> Dict[str, Any
 # ── 路由用的业务入口（路由函数体原样下沉）──────────────────────────────
 
 async def patch_settings(body: SettingsPatch):
+    from app.core.errors import ServiceError
+
+    for key in ("lingxing_enabled", "lingxing_operate_enabled"):
+        if key in body.settings and not isinstance(body.settings[key], bool):
+            raise ServiceError(400, "领星开关必须明确开启或关闭")
+    if "lingxing_operate_expires_at" in body.settings and "lingxing_operate_enabled" not in body.settings:
+        raise ServiceError(400, "请同时确认领星写授权开关")
+    if body.settings.get("lingxing_operate_enabled") is True and "lingxing_operate_expires_at" not in body.settings:
+        raise ServiceError(400, "请同时指定领星写授权期限")
+    expiry = body.settings.get("lingxing_operate_expires_at", "")
+    if expiry != "":
+        try:
+            if datetime.fromisoformat(expiry).utcoffset() is None:
+                raise ValueError
+        except (ValueError, TypeError, OverflowError) as exc:
+            raise ServiceError(400, "请提供带时区的领星写授权到期时间") from exc
+    if "image_source" in body.settings and body.settings["image_source"] not in ("agent", "api"):
+        raise ServiceError(400, "请选择跟随全局智能体或独立图片 API")
     updated = _hs.save(body.settings)
     # Sync data-source keys into Hermes config if any relevant key was touched.
     if _HERMES_SYNC_KEYS & body.settings.keys():
@@ -413,6 +433,7 @@ async def settings_health():
     _vision.refresh()
     _text_ok = _global.ready
     _vision_ok = _ai.has_vision_capability()
+    image = await asyncio.to_thread(_image_status)
     ai_chain = {
         "text": {
             "ok": _text_ok,
@@ -434,7 +455,8 @@ async def settings_health():
         "version": {"ok": True, "detail": app_version()},
         "ai_chain":  ai_chain,
         "ivyea_agent": ivyea_agent_result,
-        "image":     {"ok": _image_ready(), "detail": "已配置" if _image_ready() else "没配：任务台作图、Listing 出图、图片翻译用不了"},
+        "image": {"ok": image["image_ready"], "detail": image["image_label"] if image["image_ready"] else (
+            image["agent_problem"] if image["image_source"] == "agent" else "请配置独立图片 API 的地址和密钥")},
         "sorftime":  _check_key("sorftime_key", "API Key 已设置"),
         "sellersprite": _check_key("sellersprite_key", "API Key 已设置"),
         "brain_root": {

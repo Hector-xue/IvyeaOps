@@ -410,6 +410,7 @@ def card_file_raw(mid: str, cid: str, rel: str = Query(..., max_length=500), dow
 # ── 巡视（ADR-0084）──────────────────────────────────────────────────────────
 
 class PatrolBody(BaseModel):
+    source: Optional[str] = Field(default=None, max_length=3)
     enabled: Optional[bool] = None
     cron: Optional[str] = Field(default=None, max_length=100)
     bot: Optional[str] = Field(default=None, max_length=40)
@@ -496,7 +497,23 @@ async def _src_call(fn, *a, **kw):
 @router.get("/sources")
 def source_list(info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
     from app.services.bots import sources
-    return {"items": sources.list_for(info), "kinds": sources.registry.catalog()}
+    rules = sources.operations.catalog()
+    if info.get("role") != "admin":
+        rules = [r for r in rules if r["key"] == "listing" and "listing" in (info.get("permissions") or [])]
+    return {"items": sources.list_for(info), "kinds": sources.registry.catalog(), "rules": rules}
+
+
+@router.post("/sources/preview")
+async def source_preview(body: SourceBody, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    from app.services.bots.sources import operations
+    if body.kind != operations.KIND:
+        from app.core.errors import ServiceError
+        raise ServiceError(400, "仅支持预览经营规则")
+    cfg = await _src_call(operations.check, body.cfg)
+    await _src_call(operations.authorize, info, cfg)
+    items, note = await _src_call(operations.scan, cfg)
+    return {"note": note, "count": len(items),
+            "examples": [{"title": item.title, "detail": item.body} for item in items[:3]]}
 
 
 @router.post("/sources")

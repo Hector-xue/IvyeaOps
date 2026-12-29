@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
+import logging
+import secrets
 import os
 import re
 import shlex
@@ -10,6 +13,7 @@ import shutil
 import sys
 import tempfile
 import time
+import threading
 from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -38,7 +42,60 @@ _ASSETS = ("distributetop.com", "lingxingerp.com", "captcha.qcloud.com", "captch
 _EXCLUDE = re.compile(r"password|passwd|pwd|remember|loginform|accountinfo|profile|history|analytics|formdata", re.I)
 
 
-class LoginPending(ServiceError):
+class SessionReview(ServiceError):
+    """供应商限制或身份未确认。暂停使用，保留密文等待本人处理。"""
+
+
+# 只看可见告警和独立错误页。表格中的商品名、搜索词以及未授权的其他菜单不能证明撤权。
+_LX_DENIED = re.compile(
+    r"店铺授权异常(?:提醒)?|authorization revoked|(?:店铺|账号|账户)?(?:权限|授权)(?:已经?)?(?:失效|变更|变化|过期|到期|被?撤销|被?收回)"
+    r"|无权(?:限|访问|查看|操作|[，。！]|$)|没有(?:访问|查看|操作)?权限|未获授权|权限不足|拒绝访问|访问被拒"
+    r"|(?:账号|账户)(?:已被?|被)(?:停用|禁用|冻结)|密码(?:已经?被?)(?:修改|更改|变更|重置)"
+    r"|access denied|403\s*forbidden|permission denied|insufficient permissions?|password (?:has been |was )?(?:changed|reset)",
+    re.I,
+)
+
+
+def lingxing_permission_notices(page):
+    notices = page.locator(
+        '[role="alert"]:visible,[role="dialog"]:visible,.el-dialog:visible,.el-message:visible,'
+        '.el-notification:visible,.el-message-box:visible,.alert-danger:visible,.el-message--error:visible,'
+        '.el-notification--error:visible,h1:visible,h2:visible'
+    ).filter(has_text=_LX_DENIED)
+    # 403 页面可能只有一句文字，没有对话框或分页。
+    plain = page.locator(
+        "body:visible:not(:has(*)),body>:is(div,main):only-child:visible:not(.no-auth):not(:has(*))"
+    ).filter(
+        has_text=re.compile(r"^\s*(?:403\s*[-:：]?\s*)?(?:" + _LX_DENIED.pattern + r"|无权)[。！.!]?\s*$", re.I))
+    return page.locator(".store-auth-alert-dialog:visible").or_(notices).or_(plain)
+
+
+LX_PERMISSION_REVIEW = "领星店铺授权或账号权限异常，已暂停读取，请本人核对授权"
+_WITHDRAWN = re.compile(
+    r"撤销|收回|冻结|禁用|停用|密码.*(?:修改|更改|重置)|revoked|password (?:has been |was )?(?:changed|reset)",
+    re.I,
+)
+
+
+def check_lingxing_permission(page):
+    notices = lingxing_permission_notices(page)
+    if notices.count():
+        if notices.filter(has_text=_WITHDRAWN).count():
+            raise SessionReview(409, "领星提示撤权或账号安全变更，已暂停读取，请本人核对")
+        raise SessionReview(409, LX_PERMISSION_REVIEW)
+
+
+def check_warning(exc):
+    # 配对端协议将 HTTP/业务 429、401、403 及安全提示合并。DOM 警告也包含限频。
+    if any(hint in str(exc) for hint in ("访问受限", "账号警告")):
+        raise SessionReview(409, "网站限制访问或需要验证，已暂停查询并保留会话，请本人核对") from None
+
+
+class LoginExpired(SessionReview):
+    """登录已失效，停止联网。与授权撤销、身份不符及风控复核分开处理。"""
+
+
+class LoginPending(SessionReview):
     """仅在当前登录窗口可继续时使用。不得将登录输入或页面文字带出窗口。"""
 
     def __init__(self, reason):
@@ -98,6 +155,10 @@ def performance_file(url):
         return False
 
 
+# 下载中心按北京时间记录生成时间，默认筛选的末日却来自浏览器本地日历。
+REPORT_ZONE = "Asia/Shanghai"
+
+
 def ads_path(url):
     try:
         u = urlsplit(url)
@@ -111,7 +172,7 @@ def ads_path(url):
 
 @contextmanager
 def _launch_options(driver, native):
-    from app.services.listing.scrape import _browser_bin
+    from app.core.browser_path import _browser_bin
     binary = _browser_bin()
     if not binary and sys.platform.startswith("linux"):
         bundled = Path("/opt/ivyea-browsers")
@@ -151,27 +212,195 @@ def _launch_options(driver, native):
         }}
 
 
+_readers = threading.BoundedSemaphore(1)
+_reader = threading.local()
+
+
+@contextmanager
+def read_guard(check):
+    previous = getattr(_reader, "check", None)
+    _reader.check = check
+    try:
+        yield
+    finally:
+        _reader.check = previous
+
+
+@contextmanager
+def _slot(background):
+    if not background:
+        yield
+        return
+    check = getattr(_reader, "check", None)
+    # 有派发记录的查询按其自身截止时间排队，等待期间同样响应撤权与取消。
+    if check:
+        while not _readers.acquire(timeout=0.25):
+            check()
+    elif not _readers.acquire(timeout=10):
+        raise web_query.ReadUnavailable(409, "浏览器繁忙，等待超时，请稍后重试", "capacity")
+    try:
+        if check:
+            check()
+        yield
+    finally:
+        _readers.release()
+
+
+def _headroom(group):
+    # 只计算本单元的非文件缓存压力。被换出的匿名页在翻页或 GC 时仍会调回。
+    limits = [(group / name).read_text().strip() for name in ("memory.high", "memory.max")]
+    ceiling = min((int(n) for n in limits if n.isdecimal()), default=None)
+    if ceiling is None:
+        return None
+    stat = dict(line.split() for line in (group / "memory.stat").read_text().splitlines())
+    swap = group / "memory.swap.current"
+    used = int(stat["anon"]) + int(stat.get("shmem", 0)) + int(stat.get("kernel", 0))
+    if swap.exists():
+        used += int(swap.read_text())
+    return ceiling - used
+
+
+def check_page_capacity():
+    """避免在低内存单元中同时保留旧表、框架状态和下一张表。"""
+    if not sys.platform.startswith("linux"):
+        return
+    try:
+        name = next((line[3:] for line in Path("/proc/self/cgroup").read_text().splitlines()
+                     if line.startswith("0::/")), None)
+        if not name or ".." in Path(name).parts:
+            return
+        free = _headroom(Path("/sys/fs/cgroup") / name.lstrip("/"))
+    except (OSError, ValueError, KeyError):
+        # 无可见的 cgroup v2 控制器时仍受原任务时限及系统限制。
+        return
+    if free is not None and free < 256 * 1024**2:
+        raise web_query.ReadUnavailable(503, "翻页内存不足，本次未读完，已保留上次结果", "capacity")
+
+
+def grid_signature(rows):
+    # 跨页只保存可比较的指纹，不继续持有整张旧表。
+    return hashlib.sha256(json.dumps(rows, ensure_ascii=False, sort_keys=True).encode()).digest()
+
+
+def prepare_sprite_page(page, check):
+    # 上一页的临时对象先交还渲染器。实际翻页前再核对原容量阈值和授权。
+    check()
+    page.request_gc()
+    check_page_capacity()
+    check()
+
+
+def _check_storage(provider, storage):
+    # new_context 在挂载路由守卫前就装入状态，必须在这里核对恢复来源。
+    from ivyea_agent.desk.member import mapping
+
+    origins = {"https://" + host for host in mapping.SOURCES[provider]["hosts"]}
+    try:
+        valid = (isinstance(storage, dict)
+                 and all(item["origin"] in origins and not item.get("indexedDB")
+                         for item in storage.get("origins", []))
+                 and all(_under(cookie["domain"].lstrip("."), _DOMAINS[provider])
+                         for cookie in storage.get("cookies", [])))
+    except (TypeError, AttributeError, KeyError):
+        valid = False
+    if not valid:
+        raise SessionReview(503, "会话与当前网页来源不符，已停止恢复，请核对授权记录")
+
+
+def _watch_reader(browser, marker, check):
+    """只在授权不再有效且正常退出受阻时回收本次读取专属的 Chromium。"""
+    import psutil
+    from playwright.sync_api import Error as BrowserError
+
+    log = logging.getLogger(__name__)
+    stop = threading.Event()
+    try:
+        session = browser.new_browser_cdp_session()
+        try:
+            rows = session.send("SystemInfo.getProcessInfo")["processInfo"]
+        finally:
+            session.detach()
+        pid, = [item["id"] for item in rows if item["type"] == "browser"]
+        process = psutil.Process(pid)
+        owner = psutil.Process()
+    except (BrowserError, psutil.Error, OSError, KeyError, TypeError, ValueError):
+        log.warning("Cannot identify reader process. Cooperative cleanup only")
+        return stop.set
+
+    def watch():
+        while not stop.wait(0.5):
+            try:
+                check()
+            except ServiceError:
+                break
+            except Exception as exc:
+                # 锁等待、临时读失败均非已撤权证据，不能据此强制退出。
+                log.warning("Reader lease unavailable (%s)", type(exc).__name__)
+                continue
+        if stop.wait(1):
+            return
+        try:
+            # 直接从本次浏览器获取 PID，不按名字或端口搜索。再核对启动参数、
+            # 私有管道、父进程链及创建时间。psutil.kill 也检查 PID 是否复用。
+            args = process.cmdline()
+            if (marker not in args or "--remote-debugging-pipe" not in args
+                    or any(arg.startswith("--type=") for arg in args)
+                    or owner not in process.parents() or not process.is_running()):
+                log.warning("Reader ownership not verified. Cooperative cleanup only")
+                return
+            if not stop.is_set():
+                process.kill()
+                log.warning("Closed stalled browser after reader lease expired")
+        except psutil.NoSuchProcess:
+            return
+        except (psutil.Error, OSError) as exc:
+            log.warning("Reader cleanup pending (%s)", type(exc).__name__)
+
+    threading.Thread(target=watch, name="sprite-read-guard", daemon=True).start()
+    return stop.set
+
+
 @contextmanager
 def window(source, *, storage=None, native=False, mobile=False, campaign=False, report_download=False, operator=False):
+    from app.core.browser_driver import activate_driver
     from playwright.sync_api import Error as BrowserError, sync_playwright
+    activate_driver()
     allow_ads = campaign and source == "web:lingxing" and storage is not None and not native
     operator = operator and source == "web:lingxing" and storage is not None and not native
     report = report_download and source == "web:lingxing" and storage is not None and not native
     provider = source.split(":")[1]
-    with sync_playwright() as driver, _launch_options(driver, native) as opts:
+    if storage is not None:
+        _check_storage(provider, storage)
+    reading = storage is not None and not operator and not native and provider in ("lingxing", "sellersprite")
+    with _slot(storage is not None and not operator), sync_playwright() as driver, _launch_options(driver, native) as opts:
         if report and "env" in opts:
             # 沙箱进程不能写入 Playwright 的 root 私有临时目录。
             opts["downloads_path"] = str(Path(opts["env"]["HOME"]) / "reports")
+        if reading and provider == "sellersprite":
+            # 无图片的后台读取避免触发懒加载失败循环，降低渲染器内存占用。
+            opts["args"] = [*opts.get("args", []), "--blink-settings=imagesEnabled=false",
+                            "--disable-smooth-scrolling", "--js-flags=--optimize-for-size"]
+        check = getattr(_reader, "check", None) if reading and provider == "sellersprite" else None
+        if check:
+            marker = "--ivyea-reader=" + secrets.token_hex(16)
+            opts["args"].append(marker)
         browser = driver.chromium.launch(**opts)
+        stop_watch = None
         try:
+            if check:
+                stop_watch = _watch_reader(browser, marker, check)
             compact = not native and storage is None
             viewport = {"width": 1440, "height": 900} if storage is not None else {"width": 1160, "height": 710}
             if compact:
                 viewport = {"width": 360 if mobile else 440, "height": 594 if provider == "sellersprite" else 710}
             ctx = browser.new_context(accept_downloads=report, service_workers="block", storage_state=storage,
+                                      timezone_id=REPORT_ZONE if report else None,
                                       locale="zh-CN", viewport=viewport)
             def route(r):
                 req = r.request
+                if reading and req.resource_type in ("image", "media"):
+                    r.abort()
+                    return
                 try:
                     main = req.is_navigation_request() and req.frame.parent_frame is None
                 except BrowserError:
@@ -211,13 +440,38 @@ def window(source, *, storage=None, native=False, mobile=False, campaign=False, 
                 page.on("popup", on_download)
             elif not operator:
                 page.on("popup", lambda pop: pop.close())
-            yield page
+            try:
+                yield page
+            except (ServiceError, BrowserError):
+                # 部分页面会先跳转或等待分页超时。不能把同时出现的权限拒绝当作普通掉线。
+                if reading and provider == "lingxing":
+                    for tab in ctx.pages:
+                        try:
+                            if not tab.is_closed() and (_url_allowed(provider, tab.url) or ads_path(tab.url)):
+                                check_lingxing_permission(tab)
+                        except BrowserError:
+                            continue  # 窗口已切换，保留原来的失败。
+                raise
+            finally:
+                if browser.is_connected():
+                    ctx.close()
         finally:
-            browser.close()
+            try:
+                if browser.is_connected():
+                    browser.close()
+            except BrowserError:
+                if browser.is_connected():
+                    raise
+            finally:
+                if stop_watch:
+                    stop_watch()
 
 
 def capture_session(provider, page):
     """保留站内会话，排除第三方身份和记住密码等表单偏好。绝不读取网页输入值。"""
+    if provider == "lingxing":
+        # Listing 及重新登录也须在保存结果前核对，不能复用带拒绝提示的旧表格。
+        check_lingxing_permission(page)
     raw = page.context.storage_state()
     cookies = [c for c in raw["cookies"] if _under(c["domain"].lstrip("."), _DOMAINS[provider])
                and not _EXCLUDE.search(c["name"]) and not _EXCLUDE.search(c["value"])]
@@ -270,11 +524,11 @@ def _login_state(page, provider):
     """需要登录后独有的导航或账号菜单。空白页、登录表单和验证页不能作为依据。"""
     if page.is_closed() or not _url_allowed(provider, page.url):
         return "closed"
-    if page.locator('input[type=password]:visible,iframe[src*="captcha" i]:visible').count():
+    if page.locator('input[type=password]:visible,input[autocomplete="one-time-code"]:visible,iframe[src*="captcha" i]:visible').count():
         return "form"
     address = urlsplit(page.url)
     path = address.path + "/" + address.fragment.split("?", 1)[0].lstrip("/")
-    if re.search(r"/(login|signin|sign-in|register|verify)(?:/|$)", path, re.I):
+    if re.search(r"/(login|signin|sign-in|register|verify|mfa|challenge|two-factor)(?:/|$)", path, re.I):
         return "login"
     markers = {
         "lingxing": "店铺管理|业务报表|订单管理|运营日志|我的店铺|销售看板|店铺授权|Listing|Store Management",
@@ -282,7 +536,9 @@ def _login_state(page, provider):
         "helium10": "My Account|My Dashboard|My List|My Products|我的账户|我的产品",
     }
     text = page.locator("body").inner_text(timeout=2000)
-    if re.search(r"未登录|登录过期|账号异常|人机验证|安全验证|请先登录|verify you are human|sign in to continue", text, re.I):
+    if re.search(r"未登录|登录过期|账号异常|人机验证|安全验证|请先登录|请重新登录|请输入.{0,8}验证码|"
+                 r"verify you are human|sign in to continue|session (?:has )?expired|"
+                 r"enter (?:the |your )?verification code|two[- ]factor authentication", text, re.I):
         return "verification"
     if provider == "lingxing":
         # 登录后可能只有折叠的一级导航，销售菜单里的 Listing 要悬停才出现。
@@ -515,6 +771,7 @@ def lookup(source, session, kind, query, site, shop, check):
                 values, channel = browser.lookup(tool, provider, kind, query, site, recipe, check)
         except browser.Halt as e:
             reason = str(e)
+            check_warning(e)
             if "登录" in reason or "验证" in reason or "警告" in reason:
                 raise ServiceError(409, "网站要求登录或验证，请在「我的账号」重新登录后再查") from None
             if "站点" in reason:

@@ -142,10 +142,23 @@ if (!(Test-Path ".env")) {
     Write-Status ".env already exists" "ok"
 }
 
+if (!(Test-Path "server/ivyeaops_asgi.py")) { throw "Unsafe startup version" }
+$existing = docker compose ps -aq
+if ($LASTEXITCODE -ne 0 -or $existing) { throw "Existing or unknown service. See docs/UPGRADE.md" }
+$volumes = docker volume ls -q --filter label=com.docker.compose.volume=ivyea-ops-data
+if ($LASTEXITCODE -ne 0 -or $volumes) { throw "Existing or unknown volume. See docs/UPGRADE.md" }
+foreach ($volume in @("ivyea-ops-data-v3", "ivyea-ops-control-v3")) {
+    $found = docker volume ls -q --filter "label=com.docker.compose.volume=$volume"
+    if ($LASTEXITCODE -ne 0 -or $found) { throw "Existing or unknown managed volume" }
+}
+$containers = docker ps -aq --filter 'name=^/ivyea-ops$'
+if ($LASTEXITCODE -ne 0 -or $containers) { throw "Existing or unknown instance. See docs/UPGRADE.md" }
 docker compose build --quiet
+if ($LASTEXITCODE -ne 0) { throw "Build failed" }
 Write-Status "Docker image built" "ok"
 
 docker compose up -d
+if ($LASTEXITCODE -ne 0) { throw "Start failed" }
 Write-Status "Services started" "ok"
 
 Write-Host ""

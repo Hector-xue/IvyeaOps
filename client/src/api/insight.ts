@@ -1,5 +1,7 @@
 /* 统一报告任务 API（市场调研 / 打法推荐 / 深度分析，Sorftime）。
    字段逐字对应 server/app/services/insight（doc.py 的文档结构、jobs.py 的任务元数据）。 */
+import { contextFetch, currentContext } from "./sessionContext";
+import { saveBlob } from "../lib/saveBlob";
 import { api } from "./client";
 import { errText } from "../lib/errText";
 import type { JobStatus, StepStatus } from "./selection";
@@ -119,13 +121,27 @@ export async function insightCancel(id: string): Promise<void> {
 }
 
 export async function insightDelete(id: string): Promise<void> {
-  await api.delete(`/insight/jobs/${encodeURIComponent(id)}`);
+  const { data } = await api.delete(`/insight/jobs/${encodeURIComponent(id)}`);
+  if (data?.ok !== true) throw new Error("未确认删除");
 }
 
 export type InsightFormat = "html" | "md" | "xlsx" | "json";
 
 export function insightDownloadUrl(id: string, fmt: InsightFormat): string {
   return `/api/insight/jobs/${encodeURIComponent(id)}/download?fmt=${fmt}`;
+}
+
+export async function downloadInsight(id: string, fmt: InsightFormat) {
+  const response = await contextFetch(insightDownloadUrl(id, fmt));
+  if (!response.ok) throw new Error("下载报告失败");
+  const blob = await response.blob();
+  // 大文件传输期间也可能注销或换号。真正交给浏览器前再核对一次。
+  const session = await contextFetch("/api/auth/me", { cache: "no-store" });
+  if (!session.ok || session.headers.get("X-Ops-Context") !== currentContext()) {
+    throw new Error("请核对登录状态");
+  }
+  const encoded = response.headers.get("Content-Disposition")?.match(/filename\*=UTF-8''([^;]+)/i);
+  saveBlob(blob, encoded ? decodeURIComponent(encoded[1]) : id + "." + fmt);
 }
 
 /** 后端 400/403/404 的 detail 拿出来给人看。 */

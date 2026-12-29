@@ -68,7 +68,9 @@ def record_run(
     d = _skill_dir(skill_name)
     d.mkdir(parents=True, exist_ok=True)
     # Timestamp prefix keeps filenames chronologically sortable.
-    run_id = time.strftime("%Y%m%d-%H%M%S", time.localtime(started_at)) + "-" + uuid.uuid4().hex[:6]
+    stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(started_at))
+    suffix = uuid.uuid4().hex
+    run_id = stamp + "-" + suffix[:6]
     rec = {
         "id": run_id,
         "skill_name": skill_name,
@@ -82,15 +84,37 @@ def record_run(
         "elapsed_s": elapsed_s,
         "error": error,
     }
-    (d / f"{run_id}.json").write_text(
-        json.dumps(rec, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
-    _prune(d)
+    # Concurrent saves sharing a timestamp must never overwrite a prior record.
+    payload = json.dumps(rec, ensure_ascii=False, indent=2)
+    try:
+        target = (d / f"{run_id}.json").open("x", encoding="utf-8")
+    except FileExistsError:
+        rec["id"] = run_id = stamp + "-" + suffix
+        payload = json.dumps(rec, ensure_ascii=False, indent=2)
+        target = (d / f"{run_id}.json").open("x", encoding="utf-8")
+    with target:
+        target.write(payload)
+    _prune(d, skill_name)
     return rec
 
 
-def _prune(d: Path) -> None:
-    files = sorted(d.glob("*.json"))  # chronological by name
+def _record(path: Path, skill_name: str) -> dict | None:
+    # The legacy directory key is not unique. Keep the layout and verify the
+    # original name before exposing or deleting any record, including pruning.
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(record, dict) or record.get("skill_name") != skill_name:
+        return None
+    return record
+
+
+def _prune(d: Path, skill_name: str) -> None:
+    files = sorted(d.glob("*.json"))
+    if len(files) <= _MAX_PER_SKILL:
+        return
+    files = [f for f in files if _record(f, skill_name) is not None]
     excess = len(files) - _MAX_PER_SKILL
     for f in files[:max(0, excess)]:
         try:
@@ -104,11 +128,12 @@ def list_runs(skill_name: str, limit: int = 50) -> list[dict]:
     if not d.is_dir():
         return []
     out: list[dict] = []
-    for f in sorted(d.glob("*.json"), reverse=True)[:limit]:
-        try:
-            out.append(_summary(json.loads(f.read_text(encoding="utf-8"))))
-        except (OSError, ValueError):
-            continue
+    for f in sorted(d.glob("*.json"), reverse=True):
+        if len(out) >= limit:
+            break
+        record = _record(f, skill_name)
+        if record is not None:
+            out.append(_summary(record))
     return out
 
 
@@ -117,20 +142,13 @@ def get_run(skill_name: str, run_id: str) -> dict | None:
     if not re.fullmatch(r"[A-Za-z0-9_-]+", run_id or ""):
         return None
     f = _skill_dir(skill_name) / f"{run_id}.json"
-    if not f.is_file():
-        return None
-    try:
-        return json.loads(f.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    return _record(f, skill_name)
 
 
 def delete_run(skill_name: str, run_id: str) -> bool:
-    if not re.fullmatch(r"[A-Za-z0-9_-]+", run_id or ""):
+    if get_run(skill_name, run_id) is None:
         return False
     f = _skill_dir(skill_name) / f"{run_id}.json"
-    if not f.is_file():
-        return False
     try:
         f.unlink()
         return True

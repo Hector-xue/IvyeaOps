@@ -51,3 +51,57 @@ def test_status_shape(monkeypatch):
     assert set(out) == {"needs_setup", "setup_done", "checks"}
     assert out["checks"]["agents"]["ivyea-agent"] is True and out["checks"]["any_agent_found"] is True
     assert S.update_progress() == dict(S._UPDATE_STATE)
+
+
+def test_agent_installer_rejects_unknown_release_and_prefers_bundle(monkeypatch, tmp_path):
+    from app.services import ivyea_agent_service as service
+    import pytest
+
+    monkeypatch.delenv("IVYEA_AGENT_LOCAL", raising=False)
+    monkeypatch.delenv("IVYEA_AGENT_REF", raising=False)
+    monkeypatch.delenv("IVYEA_AGENT_REPO", raising=False)
+    root = tmp_path / "bundle"
+    root.mkdir()
+    for bad in ("", "main", "v1.2.invalid"):
+        monkeypatch.setattr(service, "latest_agent_version", lambda: bad)
+        with pytest.raises(S.ServiceError, match="IvyeaAgent"):
+            S._ivyea_install_shell(root)
+    monkeypatch.setattr(service, "latest_agent_version", lambda: "v1.18.0")
+    assert ".git@v1.18.0" in S._ivyea_install_shell(root)
+    monkeypatch.setenv("IVYEA_AGENT_REF", "v1.19.0")
+    assert ".git@v1.19.0" in S._ivyea_install_shell(root)
+    local = root / "agent"
+    local.mkdir()
+    (local / "pyproject.toml").touch()
+    command = S._ivyea_install_shell(root)
+    assert str(local) in command and "git+" not in command and "pip check" in command
+    monkeypatch.setenv("IVYEA_AGENT_LOCAL", str(tmp_path / "missing"))
+    with pytest.raises(S.ServiceError):
+        S._ivyea_install_shell(root)
+
+
+def test_update_generation_must_match_executable_root(tmp_path):
+    from pathlib import Path
+    from zipfile import ZipFile
+    import pytest
+
+    marker = Path(__file__).resolve().parents[2] / "docs/data-generation.txt"
+    current = marker.read_bytes().strip()
+    assert current == b"ivyea-generation-v3"
+    for directory, value, accepted in (
+        ("Ops", None, False), ("Other", current, False),
+        ("Ops", b"ivyea-generation-v2", False),
+        ("Ops", current.ljust(64), False),
+        ("Ops", current, True),
+    ):
+        with ZipFile(tmp_path / "ops.zip", "w") as zf:
+            zf.writestr("Ops/IvyeaOpsServer.exe", b"fixture")
+            zf.writestr("Ops/docs/history-writer.txt", b"ivyea-history-v2")
+            if value:
+                zf.writestr(f"{directory}/docs/data-generation.txt", value)
+        with ZipFile(tmp_path / "ops.zip") as zf:
+            if accepted:
+                S._check_generation(zf)
+            else:
+                with pytest.raises(RuntimeError, match="代次"):
+                    S._check_generation(zf)

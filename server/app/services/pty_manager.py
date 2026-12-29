@@ -39,6 +39,7 @@ _WINDOWS = sys.platform == "win32"
 if not _WINDOWS:
     import pty
 
+from app.services.terminal_stream import close_session, decoded_output
 from app.services import agent_registry as registry
 from app.services import agent_session_service as svc
 
@@ -143,6 +144,7 @@ class PtySession:
     pending_persist: bytearray = field(default_factory=bytearray)
     last_flush: float = field(default_factory=time.time)
     reader_task: asyncio.Task | None = None
+    closing_task: asyncio.Task | None = None
     closed: bool = False
     # Circuit breaker — count on_readable iterations since the last
     # successful (non-empty) read. If this gets implausibly large the
@@ -211,7 +213,9 @@ class PtyManager:
             )
         async with self._lock:
             existing = self._pool.get(session_id)
-            if existing and not existing.closed:
+            if existing and existing.closed:
+                raise RuntimeError("会话正在关闭，请稍后重连")
+            if existing:
                 self._touch(session_id)
                 return existing
             await self._evict_if_needed()
@@ -378,8 +382,12 @@ class PtyManager:
                 return
             try:
                 chunk = os.read(sess_obj.fd_master, READ_CHUNK)
-            except (OSError, BlockingIOError):
-                return
+            except OSError:
+                # A POSIX PTY can signal a closed slave with EIO instead of an empty read.
+                # Once the child has exited, follow the usual EOF cleanup instead of spinning.
+                if sess_obj.proc.returncode is None:
+                    return
+                chunk = b""
             if not chunk:
                 # EOF — schedule cleanup.
                 try:
@@ -396,15 +404,9 @@ class PtyManager:
 
         loop.add_reader(sess_obj.fd_master, on_readable)
         try:
-            while not sess_obj.closed:
-                chunk = await queue.get()
-                if not chunk:
-                    break
-                sess_obj.last_io_at = time.time()
-                sess_obj.append_ring(chunk)
-                sess_obj.pending_persist.extend(chunk)
+            async for text in decoded_output(sess_obj, queue):
                 # Fan out to subscribers — best effort, drop on full queue.
-                payload = {"type": "output", "data": chunk.decode("utf-8", errors="replace")}
+                payload = {"type": "output", "data": text}
                 for q in list(sess_obj.subscribers):
                     if q.qsize() > 200:
                         # Slow consumer; drop. They can re-attach later via
@@ -517,13 +519,11 @@ class PtyManager:
 
     async def _kill(self, session_id: str, *, reason: str) -> None:
         sess_obj = self._pool.get(session_id)
-        if not sess_obj:
-            return
-        # Mark closed FIRST so on_readable bails out immediately during
-        # the await below. Without this, the callback fires on a stale fd
-        # that the kernel may have recycled to a TCP transport, causing
-        # RuntimeError storms and eventual OOM/restart.
-        sess_obj.closed = True
+        if sess_obj:
+            await close_session(sess_obj, reason, self._finish_close)
+
+    async def _finish_close(self, sess_obj: PtySession, reason: str) -> None:
+        session_id = sess_obj.session_id
         # Detach the asyncio reader BEFORE terminate/close — prevents the
         # callback from firing while we await the process exit.
         try:
@@ -536,6 +536,7 @@ class PtyManager:
                 await asyncio.wait_for(sess_obj.proc.wait(), timeout=4)
             except asyncio.TimeoutError:
                 sess_obj.proc.kill()
+                await sess_obj.proc.wait()
         except ProcessLookupError:
             logger.debug("sess_obj.proc.terminate 失败（旁路，已忽略）", exc_info=True)
         try:

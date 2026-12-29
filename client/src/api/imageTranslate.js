@@ -20,5 +20,5 @@ export const deleteFolder = async (id) => (await api.delete(`/folders/${id}`)).d
 
 // Translate one source image into many languages. Long-running (gpt-image-2): allow up to 5min per image.
 // Batch over multiple images is done by calling this once per image from the UI.
-export const translateImage = async (image_id, target_langs) =>
-    (await api.post("/translate", { image_id, target_langs }, { timeout: 300000 })).data.results;
+export const translateImage = async (image_id, target_langs, expected_source = "") =>
+    (await api.post("/translate", { image_id, target_langs, expected_source }, { timeout: expected_source === "agent" ? 510000 : 300000 })).data.results;

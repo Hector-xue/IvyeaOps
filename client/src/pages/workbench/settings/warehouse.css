@@ -1,5 +1,5 @@
 .gw-panel { scroll-margin-top: 78px; }
-.gw-panel .gw-tabs { display: grid; gap: 6px; grid-template-columns: repeat(4,minmax(0,1fr)); }
+.gw-panel .gw-tabs { display: grid; gap: 6px; grid-template-columns: repeat(5,minmax(0,1fr)); }
 .gw-tabs { background: var(--x-wash); border-radius: var(--x-r-ctl); padding: 4px; }
 .gw-tab, .gw-text { color: var(--x-ink-2); font: inherit; border: 1px solid transparent; background: transparent; cursor: pointer; }
 .gw-tab { min-height: 40px; padding: 7px; border-radius: var(--x-r-ctl); font-weight: 550; display: flex; gap: 6px; align-items: center; justify-content: center; }
@@ -64,15 +64,17 @@
 }
 
 @media (max-width: 900px) {
-  .content .gw-page .dsx-head { position: sticky; top: calc(-1 * var(--cpt)); background: var(--x-canvas); }
+  .content .gw-page .dsx-head.has-tabs { position: sticky; top: calc(-1 * var(--cpt)); background: var(--x-canvas); }
   .gw-page .dsx-head-row { justify-content: space-between; column-gap: 8px; }
   .gw-page .dsx-head-main { flex-basis: auto; }
   .gw-page .dsx-head .gw-reload { --dsx-btn-min-height: 44px; min-height: var(--dsx-btn-min-height); }
 }
 @media (max-width: 600px) {
+  /* 五个入口在最小视口也完整可见，宽屏逐步恢复页签内边距。 */
+  .gw-page { --gw-tab-padding: clamp(1px, 10vw - 31.5px, 9px); --gw-tab-size: 13px; }
   .gw-page .gw-panel { gap: 9px; }
   .content .gw-page .dsx-head .dsx-tabs { gap: 2px !important; justify-content: space-between; }
-  .content .gw-page .dsx-head .dsx-tabs .dsx-tab { padding-inline: clamp(2px, 1.6vw, 9px) !important; font-size: 13px !important; }
+  .content .gw-page .dsx-head .dsx-tabs .dsx-tab { padding-inline: var(--gw-tab-padding) !important; font-size: var(--gw-tab-size) !important; }
 }
 @media (max-width: 600px) and (max-height: 635px) {
   .gw-page .gw-panel .gw-actions > .dsx-btn { max-width:calc(100% - 44px); }
@@ -104,7 +106,7 @@
 .gw-account-row .dsx-btn { min-width:96px; justify-content:center; }
 .gw-symbol { flex:none; border-radius:var(--x-r-ctl); width:38px; height:38px; display:grid; place-items:center; background:var(--x-card); border:1px solid var(--x-line); }
 .gw-symbol img { display:block; width:74%; height:74%; object-fit:contain; }
-.gw-connected { color:var(--x-good); display:inline-flex; align-items:center; gap:4px; font-size:12px; font-weight:500; }
+.gw-grant-state { display:block; color:var(--x-muted); font-size:12px; margin-top:3px; overflow-wrap:anywhere; }
 .gw-manage, .gw-account>.cmx-warn { margin:5px 0 0 50px; }
 .gw-manage>summary { display:list-item; width:fit-content; }
 .gw-manage[open]>.cmx-row, .gw-manage[open]>p { margin:6px 0; }
@@ -154,3 +156,24 @@
 @media (max-width:720px), (pointer:coarse) {
   .gw-panel .gw-account-row .dsx-btn, .gw-panel .gw-actions .dsx-btn, .gw-login .dsx-btn { --dsx-btn-min-height:44px; min-height:44px!important; }
 }
+
+.gw-panel .gw-reports { justify-content: flex-start; gap: 8px; }
+.gw-reports [aria-pressed=true] { color: var(--x-brand); background: var(--x-wash); }
+.gw-health {scroll-margin-top:140px;}
+.gw-health, .gw-datasets { min-width: 0; display: grid; gap: 14px; }
+.gw-datasets { grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }
+.gw-health .cmx-box { min-width:0; overflow-wrap:anywhere; display:flex; flex-direction:column; align-items:stretch; gap:12px; }
+.gw-health .cmx-row { justify-content: space-between; flex-wrap:wrap; }
+.gw-health p, .gw-health h3 { margin:0; line-height:1.6; }
+.gw-health .gw-hline { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:5px 12px; border-top:1px solid var(--x-line); padding-block:10px 2px; font-size:14px; }
+.gw-health .gw-hline small, .gw-health .gw-hline span { color:var(--x-ink-2); font-size:13px; line-height:1.6; }
+.gw-health .gw-hline small { width:100%; }
+.gw-health summary { cursor:pointer; color:var(--x-brand); padding-block:8px; }
+.gw-health details > :not(summary) { margin-top:12px; }
+.gw-health label, .gw-health input { display:block; font:inherit; }
+.gw-health input { width:100%; margin-top:6px; color:inherit; background:var(--x-wash); padding:10px; border:1px solid var(--x-line); border-radius:var(--x-r-ctl); }
+
+.gw-batch { margin-top:10px; overflow-wrap:anywhere; }
+.gw-batch-form { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; margin-top:10px; }
+.gw-batch-form textarea { display:block; width:100%; padding:8px; border:1px solid var(--x-line); resize:vertical; }
+.gw-batch-form .cmx-row { flex-wrap:wrap; }

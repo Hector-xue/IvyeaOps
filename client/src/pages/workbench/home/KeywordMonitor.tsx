@@ -159,10 +159,10 @@ function SummaryBar({ keywords, states }: { keywords: string[]; states: Record<s
   const loaded = keywords.filter(k => states[k]?.kind === "ok");
   const loading = keywords.filter(k => states[k]?.kind === "loading").length;
 
-  let totVol = 0, compSum = 0, compN = 0, cpcSum = 0, cpcN = 0, highComp = 0, opps = 0;
+  let totVol = 0, volN = 0, compSum = 0, compN = 0, cpcSum = 0, cpcN = 0, highComp = 0, opps = 0;
   for (const k of loaded) {
     const d = parseDetail((states[k] as any).data.detail);
-    totVol  += d?.searchVolume  ?? 0;
+    if (d?.searchVolume != null) { totVol += d.searchVolume; volN++; }
     if (d?.competition != null) { compSum += d.competition; compN++; }
     if (d?.cpc != null) { cpcSum += d.cpc; cpcN++; }
     if ((d?.competition ?? 0) > 70) highComp++;
@@ -174,7 +174,7 @@ function SummaryBar({ keywords, states }: { keywords: string[]; states: Record<s
   return (
     <StatGroup cols={6} items={[
       { key: "n", color: "var(--viz-sales)", label: "监控词", icon: "hash", value: String(keywords.length) },
-      { key: "vol", color: "var(--viz-traffic)", label: "合计月搜索", icon: "search", value: loaded.length ? fmtVol(totVol || null) : "—" },
+      { key: "vol", color: "var(--viz-traffic)", label: "合计月搜索", icon: "search", value: volN ? fmtVol(totVol) : "—" },
       { key: "comp", color: "var(--viz-refund)", label: "平均竞争指数", icon: "gauge", value: avgComp != null ? String(avgComp) : "—", hint: "0–100，越高越难做",
         tone: avgComp == null ? undefined : avgComp > 70 ? "bad" : avgComp >= 40 ? "warn" : "good" },
       { key: "cpc", color: "var(--viz-ads)", label: "平均 CPC", icon: "coins", value: avgCpc != null ? `$${avgCpc.toFixed(2)}` : "—" },
@@ -473,7 +473,10 @@ export default function KeywordMonitor({ marketplace, dataSource }: { marketplac
 
   // Cache-first load (+ one-time migration of legacy localStorage list). No
   // Provider call on open — cards render from source-isolated server cache.
+  const request = useRef(0);
+  const [watchVersion, setWatchVersion] = useState(0);
   const loadCache = async () => {
+    const seq = ++request.current;
     try {
       // Migrate any legacy localStorage keywords to the server (list only).
       const legacy = loadLegacyKeywords();
@@ -486,6 +489,7 @@ export default function KeywordMonitor({ marketplace, dataSource }: { marketplac
         try { localStorage.removeItem(STORAGE_KEY); } catch {}
       }
       const list = await listKeywords(dataSource);
+      if (seq !== request.current) return;
       setItems(list);
       const next: Record<string, CardState> = {};
       for (const it of list.filter(e => e.marketplace === marketplace)) {
@@ -494,7 +498,8 @@ export default function KeywordMonitor({ marketplace, dataSource }: { marketplac
           : { kind: "idle" };
       }
       setStates(next);
-    } catch { /* ignore */ }
+      setWatchVersion(v => v || 1);
+    } catch { if (seq === request.current) notify("error", "无法读取关键词监控记录，请刷新重试"); }
   };
 
   useEffect(() => { loadCache(); /* eslint-disable-next-line */ }, [marketplace, dataSource]);
@@ -531,7 +536,8 @@ export default function KeywordMonitor({ marketplace, dataSource }: { marketplac
     try {
       const created = await apiAddKeyword(kw, marketplace, dataSource);
       setItems(p => [...p, { id: created.id, keyword: kw, marketplace, data_source: dataSource, label: "", ts: Date.now(), data: null, data_ts: null }]);
-      fetchOne(kw); // one live fetch for the newly added keyword
+      if (direct) setWatchVersion(v => v+1);
+      else void fetchOne(kw);
     } catch (e: any) {
       notify("error", `添加关键词失败：${e?.message || "请求失败"}`);
     }
@@ -588,7 +594,7 @@ export default function KeywordMonitor({ marketplace, dataSource }: { marketplac
 
   return (
     <div className="dsx-stack">
-      {direct && <WarehouseRefresh scope="keyword" site={marketplace} reload={loadCache}/>}
+      {direct && watchVersion > 0 && <WarehouseRefresh key={watchVersion} scope="keyword" site={marketplace} reload={loadCache}/>}
       {keywords.length === 0 ? (
         <Card>
           <EmptyState icon="search" title="添加你关注的关键词"

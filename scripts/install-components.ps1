@@ -150,6 +150,17 @@ function Install-IvyeaAgent {
         }
         if (-not (Test-Path $VenvPy)) { throw "server virtualenv was not created: $VenvPy" }
 
+        # A separate component request can create its own virtual environment.
+        $PipSource = @()
+        $Wheels = Join-Path $RepoRoot "server\vendor\wheels"
+        if (Test-Path -LiteralPath $Wheels) {
+            $PipSource = @("--offline", (Join-Path $Wheels "bootstrap"))
+        } elseif ($env:IVYEA_CN -eq "1") {
+            $PipSource = @("--mirror")
+        }
+        & $VenvPy -IB "$ScriptRoot\windows_pip.py" --component --install "$RepoRoot\server\.venv" @PipSource
+        if ($LASTEXITCODE -ne 0) { throw "Verified pip installation failed." }
+
         $IvyeaAgentSource = $env:IVYEA_AGENT_LOCAL
         # Agent source shipped inside the prebuilt bundle → install OFFLINE.
         $BundledAgent = Join-Path $RepoRoot "agent"
@@ -165,11 +176,6 @@ function Install-IvyeaAgent {
             & $VenvPy -m pip install -e $IvyeaAgentSource
         } else {
             $IvyeaAgentRepo = if ($env:IVYEA_AGENT_REPO) { $env:IVYEA_AGENT_REPO } else { "https://github.com/Hector-xue/ivyea-agent.git" }
-            # Default to the latest *release tag*, not main: installing main ships
-            # unreleased code and disagrees with the "update available" prompt,
-            # which compares against the release tag. Falling back to main is
-            # allowed here (a fresh install shouldn't be blocked by a flaky
-            # network) but must be said out loud, never silently.
             $IvyeaAgentRef = $env:IVYEA_AGENT_REF
             if ([string]::IsNullOrWhiteSpace($IvyeaAgentRef)) {
                 try {
@@ -177,13 +183,11 @@ function Install-IvyeaAgent {
                         -Uri "https://api.github.com/repos/Hector-xue/ivyea-agent/releases/latest"
                     $IvyeaAgentRef = $rel.tag_name
                 } catch { $IvyeaAgentRef = $null }
+                if ($IvyeaAgentRef -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') {
+                    throw "Cannot verify IvyeaAgent release. Set IVYEA_AGENT_REF or IVYEA_AGENT_LOCAL."
+                }
             }
-            if ([string]::IsNullOrWhiteSpace($IvyeaAgentRef)) {
-                $IvyeaAgentRef = "main"
-                Write-Warn "Could not resolve the latest IvyeaAgent release; falling back to main (UNRELEASED code)."
-                Write-Warn "Once the network is back, reinstall a release: `$env:IVYEA_AGENT_REF='vX.Y.Z'"
-            }
-            Write-Info "Installing IvyeaAgent from Git: $IvyeaAgentRepo@$IvyeaAgentRef"
+            Write-Info "Installing IvyeaAgent from Git: $IvyeaAgentRef"
             & $VenvPy -m pip install "git+$IvyeaAgentRepo@$IvyeaAgentRef"
         }
         if ($LASTEXITCODE -ne 0) { throw "IvyeaAgent pip install failed." }

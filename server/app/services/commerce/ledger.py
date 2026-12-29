@@ -9,6 +9,7 @@ import time
 from contextlib import closing, contextmanager
 
 from app.core.config import settings
+from app.core.db_migrations import schema_version
 from app.core.errors import ServiceError
 
 _SCHEMA = """
@@ -39,8 +40,8 @@ def db(write=False):
     path.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(str(path), timeout=10)) as conn, conn:
         conn.row_factory = sqlite3.Row
-        if not conn.execute("PRAGMA user_version").fetchone()[0]:
-            conn.executescript(_SCHEMA + "PRAGMA user_version=1;")
+        if not schema_version(conn, 1):
+            conn.executescript("BEGIN IMMEDIATE;\n" + _SCHEMA + "PRAGMA user_version=1; COMMIT;")
         if write:
             conn.execute("BEGIN IMMEDIATE")
         yield conn

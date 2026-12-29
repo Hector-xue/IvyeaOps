@@ -16,6 +16,10 @@ SAMPLE = "web_product_sample"
 NOTE = "仅统计卖家精灵当前页可核对的父体，价格和费用来自展示的子体。不能推算全类目销量。"
 
 
+def sample_address(rev, query, site):
+    return cache.address(SOURCE, rev, "web_product_sample_index", query.strip().casefold(), site)
+
+
 def configured():
     if not warehouse.enabled() or SOURCE not in member.configured():
         return False
@@ -89,7 +93,7 @@ class WarehouseSelection:
         if not warehouse.enabled() or member.permission(SOURCE)["rev"] != self.grant["rev"]:
             raise ServiceError(409, "卖家精灵授权或数据仓设置已变化，请重新筛选")
 
-    def _remember(self, rows, query, site):
+    def _remember(self, rows, query, site, *, category=False):
         self._current()
         stamp = time.time()
         node = "sample-" + policy.key(SOURCE, SAMPLE, {"rev": self.grant["rev"], "site": site,
@@ -98,7 +102,13 @@ class WarehouseSelection:
         if not sample:
             raise ServiceError(409, "本页没有能确认父体和销量的商品，未将下限作为月销量")
         addr = cache.address(SOURCE, self.grant["rev"], SAMPLE, node, site)
-        if not cache.remember(addr, {"data": sample, "channel": "visible-grid", "warnings": [], "revision": 1}, stamp):
+        # 只有按类目词读取的完整当前页才可以供大盘复用，单个 ASIN 的标题不能变成类目样本。
+        related = []
+        if category:
+            index = sample_address(self.grant["rev"], query, site)
+            related.append((*index, {"node": node, "units": sum(row["units"] for row in sample)}))
+        if not cache.remember(addr, {"data": sample, "channel": "visible-grid", "warnings": [], "revision": 1},
+                              stamp, related=related):
             raise ServiceError(503, "无法保存本次选品样本")
         return node, sample
 
@@ -115,7 +125,7 @@ class WarehouseSelection:
         query = query.strip()
         rows = await sprite_research.research(self.grant, query, site)
         self._used += 1
-        node, sample = self._remember(rows, query, site)
+        node, sample = self._remember(rows, query, site, category=True)
         self._nodes[site, query] = node
         return node, sample, len(rows)
 

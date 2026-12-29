@@ -111,6 +111,8 @@ class ChatBody(BaseModel):
     workspace: str = Field(default="", max_length=1000)
     asin: str = Field(default="", max_length=80)
     ops_context: dict[str, Any] = Field(default_factory=dict)
+    local_summary_only: bool = Field(default=False, strict=True,
+        description="外部全局智能体一次性只读任务，仅向模型提供本机 API 历史的脱敏汇总")
     # 0 = 不限定，交给 agent serve 的 config 默认（chat_max_tool_steps，默认 200）。
     # 旧默认 12/上限 80 把 serve 端预算压死，复杂运营任务动辄撞"工具步数上限"。
     max_steps: int = Field(default=0, ge=0, le=400)
@@ -251,21 +253,6 @@ class OpsToolPrepareBody(BaseModel):
     context: dict[str, Any] = Field(default_factory=dict)
 
 
-class OpsToolTaskBody(BaseModel):
-    task_id: str = Field(..., min_length=1, max_length=80)
-    wait: float = Field(default=20.0, ge=0, le=60)
-    context: dict[str, Any] = Field(default_factory=dict)
-
-
-class OpsToolResultBody(BaseModel):
-    result_id: str = Field(..., min_length=1, max_length=80)
-    path: str = Field(default="", max_length=300)
-    offset: int = Field(default=0, ge=0)
-    limit: int = Field(default=0, ge=0, le=5000)
-    query: str = Field(default="", max_length=200)
-    context: dict[str, Any] = Field(default_factory=dict)
-
-
 def _call(fn, *args, **kwargs) -> dict[str, Any]:
     try:
         return fn(*args, **kwargs)
@@ -364,6 +351,7 @@ def _chat_payload(body: ChatBody) -> dict[str, Any]:
         payload.pop("use_tools", None)
     # source 无论取什么值都不该出现在下发给 daemon 的 payload 里。
     payload.pop("source", None)
+    payload.pop("local_summary_only", None)
     return payload
 
 
@@ -588,7 +576,7 @@ def _tee_files_only(chunks: Any, principal: str) -> Any:
             buf = b""
 
 
-def _resolve_workspace(body: ChatBody, user: str) -> tuple[dict[str, Any], str]:
+def _resolve_workspace(body: ChatBody, user: str, *, external: bool = False) -> tuple[dict[str, Any], str]:
     """把 payload 里的工作区**名字**换算成真实目录，返回 (payload, 名字)。
 
     这两件事很容易混：`ChatBody.workspace` 最终落到 `ToolContext.workspace`，那是
@@ -597,6 +585,12 @@ def _resolve_workspace(body: ChatBody, user: str) -> tuple[dict[str, Any], str]:
     一个不存在的地方。分组仍然按名字记（tee 用它登记会话归属）。
     """
     payload = _chat_payload(body)
+    if body.local_summary_only:
+        if (not external or body.persist or body.session_id or body.workspace or body.attachments or body.system
+                or body.inject_retrieval or body.skill or body.auto_skill or body.asin or body.ops_context
+                or not body.use_tools or not body.plan_mode or body.approval != "none" or body.goal_mode):
+            raise ServiceError(422, "脱敏汇总需要临时、只读、带工具的外部智能体对话，关闭检索并移除附加上下文")
+        payload["local_summary_only"] = True
     name = str(body.workspace or "")
     if name:
         payload["workspace"] = console_sessions.workspace_path(name, user)
@@ -1179,7 +1173,11 @@ def external_chat_stream(body: ChatBody, user: str):
     """
     from app.services.agent_backends.protocol import AgentError
     from app.services.console_bridge import turns as bridge
-    payload, ws_name = _resolve_workspace(body, user)
+    if body.session_id:
+        from app.core import security
+        if not console_sessions.can_access(body.session_id, user, security.is_admin()):
+            raise ServiceError(status_code=403, detail="这条会话不属于你")
+    payload, ws_name = _resolve_workspace(body, user, external=True)
     payload = {**payload, "plan_mode": body.plan_mode, "approval": body.approval,
                "interactive": body.interactive}
     holder: dict[str, str] = {}
@@ -1202,15 +1200,36 @@ def external_chat_stream(body: ChatBody, user: str):
     return bridge.stream(prep)
 
 
-def one_shot_text(body: ChatBody) -> dict[str, Any]:
-    """一次性纯文本（不带工具、不落会话）：交给全局智能体。和 agent serve 的 /chat 同形回包。"""
-    from app.services import ai_synthesis_service
-    prompt = (f"{body.system}\n\n{body.message}" if body.system else body.message)
-    try:
-        text = ai_synthesis_service.generate_text_sync(prompt, inject_retrieval=body.inject_retrieval, timeout=180)
-    except Exception as exc:  # noqa: BLE001
-        raise ServiceError(status_code=502, detail=str(exc)[:300]) from exc
-    return {"ok": True, "text": text}
+def external_chat(body: ChatBody, user: str) -> dict[str, Any]:
+    """同步 /chat 与任务台用同一条桥。普通 HTTP 请求不能显示实时审批、提问卡。"""
+    from app.core.streaming import HEARTBEAT
+    if body.use_tools and body.approval == "remote":
+        raise ServiceError(status_code=409, detail="逐步审批请使用任务台流式对话")
+    stream = external_chat_stream(body.model_copy(update={"interactive": False}), user)
+
+    async def collect() -> dict[str, Any]:
+        result: dict[str, Any] = {"ok": False}
+        statuses = {}
+        async for chunk in stream:
+            if chunk is HEARTBEAT:
+                continue
+            kind, data = chunk
+            if kind == "start":
+                result.update(data)
+            elif kind == "step":
+                statuses[data["id"]] = data["status"]
+            elif kind == "final":
+                result.update(data)
+                result["ok"] = bool(data.get("text")) and all(s == "ok" for s in statuses.values())
+                if not result["ok"]:
+                    result["detail"] = "回答或工具结果未确认，请核对会话记录"
+            elif kind in ("error", "cancelled"):
+                result.update(ok=False, error=kind, detail=data.get("detail") or "已取消")
+        if not body.persist:
+            result.pop("session_id", None)
+        return result
+
+    return asyncio.run(collect())
 
 
 def external_session_detail(session_id: str, turns: int, before: Any, info: dict[str, Any]) -> dict[str, Any]:

@@ -71,6 +71,7 @@ _CARD_FIELDS = """每张卡的字段：
 - deps：要等哪几张做完（写 key；没有就空数组）
 - bot：执行者 id，从「能干活的」里挑；交给 ops 程序时写 ops
 - tool / args：交给 ops 时填「ops 功能」里的名字和参数；否则 tool 留空、args 为 {}
+- 明确要求生成图片且有 image_generate 时，用 ops 卡片调用一次，args 含 prompt、size、n 和可选的 image_urls（原图句柄或图片链接）。程序会等到图片可下载，不另建查询卡。仅分析和写文案时不要生图。
 - write：要在磁盘上生成文件（表格、网页、图片）时 true；只交回文字时 false"""
 
 
@@ -116,7 +117,7 @@ def plan_prompt(goal: str, roster: list[dict[str, Any]], tools: list[dict[str, A
 能干活的：
 {roster_lines(roster)}
 
-ops 功能（交给 ops 程序的活只能从这里挑，结果由程序算，比让智能体自己取数可靠、也不花智能体额度）：
+ops 功能（只从这里挑。常规数据直接查询，生成图片会消耗当前作图来源的额度）：
 {tool_lines(tools)}
 
 拆法要求：
@@ -413,6 +414,9 @@ def program_result_text(result: Any) -> str:
     """程序 Bot 的返回读成一段能给人和验收看的文字：报告类取正文，其余转成 JSON。"""
     if isinstance(result, dict):
         for k in ("report_md", "markdown", "report", "text", "content", "answer"):
+            # 广告看板的 report 是来源标识。只取这个字段会把整份金额、店铺和活动明细丢掉。
+            if k == "report" and "by_campaign" in result:
+                continue
             v = result.get(k)
             if isinstance(v, str) and v.strip():
                 return v

@@ -189,7 +189,9 @@ real scenes, use-case mosaics — under ONE consistent title band, type system a
 ## PRODUCT INFO
 {product_context}
 
-## APPROVED LISTING COPY (the only source for exact on-image text and numbers)
+## DRAFT LISTING COPY (wording suggestions only)
+Do not treat a generated draft, scraped listing, or model analysis as seller approval.
+Use only claims and numbers explicitly supported by the seller's product facts. Omit unsupported claims.
 {approved or "(none — derive concise phrases from the bullets/selling points above; never invent numbers)"}
 
 ## PRODUCT VISUAL IDENTITY
@@ -209,8 +211,8 @@ real scenes, use-case mosaics — under ONE consistent title band, type system a
 - layout: white_main | poster_hero | result_showcase | split_compare | spec_grid | scenario_mosaic |
   human_context | in_box_flatlay | detail_macro | trust_close. Do not use the same layout more than twice.
 - headline: a COMPLETE punchy phrase of 2-5 words (like "Stunning Low-Light Performance"). Never a truncated
-  sentence fragment. subline: one supporting line ≤14 words. big_number: an exact spec anchor from the approved
-  copy (e.g. "0.1s", "36MP", "IP66") or empty. proof: optional short public numeric fact.
+  sentence fragment. subline: one supporting line ≤14 words. big_number: an exact spec anchor from seller
+  facts (e.g. "0.1s", "36MP", "IP66") or empty. proof: optional short public numeric fact.
 - evidence: the exact product fact this image relies on. Do not plan images whose claims have no supporting fact.
 - scene / visual_concept / camera_direction: ≤20 words each, concrete and different for every image.
 - text_zone: top-left|top-center|top-right|center-left|center-right|bottom-left|bottom-center|bottom-right.
@@ -352,7 +354,8 @@ async def review_render_core(project_id: str, body: ReviewRenderReq) -> dict:
         raise ServiceError(502, f"读取成图失败：{exc}") from exc
 
     from app.services.listing_image_compositor import technical_quality
-    technical = technical_quality(candidate, body.size)
+    technical = technical_quality(candidate, body.size,
+                                  white_main=body.shot_type == "white_main" or body.slot == "main")
     issues = list(technical["issues"])
     public_values = [body.eyebrow, body.headline, body.callout, body.supporting_text, body.proof]
     if any(_INTERNAL_PUBLIC_COPY_RE.search(str(value or "")) for value in public_values):
@@ -450,7 +453,7 @@ async def review_render_core(project_id: str, body: ReviewRenderReq) -> dict:
         "technical": technical,
         "vision": vision,
         "retry_guidance": vision.get("retry_guidance") or [],
-        "manual_visual_review_required": not source_locked and not vision.get("available"),
+        "manual_visual_review_required": not errors and not source_locked and not vision.get("available"),
         "reviewed_at": time.time(),
     }
 

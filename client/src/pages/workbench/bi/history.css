@@ -1,0 +1,76 @@
+/* 经营筛选共用原有 PageHeader。状态和长提示留在报表正文，避免挤压日期、店铺。 */
+.bi-evidence {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font-size: 12px;
+  color: var(--x-ink-2);
+  line-height: 1.65;
+}
+.bi-evidence a { color: var(--x-accent); }
+.bi-history-status {
+  padding: 2px 9px;
+  border-radius: 6px;
+  color: color-mix(in srgb, var(--x-warn) 70%, var(--x-ink));
+  background: var(--x-warn-soft);
+}
+.bi-coverage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 16px;
+}
+.bi-coverage time { font-size: 12px; color: var(--x-ink-2); }
+.bi-coverage a {
+  margin-inline-start: auto;
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+.bi-page .bi-money { width: auto; max-width: 9em; padding-inline: 8px; }
+.bi-fx { font-size: 13px; max-height: 230px; overflow: auto; color: var(--x-ink-2); }
+.bi-page .dsx-range-pop { max-height: min(65vh, 520px); overflow: auto; }
+.bi-page .dsx-range-presets { display: grid; grid-template-columns: 1fr 1fr; }
+.bi-page .dsx-range-presets .dsx-menu-item { min-width: 0; }
+.bi-page .dsx-head-end .wref-board { position: relative; }
+.bi-page .wref-board .wref-edit,
+.bi-page .wref-board [role=alert] {
+  position: absolute; right: 0; top: 100%; width: min(340px, 85vw);
+  padding: 12px; z-index: 5; border-radius: 10px;
+  background: var(--x-card); border: 1px solid var(--x-line);
+}
+@media (min-width: 901px) {
+  .bi-page .dsx-head.has-tabs .dsx-head-row { column-gap: 12px; }
+  .bi-page .dsx-head.has-tabs .dsx-tab { padding-inline: 9px; }
+  .bi-page .dsx-head-end, .bi-page .dsx-head-actions,
+  .bi-page .dsx-toolbar-start, .bi-page .wref-line { gap: 5px; }
+  .bi-page .dsx-head.has-tabs .dsx-head-row:not(.fit-3) {
+    grid-template-columns: max-content auto minmax(0,1fr);
+  }
+  .bi-page .wref-board .wref-status:not(:empty) {
+    position: absolute; top: 100%; right: 0; width: 230px;
+    background: var(--x-card); padding: 6px; border-radius: 8px;
+  }
+  .bi-page .dsx-head-row.fit-1 .dsx-picker { padding-inline: 7px; }
+  .bi-page .dsx-head-row.fit-1 .dsx-tab { padding-inline: 6px; }
+  .bi-page .dsx-head-row.fit-1 .dsx-range-dates { display: none; }
+  .bi-page .dsx-head-row.fit-2 .dsx-picker > svg:first-child { display: none; }
+  .bi-page .dsx-head-row.fit-2 .dsx-picker { padding-inline: 5px; gap: 4px; }
+  .bi-page .dsx-head.has-tabs .dsx-head-row.fit-2 { column-gap: 6px; }
+  .bi-page .dsx-head-row.fit-2 .stp-source button { padding-inline: 6px; }
+  .bi-page .dsx-head-row.fit-2 .bi-money { padding-inline: 4px; }
+}
+@media (max-width: 900px) {
+  .bi-coverage a { margin-inline-start: 0; }
+  .bi-page .dsx-head-end { width: 100%; }
+  .bi-page .dsx-picker > svg:first-child { display: none; }
+  .bi-page .dsx-picker { padding-inline: 6px; gap: 4px; }
+  .bi-page .bi-money { padding-inline: 4px; }
+  .bi-page .dsx-toolbar-start, .bi-page .dsx-head-actions { flex-wrap: wrap; gap: 6px; }
+  .bi-page .dsx-range-dates { display: none; }
+  .bi-page .dsx-head-end .wref-board { position: static; }
+  .bi-page .wref-board .wref-edit, .bi-page .wref-board [role=alert] { position: static; }
+}

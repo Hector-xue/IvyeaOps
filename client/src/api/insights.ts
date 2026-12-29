@@ -4,7 +4,7 @@ import { api } from "./client";
 
 // ── 库存 ─────────────────────────────────────────────────────────────────────
 
-export type InventoryStatus = "out" | "low" | "excess" | "ok";
+export type InventoryStatus = "unknown" | "reserved" | "inbound" | "transfer" | "dormant" | "unsellable" | "out" | "low" | "excess" | "ok";
 
 export interface InventoryRow {
   detail?:import("./dataSources").StoreRow;
@@ -15,7 +15,7 @@ export interface InventoryRow {
   asin: string;
   name: string;
   image: string;
-  fulfillable: number;
+  fulfillable: number | null;
   inbound: number | null;
   reserved: number | null;
   unsellable: number | null;
@@ -31,6 +31,7 @@ export interface InventoryRow {
   recommended_action: string;
   sell_through: number | null;
   status: InventoryStatus;
+  pending_transfer?:number;
   dormant: boolean;
 }
 
@@ -44,12 +45,14 @@ export interface StoreSummaryRow {
 }
 
 export interface InventoryResult {
+  quality?: string;
+  note?: string;
   rows: InventoryRow[];
   stores: StoreSummaryRow[];
   summary: { skus: number; out: number; low: number; excess: number; restock_skus: number; dormant: number };
   params: { target_days: number; warn_days: number };
   synced_at: string;
-  /** 非空 = 连不上领星，下面是最近一次缓存；内容是失败原因。 */
+  /** 数据过期、读取失败或不完整时返回具体原因。 */
   stale: string;
 }
 
@@ -76,10 +79,14 @@ export interface ProfitRow {
 }
 
 export interface ProfitResult {
+  quality?: string;
+  note?: string;
+  incomplete?: number;
+  provisional?:boolean;
   without_asin?: number;
   rows: ProfitRow[];
   stores: (StoreSummaryRow & {
-    asins?: number; sales?: number | null; ads_cost?: number | null; profit?: number | null;
+    without_asin?: number; asins?: number; sales?: number | null; ads_cost?: number | null; profit?: number | null;
     margin?: number | null; tacos?: number | null; losing?: number;
   })[];
   summary: { asins: number; losing: number; stores: number };

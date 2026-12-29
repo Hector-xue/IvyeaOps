@@ -27,8 +27,11 @@ import logging
 import sqlite3
 import time
 import uuid
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Callable, Optional
+
+from app.core.db_migrations import apply_migrations, checked_connect
 
 logger = logging.getLogger("ivyea.core.jobs")
 
@@ -55,7 +58,7 @@ def _db_path() -> Path:
 def _connect() -> sqlite3.Connection:
     path = _db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(path), isolation_level=None, timeout=10.0)
+    conn = checked_connect(str(path), len(_MIGRATIONS), isolation_level=None, timeout=10.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=10000")
@@ -87,7 +90,6 @@ def init_db() -> None:
         """)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status, kind)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_jobs_created ON jobs(created_at DESC)")
-        from app.core.db_migrations import apply_migrations
         apply_migrations(conn, _MIGRATIONS)
 
 
@@ -133,22 +135,38 @@ def create(
 
 def claim(job_id: str, *, lease_seconds: int = DEFAULT_LEASE_SECONDS) -> bool:
     """把任务标成 running 并拿一段租约。已经被别人持有时返回 False。"""
-    now = int(time.time())
+    return _claim_attempt(job_id, lease_seconds) is not None
+
+
+def _claim_attempt(job_id: str, lease_seconds: int) -> Optional[int]:
     with _connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        now = int(time.time())
         cur = conn.execute(
             "UPDATE jobs SET status=?, started_at=COALESCE(started_at, ?),"
             " attempt=attempt+1, lease_until=? "
-            "WHERE id=? AND (status=? OR (status=? AND lease_until < ?))",
+            "WHERE id=? AND (status=? OR (status=? AND lease_until < ? AND retriable=1 AND attempt < max_attempts))",
             (RUNNING, now, now + lease_seconds, job_id, QUEUED, RUNNING, now),
         )
-        return cur.rowcount > 0
+        if not cur.rowcount:
+            return None
+        return conn.execute("SELECT attempt FROM jobs WHERE id=?", (job_id,)).fetchone()[0]
+
+
+# run 的回调只拿到 job_id。不要让过期回调续签已被新执行者领取的租约。
+_active_attempt = ContextVar("job_attempt", default=("", None))
+
+
+def _expected_attempt(job_id: str, explicit: Optional[int] = None) -> Optional[int]:
+    active_id, active_attempt = _active_attempt.get()
+    return active_attempt if explicit is None and job_id == active_id else explicit
 
 
 def heartbeat(job_id: str, *, lease_seconds: int = DEFAULT_LEASE_SECONDS) -> None:
     """续租。执行者要定期调，否则会被当成掉线而被接管。"""
     with _connect() as conn:
-        conn.execute("UPDATE jobs SET lease_until=? WHERE id=? AND status=?",
-                     (int(time.time()) + lease_seconds, job_id, RUNNING))
+        conn.execute("UPDATE jobs SET lease_until=? WHERE id=? AND status=? AND attempt=COALESCE(?, attempt)",
+                     (int(time.time()) + lease_seconds, job_id, RUNNING, _expected_attempt(job_id)))
 
 
 def progress(job_id: str, pct: float, message: str = "",
@@ -156,9 +174,9 @@ def progress(job_id: str, pct: float, message: str = "",
     """上报进度。**顺带续租** —— 有进度就说明还活着，让调用方不必记得两件事。"""
     with _connect() as conn:
         conn.execute(
-            "UPDATE jobs SET progress=?, message=?, lease_until=? WHERE id=? AND status=?",
+            "UPDATE jobs SET progress=?, message=?, lease_until=? WHERE id=? AND status=? AND attempt=COALESCE(?, attempt)",
             (max(0.0, min(100.0, float(pct))), message[:500],
-             int(time.time()) + lease_seconds, job_id, RUNNING),
+             int(time.time()) + lease_seconds, job_id, RUNNING, _expected_attempt(job_id)),
         )
 
 
@@ -203,32 +221,40 @@ def _notify(job_id: str, event: str, title: str, body: str, level: str) -> None:
             logger.debug("任务终态监听者出错（旁路，已忽略）", exc_info=True)
 
 
-def finish(job_id: str, *, result: Any = None) -> None:
+def finish(job_id: str, *, result: Any = None, attempt: Optional[int] = None) -> bool:
     with _connect() as conn:
-        conn.execute(
+        cur = conn.execute(
             "UPDATE jobs SET status=?, progress=100, result=?, finished_at=?,"
-            " lease_until=NULL WHERE id=?",
+            " lease_until=NULL WHERE id=? AND status=? AND attempt=COALESCE(?, attempt)",
             (SUCCEEDED, json.dumps(result, ensure_ascii=False, default=str)
-             if result is not None else None, int(time.time()), job_id),
+             if result is not None else None, int(time.time()), job_id, RUNNING, _expected_attempt(job_id, attempt)),
         )
+        if not cur.rowcount:
+            return False
     _notify(job_id, "job.succeeded", "{kind} 已完成", f"任务 {job_id} 跑完了。", "info")
+    return True
 
 
-def fail(job_id: str, error: str) -> None:
+def fail(job_id: str, error: str, *, attempt: Optional[int] = None) -> bool:
     with _connect() as conn:
-        conn.execute(
-            "UPDATE jobs SET status=?, error=?, finished_at=?, lease_until=NULL WHERE id=?",
-            (FAILED, str(error)[:2000], int(time.time()), job_id),
+        cur = conn.execute(
+            "UPDATE jobs SET status=?, error=?, finished_at=?, lease_until=NULL WHERE id=? AND status=? AND attempt=COALESCE(?, attempt)",
+            (FAILED, str(error)[:2000], int(time.time()), job_id, RUNNING, _expected_attempt(job_id, attempt)),
         )
+        if not cur.rowcount:
+            return False
     _notify(job_id, "job.failed", "{kind} 失败", str(error)[:400], "error")
+    return True
 
 
-def cancel(job_id: str) -> bool:
+def cancel(job_id: str, *, attempt: Optional[int] = None) -> bool:
+    # 恢复已重排的任务尚未增加 attempt，旧执行者只能取消自己仍在运行的工作。
+    attempt = _expected_attempt(job_id, attempt)
     with _connect() as conn:
         cur = conn.execute(
             "UPDATE jobs SET status=?, finished_at=?, lease_until=NULL"
-            " WHERE id=? AND status NOT IN (?,?,?,?)",
-            (CANCELLED, int(time.time()), job_id, SUCCEEDED, FAILED, CANCELLED, ORPHANED),
+            " WHERE id=? AND (? IS NULL OR (attempt=? AND status=?)) AND status NOT IN (?,?,?,?)",
+            (CANCELLED, int(time.time()), job_id, attempt, attempt, RUNNING, SUCCEEDED, FAILED, CANCELLED, ORPHANED),
         )
         return cur.rowcount > 0
 
@@ -267,6 +293,7 @@ def recover_orphans() -> dict:
     now = int(time.time())
     requeued = orphaned = 0
     with _connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         rows = conn.execute(
             "SELECT id, retriable, attempt, max_attempts FROM jobs"
             " WHERE status=? AND (lease_until IS NULL OR lease_until < ?)",
@@ -313,18 +340,23 @@ async def run(job_id: str, fn: Callable[[str], Any]) -> dict:
     import asyncio
     import inspect
 
-    if not claim(job_id):
+    attempt = _claim_attempt(job_id, DEFAULT_LEASE_SECONDS)
+    if attempt is None:
         return {"ok": False, "reason": "任务已被其他执行者持有或已结束"}
+    token = _active_attempt.set((job_id, attempt))
     try:
         out = fn(job_id)
         if inspect.isawaitable(out):
             out = await out
-        finish(job_id, result=out)
+        if not finish(job_id, result=out, attempt=attempt):
+            return {"ok": False, "reason": "任务已结束或已由其他执行者接管"}
         return {"ok": True, "result": out}
     except asyncio.CancelledError:
-        cancel(job_id)
+        cancel(job_id, attempt=attempt)
         raise
     except Exception as exc:  # noqa: BLE001 — 任务异常不能带走调度循环
         logger.exception("任务失败 job=%s", job_id)
-        fail(job_id, f"{type(exc).__name__}: {exc}")
+        fail(job_id, f"{type(exc).__name__}: {exc}", attempt=attempt)
         return {"ok": False, "error": str(exc)}
+    finally:
+        _active_attempt.reset(token)

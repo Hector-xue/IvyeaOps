@@ -7,6 +7,7 @@ agent serve 只存 IvyeaAgent 自己的会话；外部智能体的对话由 ops 
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import time
 import uuid
@@ -85,14 +86,55 @@ def finish_turn(session_id: str, turn: int, answer: str, steps: list[dict], *, f
                   (now, native_id, session_id) if native_id else (now, session_id))
 
 
-def history(session_id: str, limit_turns: int = 12) -> list[dict[str, str]]:
+def _sources(raw: str) -> str:
+    """只带上成功查询的来源和筛选条件。避免把工具原文、敏感参数或过期的任务号回放。"""
+    try:
+        steps = json.loads(raw or "[]")
+    except ValueError:
+        return ""
+    scopes = []
+    for step in steps if isinstance(steps, list) else []:
+        if not isinstance(step, dict) or step.get("status") != "ok":
+            continue
+        if not re.fullmatch(r"ivyea-ops(?:-task[0-9]*)?", str(step.get("server") or "")):
+            continue
+        args = step.get("args")
+        name = str(step.get("name") or "")
+        if not isinstance(args, dict) or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,64}", name):
+            continue
+        keys = ("source", "view", "start", "end", "sids", "currency", "report_currency", "marketplace")
+        filters = {k: str(args[k]) for k in keys
+                   if k in args and re.fullmatch(r"[a-zA-Z0-9,_.-]{1,80}", str(args[k]))}
+        if name == "bi_query" and (args.get("q") or any(args.get(k) and k not in filters for k in keys)):
+            # 不回放搜索原文或过长的编号清单，也不能让继续提问把有筛选的历史误当作全部。
+            filters["范围"] = "部分筛选条件已省略，不得扩大范围"
+        if filters:
+            scope = {"tool": name, **filters}
+            if scope not in scopes:
+                scopes.append(scope)
+    if not scopes:
+        return ""
+    rows = [json.dumps(x, ensure_ascii=False, separators=(",", ":")) for x in scopes[-3:]]
+    return ("仅末三组。" if len(scopes) > 3 else "") + " ".join(rows)
+
+
+def history(session_id: str, limit_turns: int = 12, *, include_sources: bool = False) -> list[dict[str, str]]:
     """不能原生续聊的后端要回放的历史（最近几轮，按时间正序）。"""
     with _conn() as c:
-        rows = c.execute("SELECT user_text, answer FROM ext_turns WHERE session_id=? AND ended_at IS NOT NULL "
-                         "ORDER BY turn DESC LIMIT ?", (session_id, limit_turns)).fetchall()
+        rows = c.execute("SELECT user_text, answer, failed, steps, turn FROM ext_turns "
+                         "WHERE session_id=? AND ended_at IS NOT NULL ORDER BY turn DESC LIMIT ?",
+                         (session_id, limit_turns)).fetchall()
     out: list[dict[str, str]] = []
     for r in reversed(rows):
-        out += [{"role": "user", "content": r["user_text"]}, {"role": "assistant", "content": r["answer"] or ""}]
+        note = "[本轮未成功，请先核对回执，禁止据此自动重发或继续操作] " if r["failed"] else ""
+        reply = {"role": "assistant", "content": (r["answer"] or "") + note}
+        if include_sources and not note:
+            sources = _sources(r["steps"])
+            if sources:
+                reply["sources"] = sources
+        out += [{"role": "user", "content": r["user_text"]}, reply]
+    if include_sources and rows and rows[-1]["turn"] > 0:
+        out[0]["omitted"] = "yes"
     return out
 
 

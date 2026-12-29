@@ -1,0 +1,22 @@
+.imgsrc-box,.imgsrc-studio{display:grid;gap:13px;grid-template-columns:minmax(0,1fr);font-size:var(--fs-11);color:var(--t)}
+.app-dialog-plain:has(.imgsrc-studio){height:auto;max-height:min(94%,900px);border-radius:16px}
+.app-dialog-plain:has(.imgsrc-studio) .app-dialog-close-inline{margin-inline-start:auto}
+.imgsrc-studio{max-width:100%;min-height:0;overflow-y:auto;overscroll-behavior:contain;grid-auto-rows:max-content;padding:20px;line-height:1.65}
+.imgsrc-studio>.dsx-btn{min-height:40px}
+.imgsrc-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.imgsrc-options button,.imgsrc-row button[aria-pressed],.imgsrc-file{cursor:pointer;background:var(--x-card);border:1px solid var(--x-line-2);border-radius:12px;color:var(--t);font:inherit;text-align:left;padding:12px 14px}
+.imgsrc-row button[aria-pressed],.imgsrc-file{padding:7px 11px;font-size:var(--fs-10)}
+.imgsrc-options button[aria-pressed=true],.imgsrc-row button[aria-pressed=true]{background:var(--x-brand-soft);border-color:var(--x-brand-line);box-shadow:inset 0 0 0 1px var(--x-brand-line)}
+.imgsrc-options span,.imgsrc-box small{display:block}
+.imgsrc-options span,.imgsrc-box small,.imgsrc-note{color:var(--t2);font-size:var(--fs-10);line-height:1.6}
+.imgsrc-options span{margin-top:4px}
+.imgsrc-note,.imgsrc-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.imgsrc-note{justify-content:space-between;margin:6px 0}
+.imgsrc-note a,.imgsrc-row a{color:var(--t);text-decoration:underline;text-underline-offset:3px}
+.imgsrc-studio textarea.dsx-input{display:block;margin-top:6px;width:100%;min-height:100px;resize:vertical;line-height:1.6}
+.imgsrc-file{position:relative;overflow:clip}
+.imgsrc-file:focus-within{outline:2px solid var(--x-brand-line)}
+.imgsrc-file input{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
+.imgsrc-thumb{height:54px;width:54px;border-radius:8px;object-fit:contain}
+.imgsrc-result{width:100%;max-height:50vh;object-fit:contain;border-radius:12px;border:1px solid var(--x-line)}
+@media(max-width:540px){.app-dialog-plain:has(.imgsrc-studio){width:calc(100% - 20px)}.imgsrc-options{grid-template-columns:minmax(0,1fr)}.imgsrc-studio{padding:14px}.imgsrc-row{gap:6px}}

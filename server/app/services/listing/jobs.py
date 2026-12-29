@@ -15,6 +15,7 @@ from typing import Any, AsyncGenerator, Awaitable, Callable, Optional
 
 from app.core.errors import ServiceError
 
+from . import access
 from .common import _db
 
 logger = logging.getLogger("ivyea.services.listing.jobs")
@@ -87,6 +88,7 @@ class JobHandle:
 
     def update(self, stage: str = None, message: str = None, progress: float = None,
                total: int = None, done_count: int = None) -> None:
+        access.check()
         fields: dict[str, Any] = {}
         if stage is not None:
             fields["stage"] = stage
@@ -117,6 +119,7 @@ Runner = Callable[[JobHandle], Awaitable[Any]]
 def start_job(kind: str, project_id: str, params: dict, runner: Runner,
               *, singleton: bool = True) -> dict:
     """创建并启动一个后台任务；singleton=True 时同项目同类型只允许一个在跑。"""
+    access.check()
     if singleton:
         existing = active_job(project_id, kind)
         if existing:
@@ -136,7 +139,9 @@ def start_job(kind: str, project_id: str, params: dict, runner: Runner,
 
     async def _run() -> None:
         try:
+            access.check()
             result = await runner(handle)
+            access.check()
             conn = _db()
             conn.execute(
                 "UPDATE listing_jobs SET status='done', progress=1.0, result=?, updated_at=? WHERE id=?",
@@ -199,6 +204,8 @@ def subscribe(job_id: str) -> AsyncGenerator[Any, None]:
     async def stream() -> AsyncGenerator[Any, None]:
         try:
             current = get_job(job_id) or {}
+            if not access.permitted():
+                return
             yield {"event": "progress", **current}
             if current.get("status") in _TERMINAL:
                 return
@@ -206,8 +213,12 @@ def subscribe(job_id: str) -> AsyncGenerator[Any, None]:
                 try:
                     payload = await asyncio.wait_for(queue.get(), timeout=15)
                 except asyncio.TimeoutError:
+                    if not access.permitted():
+                        return
                     yield KEEPALIVE
                     continue
+                if not access.permitted():
+                    return
                 yield payload
                 if payload.get("event") == "end" or payload.get("status") in _TERMINAL:
                     return

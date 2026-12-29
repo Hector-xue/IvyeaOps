@@ -226,9 +226,14 @@ def ticket(rev, tid):
     if row.get("unassigned") or not row.get("campaign_id") or (row.get("group_id") and not row.get("id")):
         raise ServiceError(409, "当前数据没有唯一广告归属，请从搜索词明细或关键词投放入单")
     fresh = shop_reports.snapshot(rev, t["report"])
-    if not fresh["fetched"] or fresh.get("stale") or fresh.get("period") != c.get("period"):
+    from .store_boards import _provisional
+    if (not fresh["fetched"] or fresh.get("stale") or fresh.get("incomplete") or fresh.get("skipped")
+            or not fresh.get("period") or _provisional(fresh) or fresh.get("period") != c.get("period")):
         raise ServiceError(409, "工单报表过期或日期已改变，请重新生成建议")
-    keys = ("shop", "site", "campaign_id", "group_id", "id", "word", "match", "state", "bid", "budget")
+    if t["report"] in shop_reports.AD_WINDOWS and not shop_reports.attribution_window(fresh["rows"]):
+        raise ServiceError(409, shop_reports.ATTRIBUTION_NOTE)
+    keys = ("currency", "ads_orders", "ads_cost", "ads_sales", "shop", "site", "profile_id", "campaign_id",
+            "group_id", "id", "word", "match", "state", "bid", "budget", "attribution_days", "attribution_settled")
     if sum(all(x.get(k) == row.get(k) for k in keys) for x in fresh["rows"]) != 1:
         raise ServiceError(409, "投放状态、原值或归属已变化，请重新生成建议")
     return {

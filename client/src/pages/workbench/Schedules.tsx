@@ -13,6 +13,7 @@ import { useConfirm } from "../../components/ConfirmDialog";
 import { MarkdownReport } from "../../lib/reportFormat";
 import {
   CRON_PRESETS,
+  RUN_LABEL,
   createSchedule,
   deleteSchedule,
   listSchedules,
@@ -43,19 +44,27 @@ function StatusPill({ status }: { status: string }) {
   if (status === "done") return <Pill tone="good" dot>成功</Pill>;
   if (status === "error") return <Pill tone="bad" dot>失败</Pill>;
   if (status === "running") return <Pill tone="warn" dot>运行中</Pill>;
-  return <Pill>{status}</Pill>;
+  return <Pill tone="warn">{RUN_LABEL[status] || "结果未确认"}</Pill>;
 }
 
 function RunHistory({ taskId }: { taskId: string }) {
   const [runs, setRuns] = useState<ScheduleRun[] | null>(null);
+  const [error, setError] = useState("");
   const [openRun, setOpenRun] = useState("");
 
   useEffect(() => {
     let alive = true;
-    scheduleRuns(taskId).then((r) => alive && setRuns(r)).catch(() => alive && setRuns([]));
-    return () => { alive = false; };
+    let timer: number | undefined;
+    const refresh = () => scheduleRuns(taskId).then((r) => {
+      if (!alive) return;
+      setRuns(r);
+      if (r.some((item) => item.status === "running")) timer = window.setTimeout(refresh, 2000);
+    }).catch((e) => { if (alive) setError(errText(e, "运行记录读取失败，请重新打开")); });
+    void refresh();
+    return () => { alive = false; window.clearTimeout(timer); };
   }, [taskId]);
 
+  if (error) return <Notice tone="bad">{error}</Notice>;
   if (runs === null) return <div className="schx-runs"><Skeleton rows={2} /></div>;
   if (!runs.length) return <div className="schx-runs"><div className="schx-runs-none">还没有运行记录。可以点「立即运行」先试一次。</div></div>;
 
@@ -69,15 +78,14 @@ function RunHistory({ taskId }: { taskId: string }) {
             <span className="schx-run-time dsx-num">{fmt(r.started)}</span>
             <Pill>{r.trigger === "manual" ? "手动" : "定时"}</Pill>
             <span className="schx-run-sum">
-              {r.status === "error" ? r.error.slice(0, 80) : (r.output || "").replace(/[#*>`]/g, "").slice(0, 80)}
+              {r.error ? r.error.slice(0, 80) : (r.output || "").replace(/[#*>`]/g, "").slice(0, 80)}
             </span>
             <Icon name={openRun === r.id ? "chev-up" : "chev-down"} size={14} />
           </button>
           {openRun === r.id && (
             <div className="schx-run-body">
-              {r.status === "error"
-                ? <Notice tone="bad">{r.error}</Notice>
-                : <MarkdownReport text={r.output || "（无输出）"} />}
+              {r.error && <Notice tone={r.status === "error" ? "bad" : "warn"}>{r.error}</Notice>}
+              {r.output && <MarkdownReport text={r.output} />}
             </div>
           )}
         </div>
@@ -95,10 +103,13 @@ function TaskForm({
   onSaved: () => void;
 }) {
   const notify = useToast();
-  const [form, setForm] = useState(() => initial
+  const [original] = useState(() => initial
     ? { name: initial.name, cron: initial.cron, prompt: initial.prompt,
         skill: initial.skill, enabled: initial.enabled }
     : { ...BLANK });
+  const [form, setForm] = useState(original);
+  const [requestId] = useState(() => Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    (b) => b.toString(16).padStart(2, "0")).join(""));
   const [saving, setSaving] = useState(false);
   const [preview, setPreview] = useState<
     { ok: boolean; next?: string[]; error?: string; timezone?: string } | null>(null);
@@ -106,21 +117,28 @@ function TaskForm({
   // cron 改一次就预览一次：让人在保存前就看清它到底什么时候跑，而不是等第二天。
   useEffect(() => {
     let alive = true;
+    setPreview(null);
     const t = window.setTimeout(() => {
-      previewCron(form.cron).then((d) => alive && setPreview(d)).catch(() => void 0);
+      previewCron(form.cron).then((d) => alive && setPreview(d)).catch(() => {
+        if (alive) setPreview({ ok: true, error: "无法预览，保存时由服务端校验" });
+      });
     }, 300);
     return () => { alive = false; window.clearTimeout(t); };
   }, [form.cron]);
 
   const save = async () => {
-    if (!form.name.trim() || !form.prompt.trim()) {
+    const valid = (s: string) => /[^\s\p{C}\p{M}]/u.test(s) && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(s);
+    if (!valid(form.name) || !valid(form.prompt)) {
       notify("warn", "任务名和「让 Agent 做什么」都要填");
       return;
     }
     setSaving(true);
     try {
-      if (initial) await patchSchedule(initial.id, form);
-      else await createSchedule(form);
+      if (initial) {
+        const changes = Object.fromEntries(Object.entries(form).filter(
+          ([k, v]) => v !== original[k as keyof typeof form]));
+        await patchSchedule(initial.id, changes);
+      } else await createSchedule(form, requestId);
       notify("success", initial ? "已保存" : "定时任务已创建");
       onSaved();
     } catch (e: any) {
@@ -158,6 +176,7 @@ function TaskForm({
                  value={form.cron} onChange={(e) => setForm({ ...form, cron: e.target.value })} />
           <span className={"schx-preview" + (preview && !preview.ok ? " bad" : "")}>
             {preview === null ? "计算中…"
+              : preview.ok && preview.error ? preview.error
               : preview.ok
                 ? <>接下来：<span className="dsx-num">{(preview.next || []).slice(0, 3).join("　")}</span>{preview.timezone ? `（${preview.timezone}）` : ""}</>
                 : `cron 不对：${preview.error}`}
@@ -197,7 +216,7 @@ function SchedulesInner({ exclude = [], onChanged }: {
   const [skills, setSkills] = useState<IvyeaSkillInfo[]>([]);
   const [editing, setEditing] = useState<string>("");     // task id 或 "new"
   const [expanded, setExpanded] = useState("");
-  const [running, setRunning] = useState("");
+  const [running, setRunning] = useState<string[]>([]);
 
   // 调度用的是**服务器**本地时区，不是浏览器的。不写出来，跨时区的人会按自己的
   // 钟去理解「每天 09:00」，然后发现报告在半夜到。
@@ -242,18 +261,20 @@ function SchedulesInner({ exclude = [], onChanged }: {
   };
 
   const runNow = async (t: ScheduleTask) => {
-    setRunning(t.id);
-    notify("info", `「${t.name}」已开始跑，完成后会出现在运行历史里。`);
+    setRunning((ids) => [...ids, t.id]);
+    notify("info", `「${t.name}」已请求运行，请查看历史确认结果。`);
     try {
       const run = await runScheduleNow(t.id);
-      notify(run.status === "error" ? "error" : "success",
-             run.status === "error" ? `执行失败：${run.error.slice(0, 60)}` : "执行完成");
+      if (run.status === "done") notify("success", "执行完成");
+      else notify(run.status === "error" ? "error" : "warn",
+        [RUN_LABEL[run.status] || "结果未确认", run.error?.slice(0, 80)].filter(Boolean).join(" · "));
       setExpanded(t.id);
       await load();
     } catch (e: any) {
-      notify("error", errText(e, "触发失败"));
+      notify("error", errText(e, "请求异常") + "，请先核对运行历史再决定是否重试");
+      setExpanded(t.id);
     } finally {
-      setRunning("");
+      setRunning((ids) => ids.filter((id) => id !== t.id));
     }
   };
 
@@ -271,7 +292,7 @@ function SchedulesInner({ exclude = [], onChanged }: {
         </Card>
       )}
 
-      <Card flush title="已有的" desc={tasks && tasks.length ? `${tasks.filter((t) => t.enabled).length} 个在跑，共 ${tasks.length} 个` : undefined}>
+      <Card flush title="已有的" desc={tasks && tasks.length ? `${tasks.filter((t) => t.enabled).length} 个已启用，共 ${tasks.length} 个` : undefined}>
         {tasks === null ? <div className="bi-pad"><Skeleton rows={3} /></div>
           : tasks.length === 0 ? (
             <EmptyState icon="schedule" title="还没有" desc="比如「每天早上看看我的五个竞品有没有降价」。点右上角「新建任务」。" />
@@ -294,8 +315,8 @@ function SchedulesInner({ exclude = [], onChanged }: {
                       <span className="dsx-num">{fmt(t.last_run)}</span>
                     </div>
                     <div className="schx-item-act">
-                      <Button size="sm" icon="send" disabled={running === t.id} onClick={() => void runNow(t)}>
-                        {running === t.id ? "运行中…" : "立即运行"}
+                      <Button size="sm" icon="send" disabled={running.includes(t.id)} onClick={() => void runNow(t)}>
+                        {running.includes(t.id) ? "运行中…" : "立即运行"}
                       </Button>
                       <Button size="sm" kind="ghost" onClick={() => setExpanded(expanded === t.id ? "" : t.id)}>
                         {expanded === t.id ? "收起" : "历史"}
@@ -310,7 +331,7 @@ function SchedulesInner({ exclude = [], onChanged }: {
                                 onSaved={() => { setEditing(""); void load(); }} />
                     </div>
                   )}
-                  {expanded === t.id && <RunHistory taskId={t.id} />}
+                  {expanded === t.id && <RunHistory key={t.last_run + ":" + running.includes(t.id)} taskId={t.id} />}
                 </li>
               ))}
             </ul>

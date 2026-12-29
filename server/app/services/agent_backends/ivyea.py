@@ -327,6 +327,9 @@ class IvyeaBackend:
         streamed: list[str] = []
         final_text, session_id = "", ""
         final_messages: list[dict] = []
+        states: dict[str, str] = {}
+        names: dict[str, str] = {}
+        confirmed = False
         try:
             async with httpx.AsyncClient(timeout=httpx.Timeout(req.timeout, connect=30)) as client:
                 async for event, data in _sse(client, url, payload, headers):
@@ -336,10 +339,19 @@ class IvyeaBackend:
                         text = str(data.get("text") or "")
                         streamed.append(text)
                         report_progress(req.on_progress, "text", text)
-                    elif event == "step" and (data.get("name") or data.get("tool")):
+                    elif event == "step":
+                        key = str(data.get("id") or "")
+                        status = str(data.get("status") or "unknown")
+                        if data.get("name") or data.get("tool"):
+                            names[key] = str(data.get("name") or data.get("tool"))
+                        states[key] = status if states.get(key) in (None, "running", status) else "unknown"
                         steps.relay(req.on_progress, _serve_step(data), cwd=req.cwd or "")
+                    elif event == "cancelled":
+                        raise AgentError("ivyea", "任务已取消，请核对已提交的操作", kind="unconfirmed")
                     elif event == "final":
+                        from app.services.agent_backends.receipts import final_state
                         final_text = str(data.get("text") or "")
+                        confirmed = final_state({**data, "text": final_text or "".join(streamed)}, states, names) == "done"
                         if isinstance(data.get("messages"), list):
                             final_messages = data["messages"]
         except asyncio.CancelledError:
@@ -347,8 +359,14 @@ class IvyeaBackend:
             if session_id:
                 await asyncio.shield(asyncio.to_thread(self._cancel_session, session_id))
             raise
+        except AgentError as exc:
+            if states:
+                raise AgentError("ivyea", "已调用工具，结果未确认，请先核对回执", kind="unconfirmed") from exc
+            raise
         except httpx.HTTPError as exc:
-            raise AgentError("ivyea", f"IvyeaAgent 连接中断：{type(exc).__name__} {exc}") from exc
+            raise AgentError("ivyea", "连接中断，请先核对回执", kind="unconfirmed") from exc
+        if not confirmed:
+            raise AgentError("ivyea", "执行未确认成功，请先核对历史或工具回执", kind="unconfirmed")
         from .ivyea_cli import best_report_from_messages as _best_report_from_messages
         from .ivyea_cli import report_from_session as _report_from_session
         candidates = [
@@ -402,12 +420,27 @@ class IvyeaBackend:
             if not structured:
                 report_progress(req.on_progress, "text", line + "\n")
         parser.close()
-        if parser.result_event is not None:
+        result = parser.result_event
+        if result is not None:
+            subtype = result.get("subtype")
+            if result.get("cancelled") or subtype == "cancelled":
+                raise AgentError("ivyea", "任务已取消，请核对已提交的操作", kind="unconfirmed")
+            if result.get("is_error") or result.get("error") or subtype not in (None, "success"):
+                detail = result.get("error") or parser.final_text or run.stderr.strip() or "执行失败"
+                raise AgentError("ivyea", f"IvyeaAgent 任务未确认（{subtype or 'error'}）：{str(detail)[:400]}。"
+                                 "请先核对历史", kind="unconfirmed")
+        if run.returncode not in (0, None):
+            detail = run.stderr.strip()[-300:] or "进程异常结束"
+            raise AgentError("ivyea", f"IvyeaAgent 任务未确认（退出码 {run.returncode}）：{detail}。请先核对历史",
+                             kind="unconfirmed")
+        if result is not None:
             return TaskResult(text=parser.final_text, session_id=parser.session_id, events=parser.events,
                               cost_cny=parser.cost_cny)
+        # 只让旧版纯文本 CLI 回退到原文。中途断开的事件流不能当作业务结果。
         text = "\n".join(raw).strip()
-        if run.returncode not in (0, None) and not text:
-            raise AgentError("ivyea", f"IvyeaAgent 退出码 {run.returncode}：{run.stderr[-300:]}")
+        if structured or parser.saw_json or not text:
+            detail = run.stderr.strip()[-300:] or "缺少完整的任务回执"
+            raise AgentError("ivyea", f"IvyeaAgent 任务未确认：{detail}。请先核对历史", kind="unconfirmed")
         return TaskResult(text=text)
 
     # ── 知识库的家（KnowledgeHome）：实现在 ivyea_knowledge ────────────────

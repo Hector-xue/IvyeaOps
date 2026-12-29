@@ -1,6 +1,7 @@
 """Client bridge from IvyeaOps to the local IvyeaAgent HTTP API."""
 from __future__ import annotations
 
+import http.client
 import json
 import logging
 import hashlib
@@ -185,8 +186,12 @@ def request_json(
         # 4xx 的正文往往就是答复（"有冲突""正在跑"），留给调用方按正常结果处理
         err.payload = body if 400 <= exc.code < 500 else {}
         raise err from exc
-    except (urllib.error.URLError, TimeoutError, socket.timeout, OSError) as exc:
-        raise IvyeaAgentUnavailable(str(exc)) from exc
+    except (urllib.error.URLError, TimeoutError, socket.timeout, OSError, http.client.IncompleteRead) as exc:
+        # 请求可能已在后台执行。只有读取或连接根本未建立时才允许上层拉起服务重试。
+        reason = getattr(exc, "reason", exc)
+        if method not in ("GET", "HEAD") and not isinstance(reason, (ConnectionRefusedError, socket.gaierror)):
+            raise IvyeaAgentError("结果未确认，请先核对回执或历史，不要重复提交") from exc
+        raise IvyeaAgentUnavailable("无法连接本地智能体") from exc
 
 
 def request_stream(
@@ -446,6 +451,8 @@ def upgrade_agent(progress=None) -> dict[str, Any]:
                 logger.debug("progress 失败（旁路，已忽略）", exc_info=True)
 
     _p("preparing", 5)
+    if os.getenv("IVYEA_OPS_IMMUTABLE_IMAGE") == "1":
+        return {"ok": False, "bundled": True, "error": "请重建并替换 IvyeaOps 镜像以更新内置的 IvyeaAgent。"}
     # Frozen build: the agent is bundled into this exe, so it updates *with*
     # IvyeaOps — there's nothing to pip-upgrade. Tell the user to update IvyeaOps.
     if getattr(sys, "frozen", False):
@@ -488,18 +495,27 @@ def upgrade_agent(progress=None) -> dict[str, Any]:
         install = _run_step([py, "-m", "pip", "install", "--no-cache-dir",
                              "--force-reinstall",
                              f"ivyea-agent[feishu] @ git+{repo}@{ref}"], timeout=900.0)
+    # 安装器的输出可能包含成功字样。以退出状态为准，失败时保留现有服务。
+    if install.get("returncode") != 0:
+        _p("error", 100)
+        return {"ok": False, "before": before, "after": _installed_agent_version(py),
+                "install": install, "restart": None, "error": "IvyeaAgent 安装失败，未重启服务。",
+                "note": "请检查安装环境和网络连接后重试。"}
     _p("restarting", 80)
-    _run_step([cli, "self", "service-stop"], timeout=20.0)   # stop old serve
-    restart = start_local_service()                          # start fresh (new code)
-    # Read the *installed* version (reflects the files pip just wrote), not the
-    # serve's /health — the serve restart can lag on Windows and report the old
-    # version, which previously made a real update look like "已是最新".
+    stop = _run_step([cli, "self", "service-stop"], timeout=20.0)
+    if stop.get("returncode") != 0:
+        _p("error", 100)
+        return {"ok": False, "before": before, "after": _installed_agent_version(py),
+                "install": install, "restart": None, "error": "未确认旧服务停止，未启动新服务。",
+                "note": "请检查 IvyeaAgent 服务状态后重试。"}
+    restart = start_local_service()
+    # Windows 的运行中版本可能暂未刷新，优先读安装版本。
     after = _installed_agent_version(py) or agent_version()
-    ok = install.get("returncode") == 0
+    ok = restart.get("ok") is True
     _p("done" if ok else "error", 100)
     return {"ok": ok, "before": before, "after": after, "install": install,
-            "restart": restart,
-            "note": "" if ok else "升级失败，请查看 install.stderr 或在终端手动 pip 升级。"}
+            "restart": restart, "error": "" if ok else "IvyeaAgent 已安装，但服务启动失败。",
+            "note": "" if ok else "请检查 IvyeaAgent 服务状态和启动日志。"}
 
 
 def _agent_is_editable() -> bool:
@@ -515,16 +531,15 @@ def _agent_is_editable() -> bool:
 
 def maybe_sync_agent_on_upgrade() -> None:
     """When IvyeaOps boots on a NEW version, refresh the bundled IvyeaAgent once
-    (best-effort, background). The agent is pip-installed @main at IvyeaOps
-    install time and otherwise never moves with IvyeaOps updates; this keeps them
-    in sync. Skipped for editable/source installs and when auto-start is off."""
+    (best-effort, background). Only a successful update completes this version.
+    Skipped for editable/source installs and when auto-start is off."""
     from app.core import hub_settings
     from app.core.version import app_version
     configured = hub_settings.get("ivyea_agent_auto_start")
     auto = configured if isinstance(configured, bool) else \
         os.getenv("IVYEA_AGENT_AUTO_START", "1").lower() not in {"0", "false", "no"}
     # Frozen build: the agent is bundled and updates with IvyeaOps — nothing to pip.
-    if not auto or _agent_is_editable() or getattr(sys, "frozen", False):
+    if not auto or os.getenv("IVYEA_OPS_IMMUTABLE_IMAGE") == "1" or _agent_is_editable() or getattr(sys, "frozen", False):
         return
     cur = app_version()
     if cur in ("", "dev"):
@@ -540,6 +555,10 @@ def maybe_sync_agent_on_upgrade() -> None:
     def _bg() -> None:
         try:
             res = upgrade_agent()
+            if res.get("ok") is not True:
+                # 保留上次成功记录，下次启动仍可重试。不将安装日志或凭据写入标记。
+                logger.warning("agent auto-sync on %s failed, will retry on next boot", cur)
+                return
             # 原子落盘：write_text 是"先截断再写"，中间那一瞬文件已经存在但内容是空的。
             # 并发的读方（另一次启动、或紧接着的一次调用）此时读到空串会当作"没同步过"
             # 而重跑一遍 pip 安装。先写临时文件再 rename，读方要么看到旧的、要么看到
@@ -563,7 +582,11 @@ def adopt_legacy_brain(status: dict[str, Any]) -> bool:
     from app.core import settings_migrate
     model = (status.get("health") or {}).get("model") if isinstance(status.get("health"), dict) else {}
     model = model if isinstance(model, dict) else {}
-    ready = bool(model.get("model")) and not str(model.get("key_status") or "missing").startswith("missing")
+    # Missing health fields do not prove that the existing model has no key.
+    key_status = model.get("key_status")
+    if not isinstance(key_status, str) or not key_status.strip():
+        return False
+    ready = not key_status.startswith("missing:")
     try:
         if not settings_migrate.adopt_brain(ready):
             return False

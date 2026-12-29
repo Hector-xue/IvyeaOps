@@ -85,7 +85,7 @@
 .login-box button[type=submit]:active:not(:disabled){transform:translateY(1px)}
 .login-box button[type=submit]:disabled{opacity:.4}
 .login-switch{margin-top:20px;font-size:var(--fs-13);color:var(--t3);text-align:center}
-.login-switch a{color:var(--acc);cursor:pointer;font-weight:500;margin-left:2px}
+.login-switch button{padding:0;border:0;background:none;font:inherit;color:var(--acc);cursor:pointer;font-weight:500;margin-left:2px}
 .kg-empty-note{font-size:var(--fs-13);color:var(--t3);padding:6px 0 2px}
 
 /* ── 我的店铺 · 广告 tab 的两段（看板 / 优化建议） ─────────────────────────── */

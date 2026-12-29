@@ -19,9 +19,12 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import time
 from pathlib import Path
 from typing import Any, Dict, List
+
+from app.core.errors import ServiceError
 
 logger = logging.getLogger("ivyea.services.inbox")
 
@@ -50,27 +53,40 @@ def _state_path() -> Path:
     return Path(user_data_dir()) / "inbox_state.json"
 
 
-def _read_ids() -> List[str]:
+def _read_ids(*, for_update: bool = False) -> List[str]:
     try:
         data = json.loads(_state_path().read_text("utf-8"))
         ids = data.get("read") if isinstance(data, dict) else None
-        return [str(x) for x in ids] if isinstance(ids, list) else []
+        if not isinstance(ids, list):
+            raise ValueError("已读标记格式错误")
+        return [str(x) for x in ids]
     except FileNotFoundError:
         return []
-    except Exception:
+    except (OSError, ValueError) as exc:
+        # 展示时容许回退，更新时绝不能把读取失败当作第一条标记。
+        if for_update:
+            raise ServiceError(503, "无法读取已有的已读状态，未保存更新，请稍后重试") from exc
         logger.warning("收件箱已读状态读取失败，按全部未读处理", exc_info=True)
         return []
 
 
 def mark_read(ids: List[str]) -> int:
-    current = _read_ids()
-    seen = set(current)
-    added = [str(i) for i in ids if str(i) and str(i) not in seen]
-    merged = (current + added)[-_READ_CAP:]
     p = _state_path()
-    tmp = p.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps({"read": merged}, ensure_ascii=False), "utf-8")
-    tmp.replace(p)
+    # 两个窗口可能同时提交同一收件箱。锁文件不参与原子替换，覆盖整个读改写过程。
+    with p.with_suffix(".lock").open("a+b") as lock:
+        if os.name == "nt":
+            import msvcrt
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        current = dict.fromkeys(_read_ids(for_update=True))
+        added = dict.fromkeys(i for i in map(str, ids) if i and i not in current)
+        merged = [*current, *added][-_READ_CAP:]
+        tmp = p.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps({"read": merged}, ensure_ascii=False), "utf-8")
+        tmp.replace(p)
     return len(added)
 
 
@@ -121,7 +137,7 @@ def _tickets() -> List[Dict[str, Any]]:
                         "level": "warn" if pending else "info",
                         "title": ("广告结果待核对" if pending else "广告规则已执行") + f" · {t['id']}",
                         "body": t.get("error") or (t.get("intent") or {}).get("rationale", ""),
-                        "ts": _ms(t.get("updated_at")), "link": f"/store?tab=tickets&focus={t['id']}", "sticky": pending})
+                        "ts": _ms(t.get("updated_at")), "link": f"/store?tab=tickets&source=api&focus={t['id']}", "sticky": pending})
             continue
         if t.get("status") != "awaiting_human":
             continue
@@ -135,7 +151,7 @@ def _tickets() -> List[Dict[str, Any]]:
             "title": f"工单等你确认：{what}" + (f" · {target}" if target else ""),
             "body": str(intent.get("rationale") or intent.get("reason") or "")[:140],
             "ts": _ms(t.get("created_at")) or int(time.time() * 1000),
-            "link": f"/store?tab=tickets&focus={t.get('id')}",
+            "link": f"/store?tab=tickets&source=api&focus={t.get('id')}",
             "sticky": True,
             # 哪个自动化环节产生的（auto:neg_cleanup / run:<id> / manual）——自动化页按它数「待人工」
             "source": str(t.get("source") or ""),
@@ -226,20 +242,22 @@ def _schedule_runs(principal: str, is_admin: bool) -> List[Dict[str, Any]]:
     cutoff = time.time() - _RECENT_S
     for task in sc.list_tasks(principal, is_admin):
         for r in sc.list_runs(task["id"], limit=5):
-            # schedules 里的终态只有 done / error / skipped；skipped（预算暂停）不算结果。
-            if r.get("status") not in ("done", "error"):
+            # 取消和跳过不进收件箱；尚未确认的结果单独提醒，不能引导重复提交。
+            labels = {"error": "没跑成", "partial": "部分完成", "pending": "等待回执",
+                      "timeout": "超时", "unknown": "结果未确认"}
+            if r.get("status") != "done" and r.get("status") not in labels:
                 continue
             finished = float(r.get("finished") or 0)
             if finished < cutoff:
                 continue
-            failed = r.get("status") == "error"
+            failed = r.get("status") != "done"
             v = _run_view(r)
             if v["verdict"] == "nodata":
                 continue            # 没数据不是「要你看一眼的事」，自动化页上写着
             out.append({
                 "id": f"run:{r.get('id')}",
                 "kind": "schedule", "level": "warn" if failed or v["verdict"] == "act" else "info",
-                "title": f"{task.get('name')}：{'没跑成' if failed else v['headline'] or '跑完了'}"[:140],
+                "title": f"{task.get('name')}：{labels[r['status']] if failed else v['headline'] or '跑完了'}"[:140],
                 "body": (v["headline"] if failed else f"{v['count']} 条" + (f"，{v['new']} 条是新的" if v["new"] else "") if v["count"] else "")[:160],
                 "ts": _ms(finished),
                 # 模板建的任务在自动化页是一个环节，自己建的在「自定义任务」那条线

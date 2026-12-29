@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import csv
 import logging
+import re
+import stat
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -28,7 +30,7 @@ MAX_ROWS = 40          # 一条结论对应几十行就够看了，再多是在�
 
 
 def _iter_source_rows(path: Path) -> Tuple[List[str], List[List[Any]]]:
-    """读一个源文件，返回 (表头, 行)。csv 与 xlsx 都认。"""
+    """读一个源文件，返回 (表头, 行)。支持 CSV、XLSX、XLSM。"""
     if path.suffix.lower() == ".csv":
         with open(path, encoding="utf-8-sig", newline="") as fh:
             reader = csv.reader(fh)
@@ -88,11 +90,39 @@ def trace(source_paths: List[Path], target: str, *,
     }
 
 
+def _plain_file(path: Path) -> bool:
+    try:
+        info = path.lstat()
+    except OSError:
+        return False
+    return stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+
+
 def trace_ad_audit(job_id: str, target: str) -> Optional[Dict[str, Any]]:
     """广告审计任务的溯源。任务不存在回 None（让路由回 404）。"""
-    from app.services.ad_audit import _job_dir, get_job
-    if not get_job(job_id):
+    from app.services.ad_audit import _job_dir, _read_meta, _source_raw_path
+    if not isinstance(job_id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]+", job_id):
         return None
     jd = _job_dir(job_id)
-    sources = sorted(jd.glob("source_*.csv")) + sorted(jd.glob("source_*.xlsx"))
-    return trace(sources, target)
+    if jd.is_symlink() or not _plain_file(jd / "meta.json"):
+        return None
+    job = _read_meta(job_id)
+    if not isinstance(job, dict) or not job:
+        return None
+
+    # 追加时先落文件再提交清单。和执行器一样按清单顺序取证，排除写入中断留下的文件。
+    extensions = ("csv", "xlsx", "xlsm")
+    declared = job.get("sources")
+    sources = []
+    if declared in (None, []):
+        ext = job.get("file_ext")
+        if ext in extensions:
+            sources.append(jd / f"raw.{ext}")
+    elif isinstance(declared, list):
+        for src in declared:
+            if not isinstance(src, dict) or src.get("file_ext") not in extensions:
+                continue
+            sid = src.get("source_id")
+            if isinstance(sid, str) and re.fullmatch(r"[a-zA-Z0-9_-]+", sid):
+                sources.append(_source_raw_path(job_id, src))
+    return trace([p for p in sources if _plain_file(p)], target)

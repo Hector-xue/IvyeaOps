@@ -138,6 +138,8 @@ def render(p: Dict[str, Any], kw: str, site: str, cur: str, pos: Dict[str, Any],
         ]),
         D.note(f"产品没有 {'、'.join(lacks[:5])}：含这些功能的 {n_conflict} 个词已挡掉并进了否定词。", "brand") if lacks and n_conflict else None,
         D.note("这份策略没有按产品属性逐词核对过（见「产品画像」），上线前请人工过一遍关键词。", "bad") if not checked else None,
+        D.stats([D.stat("领星店铺搜索词", "未使用" if st.get("error") else "仅供复核", st["notice"], "warn")],
+                cols=1) if st.get("notice") else None,
         D.note(f"打法：{strategy}", "brand"),
         D.note(f"按售价 {C.amt(price, cur)}、目标 ACoS {p.get('target_acos'):g}% 算，{over} 个词的推荐出价超过可承受线 1.5 倍。"
                f"表里和批量表里这些词都按可承受线出价，位置会靠后"
@@ -152,6 +154,13 @@ def render(p: Dict[str, Any], kw: str, site: str, cur: str, pos: Dict[str, Any],
                     D.cell("开广告当天就加上，挡掉无效点击", tone="muted")]],
                 num=[2], sheet="分组概览"),
     ], key="verdict"))
+
+    if st.get("review"):
+        secs.append(D.section("领星店铺搜索词复核", [
+            D.table(["搜索词", "点击", "归因订单", "花费", "归因销售额", "币种"],
+                    [[r["query"], r["clicks"], r["orders"], r["cost"], r["sales"], st["currency"]]
+                     for r in st["review"]], num=[1, 2, 3, 4], sheet="店铺搜索词复核")
+        ], key="store_terms", desc=st["notice"]))
 
     if listing is not None or profile is not None:
         secs.append(_profile_section(prof, themes, listing or {}, bench))
@@ -268,6 +277,7 @@ def render(p: Dict[str, Any], kw: str, site: str, cur: str, pos: Dict[str, Any],
         "否定词": [f"{n['keyword']}（{n['match']}：{n['reason']}）" for n in plan["negatives"][:20]],
         "没放进分组也不否定": [r["keyword"] for r in (plan.get("adjacent") or [])[:10]],
         "领星真实数据天数": st.get("days") or 0,
+        **({"领星搜索词核对": st["notice"]} if st.get("notice") else {}),
         "附加数据源": {r["label"]: len(r["rows"]) for r in extra_results},
         "出价规则": ("按售价 × 转化率 × 目标 ACoS 压线" if p.get("price") and p.get("target_acos") else "数据源推荐出价") +
                 f"；广泛组 × {BROAD_BID_FACTOR:g}",

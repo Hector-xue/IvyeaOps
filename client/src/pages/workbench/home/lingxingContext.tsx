@@ -31,6 +31,8 @@ export type WarehouseContext = {
   updated: () => void;
   builtin: boolean;
   ready: boolean;
+  historyOnly?: boolean;
+  historyReason?: import("../../../api/dataSources").HistoryReason;
   login: ReactNode;
   listing: ReactNode;
 };

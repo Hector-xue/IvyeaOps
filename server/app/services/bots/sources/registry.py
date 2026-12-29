@@ -6,8 +6,9 @@ from typing import Optional
 from .base import Adapter
 from .feishu_bitable import BitableAdapter
 from .github import GitHubAdapter
+from .operations import OperationsAdapter
 
-ADAPTERS: dict[str, Adapter] = {a.kind: a for a in (GitHubAdapter(), BitableAdapter())}
+ADAPTERS: dict[str, Adapter] = {a.kind: a for a in (OperationsAdapter(), BitableAdapter(), GitHubAdapter())}
 
 
 def get(kind: str) -> Optional[Adapter]:

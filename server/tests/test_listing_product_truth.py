@@ -77,6 +77,7 @@ def test_reference_roles_are_spelled_out_for_the_image_model():
 
 
 def test_provider_that_rejects_many_refs_falls_back_to_two(monkeypatch):
+    monkeypatch.setattr(I._im, "source", lambda: "api")
     sent: list[list[str]] = []
 
     async def materialise(urls):

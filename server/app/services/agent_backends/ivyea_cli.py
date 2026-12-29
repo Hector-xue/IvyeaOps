@@ -125,7 +125,7 @@ class StreamJsonParser:
             self.saw_json = True
             for block in (ev.get("message") or {}).get("content") or []:
                 if block.get("type") == "tool_use":
-                    self.events.append({"type": "tool_use", "name": block.get("name") or "",
+                    self.events.append({"type": "tool_use", "id": block.get("id") or "", "name": block.get("name") or "",
                                         "input": block.get("input") or {}})
                     self.progress = f"正在调用 {block.get('name') or '工具'}…"
                 elif block.get("type") == "text" and (block.get("text") or "").strip():

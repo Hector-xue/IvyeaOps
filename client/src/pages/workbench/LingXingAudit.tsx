@@ -7,8 +7,8 @@ const STATUS_COLOR: Record<string, string> = {
   ok: "var(--acc)", denied: "var(--t3)", blocked: "var(--red)", error: "var(--red)",
 };
 
-const STATUS_ZH: Record<string, string> = { ok: "成功", denied: "被拒", blocked: "被拦截", error: "出错" };
-const STATUS_TONE: Record<string, string> = { ok: "good", denied: "warn", blocked: "warn", error: "bad" };
+const STATUS_ZH: Record<string, string> = { ok: "成功", received: "已返回", denied: "被拒", blocked: "被拦截", error: "出错" };
+const STATUS_TONE: Record<string, string> = { ok: "good", received: "warn", denied: "warn", blocked: "warn", error: "bad" };
 
 export default function LingXingAudit() {
   const [rows, setRows] = useState<any[]>([]);
@@ -45,13 +45,13 @@ export default function LingXingAudit() {
       <div className="lxd-audit-bar">
         <div className="dsx-seg" role="tablist">
           <button className={filter === "" ? "on" : ""} onClick={() => setFilter("")}>全部 <span className="dsx-seg-n">{rows.length}</span></button>
-          {["ok", "denied", "blocked", "error"].map((st) => (
+          {["ok", "received", "denied", "blocked", "error"].map((st) => (
             <button key={st} className={filter === st ? "on" : ""} onClick={() => setFilter(filter === st ? "" : st)}>
               {STATUS_ZH[st]} <span className="dsx-seg-n">{counts[st] || 0}</span>
             </button>
           ))}
         </div>
-        <span className="lxd-audit-hint">读、写和探针的每一次调用都记在这里，每 8 秒自动刷新</span>
+        <span className="lxd-audit-hint">调用日志每 8 秒刷新，写入结果请核对工单</span>
         <Btn onClick={load}>刷新</Btn>
       </div>
 

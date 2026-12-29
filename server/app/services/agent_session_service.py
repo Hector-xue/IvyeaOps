@@ -25,6 +25,7 @@ from pathlib import Path
 from threading import Lock
 from typing import Any
 
+from app.core.db_migrations import apply_migrations, checked_connect
 from app.core.config import settings
 
 DB_PATH = Path(
@@ -60,7 +61,7 @@ def _ulid() -> str:
 
 def _connect() -> sqlite3.Connection:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH, isolation_level=None, timeout=10.0)
+    conn = checked_connect(DB_PATH, len(_MIGRATIONS), isolation_level=None, timeout=10.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
@@ -151,7 +152,6 @@ def init_db() -> None:
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(agent_sessions)").fetchall()}
         if "resume_target" not in cols:
             conn.execute("ALTER TABLE agent_sessions ADD COLUMN resume_target TEXT")
-        from app.core.db_migrations import apply_migrations
         apply_migrations(conn, _MIGRATIONS)
         if "meta_json" not in cols:
             conn.execute("ALTER TABLE agent_sessions ADD COLUMN meta_json TEXT NOT NULL DEFAULT '{}'")

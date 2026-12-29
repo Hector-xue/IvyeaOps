@@ -3,12 +3,13 @@
  * 全部工作单（卡片：进度环、此刻在做的那一步、等你几件）· 右边「此刻」每家 Bot 在干什么（分身挂在它的引擎下面）·
  * 自动触发（定时 / Webhook / 飞书）。各家额度不在这页放：右下角的额度浮标全站都有，点开就是完整的那份。
  * 右栏「此刻」钉在页头下面、自己滚（useStickySide），不跟着中间一起滚出一片空白。
- * 页签（ADR-0084）：工作单 · 巡视 · 任务来源 · 群聊讨论；「此刻」每家 Bot 可以看它记下的、和它对话。
+ * 经营建单与外部派单在自动化管理，原入口跳转到相应规则。
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { Button, Card, EmptyState, MetaItem, Notice, PageHeader, Pill, Switch } from "../../components/ds";
 import Icon from "../../components/Icon";
+import ImageAction from "../../components/ImageAction";
 import EffortPicker from "../../components/console/EffortPicker";
 import { createMission, type Attachment, type Bot, type MissionSummary } from "../../api/bots";
 import { botHomeUrl, openBotHome } from "../../api/botsExtras";
@@ -24,7 +25,6 @@ import MemoryDialog from "./MemoryDialog";
 import PatrolPanel from "./PatrolPanel";
 import PersonaDialog from "./PersonaDialog";
 import Ring from "./Ring";
-import SourcesPanel from "./SourcesPanel";
 import TriggersPanel from "./TriggersPanel";
 import { MISSION_STATUS, ago, duration, isActive } from "./labels";
 import { botState, rosterTree } from "./rosterOrder";
@@ -102,7 +102,7 @@ function Composer({ roster }: { roster: Bot[] }) {
   };
 
   return (
-    <Card className="bx-composer" title="说一个目标" desc="拆成任务卡，派给各家智能体和程序；做完互相验收，最后给你汇报。打 @ 点名谁来做。">
+    <Card className="bx-composer" title="说一个目标" actions={<ImageAction prompt={goal}/>} desc="拆成任务卡，派给各家智能体和程序。打 @ 点名谁来做，单独出图可用 AI 作图。">
       <MentionInput
         ref={ref}
         className="bw-goal"
@@ -330,6 +330,7 @@ export default function BotsHome() {
     };
   }, [missions, roster]);
 
+  if (tab === "sources") return <Navigate to="/automation?tab=rules" replace />;
   return (
     <div className="bx-page dsx-enter bw-home-page" ref={home}>
       <PageHeader
@@ -346,7 +347,6 @@ export default function BotsHome() {
           { key: "work", label: "工作单", badge: stats.needs || undefined },
           ...(role === "admin" ? [{ key: "employees" as const, label: "数字员工" }] : []),
           { key: "patrol", label: "巡视" },
-          { key: "sources", label: "任务来源" },
           { key: "discuss", label: "群聊讨论" },
         ]}
         tab={tab}
@@ -358,8 +358,8 @@ export default function BotsHome() {
           {tab === "work" && (
             <>
               <Composer roster={roster || []} />
-              <Card title="工作单" flush>
-                {missions ? <MissionGrid items={missions} /> : <div className="bx-loading">读取中…</div>}
+              <Card title="工作单" flush actions={<Link className="bx-link" to="/automation?tab=rules">自动建单 ↗</Link>}>
+                {missions ? <MissionGrid items={missions} /> : err ? null : <div className="bx-loading">读取中…</div>}
               </Card>
               <div id="bot-triggers"><TriggersPanel /></div>
             </>
@@ -367,12 +367,11 @@ export default function BotsHome() {
           {tab === "employees" && <Employees report={params.get("report") || ""} items={missions || []}
             roster={roster} onDiscuss={ids => setTab("discuss", ids)} onWork={() => setTab("work")} />}
           {tab === "patrol" && <PatrolPanel roster={roster || []} focus={params.get("s") || ""} />}
-          {tab === "sources" && <SourcesPanel />}
           {tab === "discuss" && <DiscussPanel roster={roster || []} participants={participants} />}
         </div>
         <aside ref={side} className="bx-home-side">
           <Card title="此刻" desc="点正在进行的任务，查看进度">
-            {roster ? <BotWall roster={roster} isAdmin={role === "admin"} onPersona={setPersona} onMemory={setMemBot} /> : <div className="bx-loading">读取中…</div>}
+            {roster ? <BotWall roster={roster} isAdmin={role === "admin"} onPersona={setPersona} onMemory={setMemBot} /> : err ? null : <div className="bx-loading">读取中…</div>}
           </Card>
         </aside>
       </div>

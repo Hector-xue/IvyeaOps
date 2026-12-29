@@ -158,7 +158,9 @@ function interpAt(raw: { x: number; y: number; v: number }[], x: number) {
   return { v: pts[n - 1].v, y: pts[n - 1].y };
 }
 
-export default function TrendChart({ series, height: heightProp = 220, legend = true, axisFmt, fill, kind = "line" }: {
+export default function TrendChart({ series, height: heightProp = 220, legend = true, axisFmt, fill, kind = "line", singlePeriodBars, observedDays }: {
+  /** 明确日历的稀疏观测。缺失日期留空，禁用跨缺口连线、悬停插值和全零示意柱。 */
+  observedDays?: string[];
   series: TrendSeries[]; height?: number;
   /** 撑满父容器的高度（指标面板里，左列多高图就多高）。height 当最小值。 */
   fill?: boolean;
@@ -168,6 +170,8 @@ export default function TrendChart({ series, height: heightProp = 220, legend = 
   axisFmt?: (n: number) => string;
   /** 第一条实线系列画成柱还是线。累计量（金额、件数）用柱，比率 / 单价用线。 */
   kind?: "line" | "bar";
+  /** 一个周期只有一个观测值时，按系列并排显示带数值的柱。 */
+  singlePeriodBars?: boolean;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   // 渐变 ID 必须每个图表实例唯一：同一页好几张图时都叫 tcg0，后面的图会全部引用到
@@ -201,13 +205,14 @@ export default function TrendChart({ series, height: heightProp = 220, legend = 
   }, [series]);
 
   const days = useMemo(() => {
-    const set = new Set<string>();
+    const set = new Set<string>(observedDays);
     for (const s of colored) for (const p of s.points) set.add(p.day);
     return [...set].sort();
-  }, [colored]);
+  }, [colored, observedDays]);
 
-  const R = 12, T = 10, B = 26;
   const n = days.length;
+  const grouped = singlePeriodBars && n === 1;
+  const R = 12, T = grouped ? 25 : 10, B = 26;
   const dayIndex = new Map(days.map((d, i) => [d, i]));
 
   const all = colored.flatMap((s) => s.points.map((p) => p.value)).filter((v) => Number.isFinite(v));
@@ -230,7 +235,7 @@ export default function TrendChart({ series, height: heightProp = 220, legend = 
   // 窄到连 2px 柱都放不下（一年按天看）就退回成线 —— 糊成一片的柱比线更难读。
   const slot = n > 0 ? PW / n : PW;
   const barW = Math.min(20, slot - Math.max(2, slot * 0.45));
-  const asBar = (kind === "bar" || allZero) && n > 0 && slot - 2 >= 2;
+  const asBar = (grouped || kind === "bar" || allZero) && n > 0 && slot - 2 >= 2;
   const xAt = (i: number) => (asBar ? L + slot * (i + 0.5) : n <= 1 ? L + PW / 2 : L + (i / (n - 1)) * PW);
   const barIdx = asBar ? colored.findIndex((s) => !s.dashed) : -1;
 
@@ -248,7 +253,7 @@ export default function TrendChart({ series, height: heightProp = 220, legend = 
 
   const onMove = (clientX: number) => {
     const el = wrapRef.current;
-    if (!el || n === 0 || allZero) return;
+    if (!el || n === 0 || (allZero && !observedDays) || grouped) return;
     const rect = el.getBoundingClientRect();
     const px = ((clientX - rect.left) / rect.width) * w;
     const i = asBar ? Math.floor((px - L) / slot) : Math.round(((px - L) / PW) * (n - 1));
@@ -272,7 +277,7 @@ export default function TrendChart({ series, height: heightProp = 220, legend = 
           ))}
         </div>
       )}
-      {n === 0 ? (
+      {n === 0 || !all.length ? (
         <div className="lc-empty">暂无数据</div>
       ) : (
         <svg width="100%" height={height} viewBox={`0 0 ${w} ${height}`} className="lc-svg"
@@ -301,7 +306,7 @@ export default function TrendChart({ series, height: heightProp = 220, legend = 
 
           {/* 整段全是 0（多半是还没同步到数据）：一排家族色的浅色占位柱，形状固定、明显不是真数据，
               中间一行字说清楚。比一片空网格 + 一条贴底的线好认，也不会被读成「一直是零在波动」。 */}
-          {allZero && (() => {
+          {allZero && !grouped && !observedDays && (() => {
             const gs = slot, gw = Math.max(2, Math.min(20, gs - Math.max(2, gs * 0.45)));
             const tone = colored.find((x) => !x.dashed)?.color || seriesColor(0);
             return (
@@ -320,8 +325,24 @@ export default function TrendChart({ series, height: heightProp = 220, legend = 
             <rect x={L + slot * hover} y={T} width={slot} height={PH} className="lc-band" />
           )}
 
-          {!allZero && rendered.map(({ s, si, pts }) => {
+          {(grouped || !allZero || observedDays) && rendered.map(({ s, si, pts }) => {
             if (pts.length === 0) return null;
+            if (grouped) {
+              const p = pts[0];
+              const step = Math.min(112, PW / rendered.length);
+              const center = p.x + (si - (rendered.length - 1) / 2) * step;
+              const width = Math.min(46, step * .46);
+              const label = p.v.toLocaleString("zh-CN", {maximumFractionDigits: 2});
+              return <g key={si} className="lc-observation">
+                <title>{s.name} · {p.day} · {label}</title>
+                <path d={barPath(center - width / 2, width, y0, p.y) || ""} style={{fill: s.color}} />
+                <text x={center} y={Math.min(y0, p.y) - 8} textAnchor="middle" fontSize={13} fontWeight={600}
+                  style={{fill: "var(--x-ink)"}}>{label.length * 8 > step ? sn(p.v) : label}</text>
+              </g>;
+            }
+            if (singlePeriodBars && pts.length === 1) {
+              return <circle key={si} cx={pts[0].x} cy={pts[0].y} r={4} style={{fill: s.color}} />;
+            }
             if (si === barIdx) {
               return (
                 <g key={si} className="lc-bars">
@@ -340,6 +361,18 @@ export default function TrendChart({ series, height: heightProp = 220, legend = 
                   })}
                 </g>
               );
+            }
+            if (observedDays && (pts.length < days.length || pts.length === 1)) {
+              const runs: (typeof pts)[] = [];
+              pts.forEach((p, i) => {
+                if (!i || dayIndex.get(p.day)! !== dayIndex.get(pts[i-1].day)! + 1) runs.push([]);
+                runs[runs.length - 1].push(p);
+              });
+              return <g key={si}>{runs.map(run => run.length === 1 ?
+                <circle key={run[0].day} cx={run[0].x} cy={run[0].y} r={3} style={{fill:s.color}}/> :
+                <path key={run[0].day} d={smoothPath(run)} fill="none" style={{stroke:s.color}}
+                  strokeWidth={s.dashed ? 1.75 : 2} strokeDasharray={s.dashed ? "4 4" : undefined}/>
+              )}</g>;
             }
             const line = smoothPath(pts);
             const showArea = !asBar && (s.area ?? si === 0) && !s.dashed && pts.length > 1;
@@ -364,12 +397,12 @@ export default function TrendChart({ series, height: heightProp = 220, legend = 
             );
           })()}
 
-          {hover != null && (
+          {hover != null && !grouped && (
             <g>
               {!asBar && <line x1={hoverX} x2={hoverX} y1={T} y2={T + PH} className="lc-cross" />}
               {rendered.map(({ s, si, pts }) => {
                 if (si === barIdx) return null;
-                const ip = interpAt(pts, hoverX);
+                const ip = observedDays ? pts.find(p => p.day === hoverDay) : interpAt(pts, hoverX);
                 return ip ? <circle key={si} cx={hoverX} cy={ip.y} r="4" style={{ fill: s.color, stroke: "var(--ds-card, #fff)" }} strokeWidth="2" /> : null;
               })}
             </g>
@@ -385,14 +418,15 @@ export default function TrendChart({ series, height: heightProp = 220, legend = 
           ))}
         </svg>
       )}
-      {n > 0 && allZero && <div className="lc-zero-note">这段时间的数值都是 0</div>}
+      {n > 0 && all.length > 0 && allZero && !grouped &&
+        <div className="lc-zero-note">{observedDays ? "已有记录的数值均为 0" : "这段时间的数值都是 0"}</div>}
 
-      {hover != null && hoverDay && (
+      {!grouped && hover != null && hoverDay && (
         <div className="trendc-tip" style={{ left: `${tipLeftPct}%`, transform: `translateX(${tipLeftPct > 60 ? "calc(-100% - 12px)" : "12px"})` }}>
           <div className="trendc-tip-date">{hoverDay}{weekday(hoverDay) ? ` 周${weekday(hoverDay)}` : ""}</div>
           {rendered.map(({ s, si, pts }) => {
             const exact = pts.find((p) => p.day === hoverDay);
-            const ip = si === barIdx ? (exact ? { v: exact.v } : null) : interpAt(pts, hoverX);
+            const ip = observedDays || si === barIdx ? exact : interpAt(pts, hoverX);
             const neg = !!ip && ip.v < 0 && s.signed !== false && si === barIdx;
             return (
               <div key={si} className="trendc-tip-row">
@@ -413,19 +447,20 @@ export default function TrendChart({ series, height: heightProp = 220, legend = 
  * 两个量纲不同的指标：并排两张小图，各自一条 Y 轴（代替双轴图）。
  * 窄屏自动上下排。
  */
-export function TrendPair({ left, right, height = 200 }: {
+export function TrendPair({ left, right, height = 200, singlePeriodBars }: {
+  singlePeriodBars?: boolean;
   left: { title: string; series: TrendSeries[] };
   right: { title: string; series: TrendSeries[] };
   height?: number;
 }) {
   return (
-    <div className="trend-pair">
+    <div className="trend-pair" data-fab-clear>
       {[left, right].map((c, i) => (
         <div key={i} className="trend-pair-cell">
           <div className="trend-pair-title">{c.title}</div>
           {/* 单系列小图一律用第一系列色（两张图画的是不同指标，不需要用颜色区分身份）；
               多系列时右图从第二色起排，避免和左图的主线同色被误读成同一个东西。 */}
-          <TrendChart series={c.series.map((s, k) => ({ ...s, color: s.color || seriesColor(c.series.length === 1 ? 0 : i === 0 ? k : k + 1) }))} height={height} />
+          <TrendChart singlePeriodBars={singlePeriodBars} series={c.series.map((s, k) => ({ ...s, color: s.color || seriesColor(c.series.length === 1 ? 0 : i === 0 ? k : k + 1) }))} height={height} />
         </div>
       ))}
     </div>

@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import threading
 import time
 from datetime import datetime
@@ -40,7 +41,29 @@ def limit_usd() -> float:
 
 
 def _month_key() -> str:
-    return datetime.now().strftime("%Y-%m")
+    from app.services.token_usage import _LOCAL_TZ
+    return datetime.now(_LOCAL_TZ).strftime("%Y-%m")
+
+
+def _cached_usage(month):
+    from app.services.token_usage import _LOCAL_TZ
+    with _lock:
+        at, value = _cache["at"], _cache["value"]
+    if value is None or datetime.fromtimestamp(at, _LOCAL_TZ).strftime("%Y-%m") != month:
+        return None, None
+    return value, max(0.0, time.time() - at)
+
+
+def _usage(cached):
+    month = _month_key()
+    if cached:
+        value, age = _cached_usage(month)
+        if age is None or age >= _TTL_SECONDS:
+            _refresh_async()
+        return month, value, age
+    value = _compute()
+    current = _month_key()
+    return current, value if month == current else None, 0
 
 
 def month_spend_usd(*, cached: bool = False) -> Optional[float]:
@@ -50,35 +73,23 @@ def month_spend_usd(*, cached: bool = False) -> Optional[float]:
     ``cached=True`` 时只读缓存：**没有就返回 None，绝不现场开算**。顶栏走这条，
     它宁可先显示占位符，也不能因为一个装饰性的数字把请求卡 9 秒。
     """
-    if cached:
-        with _lock:
-            fresh = time.time() - _cache["at"] < _TTL_SECONDS
-            value = _cache["value"]
-        if not fresh:
-            _refresh_async()
-        return None if value is None else value["cost_usd"]
-    return _compute()["cost_usd"]
+    _, value, _ = _usage(cached)
+    # 现算的单值旧调用保留无数据时 0.0 的约定；对外状态另有 known。
+    if value is None:
+        return None if cached else 0.0
+    return value["cost_usd"]
 
 
 def month_tokens(*, cached: bool = True) -> Optional[float]:
-    """本月 token 总量。顶栏显示的是这个 —— 见 status() 里的说明。"""
-    if cached:
-        with _lock:
-            fresh = time.time() - _cache["at"] < _TTL_SECONDS
-            value = _cache["value"]
-        if not fresh:
-            _refresh_async()
-        return None if value is None else value["total_tokens"]
-    return _compute()["total_tokens"]
+    """本月 token 总量，缓存不得跨月使用。"""
+    _, value, _ = _usage(cached)
+    if value is None:
+        return None if cached else 0.0
+    return value["total_tokens"]
 
 
 def cache_age_seconds() -> Optional[float]:
-    """缓存里的数是多久以前的。界面要如实标出来 —— 一个不说明新鲜度的金额，
-    用户没法判断该不该信它。"""
-    with _lock:
-        if _cache["value"] is None:
-            return None
-        return time.time() - _cache["at"]
+    return _cached_usage(_month_key())[1]
 
 
 def _refresh_async() -> None:
@@ -93,8 +104,14 @@ def _refresh_async() -> None:
     def _run() -> None:
         global _refreshing
         try:
+            month = _month_key()
             value = _compute()
+            if value is None:
+                return
             with _lock:
+                # 午夜开始前的慢扫描不得发布到下一月。
+                if month != _month_key():
+                    return
                 _cache["value"] = value
                 _cache["at"] = time.time()
         except Exception as exc:  # noqa: BLE001
@@ -106,20 +123,26 @@ def _refresh_async() -> None:
     threading.Thread(target=_run, name="budget-refresh", daemon=True).start()
 
 
-def _compute() -> Dict[str, float]:
+def _compute() -> Optional[Dict[str, float]]:
     """本月的花费与 token 量。**一次聚合同时取两个** —— 它们出自同一份数据，
     分两次算不但慢一倍，还会因为两次扫描之间又跑了任务而对不上。"""
     out = {"cost_usd": 0.0, "total_tokens": 0.0}
     try:
         from app.services import token_report
         data = token_report.summary()
-        for row in (data.get("monthly") or []):
+        if not isinstance(data.get("monthly"), list):
+            return None
+        for row in data["monthly"]:
             if row.get("month") == _month_key():
-                out["cost_usd"] = float(row.get("cost_usd") or 0)
-                out["total_tokens"] = float(row.get("total_tokens") or 0)
+                for key in out:
+                    value = float(row[key])
+                    if not math.isfinite(value) or value < 0:
+                        return None
+                    out[key] = value
                 break
     except Exception as exc:  # noqa: BLE001 — 取不到就当没超，不能因此报错
         logger.warning("读取本月用量失败：%s", exc)
+        return None
     return out
 
 
@@ -130,9 +153,9 @@ WARN_RATIO = 0.8
 
 def status(*, cached: bool = False) -> Dict[str, Any]:
     limit = limit_usd()
-    spend = month_spend_usd(cached=cached)
-    known = spend is not None
-    spend = spend or 0.0
+    month, value, age = _usage(cached)
+    known = value is not None
+    spend = value["cost_usd"] if known else 0.0
     ratio = (spend / limit) if limit > 0 else 0.0
     level = "ok"
     if limit > 0 and known:
@@ -141,20 +164,20 @@ def status(*, cached: bool = False) -> Dict[str, Any]:
         elif ratio >= WARN_RATIO:
             level = "warn"
     return {
-        "month": _month_key(),
+        "month": month,
         "limit_usd": limit,
         "spend_usd": round(spend, 2),
         # **顶栏显示的是 token，不是金额。** 金额是按公开价目表折算的估算值，
         # 天天挂在眼前容易被当成账单；token 是实打实计出来的量，没有这层歧义。
         # 金额仍然保留 —— 预算告警要用它，设置页也要显示。
-        "total_tokens": int(month_tokens(cached=cached) or 0),
+        "total_tokens": int(value["total_tokens"]) if known else 0,
         "ratio": round(ratio, 3),
         "level": level,                       # ok | warn | exceeded
         "exceeded": level == "exceeded",
         "enabled": limit > 0,
         # 界面要能如实说"这是几分钟前的数" —— 一个不标新鲜度的数字没法被信任。
         "known": known,
-        "age_seconds": round(cache_age_seconds() or 0) if cached else 0,
+        "age_seconds": round(age or 0),
     }
 
 

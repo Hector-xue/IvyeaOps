@@ -469,6 +469,8 @@ def test_plan_image_set_structured(monkeypatch):
         assert res["plan"]["planning_mode"] == "adaptive_direct_text"
         assert res["plan"]["template_images"] == []
         assert "PRODUCT VISUAL IDENTITY" in captured["prompt"]
+        assert "DRAFT LISTING COPY" in captured["prompt"]
+        assert "APPROVED LISTING COPY" not in captured["prompt"]
         assert "STRUCTURED LAYOUT BLUEPRINTS" not in captured["prompt"]
         assert "RECOMMENDED NARRATIVE SKELETON" in captured["prompt"]
         assert "product_presence" in captured["prompt"]

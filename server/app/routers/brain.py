@@ -112,7 +112,7 @@ async def upload_knowledge(
 
 @router.get("/uploads")
 def uploads(limit: int = Query(50, ge=1, le=100)) -> dict[str, Any]:
-    return _handle(bc.list_uploads, limit)
+    return _svc.recent_uploads(limit)
 
 
 @router.post("/ingest/text")

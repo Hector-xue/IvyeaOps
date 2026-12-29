@@ -21,6 +21,12 @@ class ReadUnavailable(ServiceError):
         self.stage = stage
 
 
+def ensure_sprite_result(page):
+    # A failed search may leave an older table visible. Never forward page text.
+    if page.locator(".el-message--error:visible, .el-alert--error:visible").count():
+        raise ReadUnavailable(409, "卖家精灵网页提示错误，已停止读取并保留原有数据", "business")
+
+
 def _sprite_guard(page, target, site, *, selecting=False):
     from ivyea_agent.desk.member import browser, mapping
 
@@ -31,6 +37,8 @@ def _sprite_guard(page, target, site, *, selecting=False):
     guest = page.get_by_text("未登录", exact=True).first.is_visible()
     if guest and not selecting:
         raise ServiceError(409, "卖家精灵要求登录，请在「我的账号」重新授权")
+    if not guest:
+        ensure_sprite_result(page)
     return guest
 
 

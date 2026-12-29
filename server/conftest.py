@@ -31,6 +31,12 @@ import pytest
 # 自己显式 configure 到 tmp_path。
 os.environ.setdefault("IVYEA_OPS_LOG_FILE", "0")
 
+# 托管测试机用临时上下文实跑隔离网页。自托管机器仍需显式启用。
+# 缺 Chrome 时让测试暴露错误，不能将未执行的会员用例计为成功。
+if os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted":
+    os.environ.setdefault("IVYEA_TEST_BROWSER", "1")
+
+
 # 第三件同类的事：`ensure_studio_dirs()` 会把**仓库自带的技能**播种进 SKILLS_ROOT。
 # 于是每个把 SKILLS_ROOT 指向 tmp 目录、再自己造几个技能的测试，实际看到的是
 # "自己造的 + 自带的"，断言"应该有 3 个"就永远拿到 7 个。指向一个空目录让播种

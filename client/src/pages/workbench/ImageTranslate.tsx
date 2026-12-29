@@ -1,3 +1,4 @@
+import { ImageNotice, useImageStatus } from "../../components/ImageSource";
 import Icon from "../../components/Icon";
 import { Button, EmptyState, MetaItem, Notice, PageHeader } from "../../components/ds";
 import { FLAG_URL } from "../../lib/marketplaces";
@@ -28,6 +29,7 @@ const SOURCE_BADGE: Record<string, string> = { upload: "上传", listing: "Listi
 const stripFlagEmoji = (label: string) => label.replace(/[\u{1F1E6}-\u{1F1FF}]/gu, "").trim();
 
 export default function ImageTranslate() {
+  const drawing = useImageStatus();
   const [langs, setLangs] = useState<Lang[]>([]);
   const [workspace, setWorkspace] = useState<Img[]>([]);
   const [folders, setFolders] = useState<Folder[]>([]);
@@ -44,6 +46,7 @@ export default function ImageTranslate() {
   const [dragId, setDragId] = useState<string>("");
   const [dropKey, setDropKey] = useState<string>("");
   const fileRef = useRef<HTMLInputElement>(null);
+  const controlsRef = useRef<HTMLDivElement>(null);
 
   const langOf = (code: string) => langs.find((l) => l.code === code);
 
@@ -141,29 +144,38 @@ export default function ImageTranslate() {
     } catch { /* ignore */ }
   }
 
-  // ── Batch translate (one request per source image, languages parallel within) ──
+  // 内置生图按语言逐张请求，已成功的结果在中断后也可查看。
   async function onTranslate() {
     const sources = Array.from(selectedIds);
-    if (sources.length === 0 || picked.size === 0) return;
+    if (!drawing.info?.image_ready || sources.length === 0 || picked.size === 0) return;
+    const route = drawing.info.image_source;
     setTranslating(true); setBatches([]); setMsg(""); setProgress({ done: 0, total: sources.length });
     const langArr = Array.from(picked);
     const acc: BatchGroup[] = [];
-    for (let i = 0; i < sources.length; i++) {
+    let stopped = "";
+    for (let i = 0; i < sources.length && !stopped; i++) {
       const sid = sources[i];
       const src = workspace.find((w) => w.id === sid);
-      try {
-        const res = await translateImage(sid, langArr);
-        acc.push({ sourceId: sid, sourceUrl: src?.url || "", results: res });
-      } catch (e: any) {
-        acc.push({ sourceId: sid, sourceUrl: src?.url || "", results: langArr.map((c) => ({ code: c, error: errText(e, "失败") })) });
+      const results: TResult[] = [];
+      const requests = route === "agent" ? langArr.map(code => [code]) : [langArr];
+      for (const codes of requests) {
+        try {
+          results.push(...await translateImage(sid, codes, route));
+        } catch (e: any) {
+          const error = errText(e, "翻译失败");
+          results.push(...codes.map(code => ({code, error})));
+          if (route === "agent" || [409, 429].includes(e.response?.status)) stopped = error;
+        }
+        setBatches([...acc, { sourceId: sid, sourceUrl: src?.url || "", results: [...results] }]);
+        if (stopped) break;
       }
-      setBatches([...acc]);
+      acc.push({ sourceId: sid, sourceUrl: src?.url || "", results });
       setProgress({ done: i + 1, total: sources.length });
     }
     await Promise.all([refreshWorkspace(), refreshFolders()]);
     const ok = acc.reduce((s, g) => s + g.results.filter((r) => r.url).length, 0);
     const tot = sources.length * langArr.length;
-    setMsg(`完成：${ok}/${tot} 张生成成功（${sources.length} 源图 × ${langArr.length} 语言）`);
+    setMsg(stopped ? `已停止，成功 ${ok}/${tot} 张。${stopped}` : `完成 ${ok}/${tot} 张（${sources.length} 源图 × ${langArr.length} 语言）`);
     setTranslating(false); setProgress(null);
   }
 
@@ -192,13 +204,14 @@ export default function ImageTranslate() {
 
   return (
     <div className="image-translate-page itx dsx-enter">
-      <PageHeader title="图片翻译" meta={<MetaItem>一套图翻成多个站点的语言，产品、版式和配色不变</MetaItem>} />
+      <PageHeader title="图片翻译" meta={<MetaItem>多站点图片翻译，保留原图版式和配色</MetaItem>} />
+      <ImageNotice {...drawing}/>
 
       <div className="image-translate-layout itx-layout">
         {/* ── 图片工作区 ── */}
-        <div className="dsx-card itx-panel">
+        <div className="dsx-card itx-panel image-translate-workspace">
           <div className="itx-head">
-            <div><h2>图片工作区</h2><p>点选要翻译的源图，可以多选</p></div>
+            <div><h2>图片工作区</h2><p>点选源图，可多选</p></div>
             <Button icon="plus" disabled={uploading} onClick={() => fileRef.current?.click()}>
               {uploading ? "上传中…" : "上传图片"}
             </Button>
@@ -221,7 +234,7 @@ export default function ImageTranslate() {
                 desc="上传图片，或者在 Listing 工作台生成图片，会自动进到这里。"
                 action={<Button kind="primary" icon="plus" disabled={uploading} onClick={() => fileRef.current?.click()}>上传图片</Button>} />
             ) : (
-              <div className="itx-grid">
+              <div className="itx-grid" data-fab-clear>
                 {visible.map((img) => {
                   const badge = SOURCE_BADGE[img.source] || img.source;
                   const isSel = selectedIds.has(img.id);
@@ -246,12 +259,16 @@ export default function ImageTranslate() {
               </div>
             )}
           </div>
+          {selectedIds.size > 0 && <button type="button" className="itx-next"
+            onClick={() => controlsRef.current?.scrollIntoView({block:"start"})}>
+            已选 {selectedIds.size} 张，选择翻译语言 <Icon name="chev-down" size={15} />
+          </button>}
         </div>
 
         {/* ── 翻译面板 ── */}
-        <div className="dsx-card itx-panel">
-          <div className="itx-head">
-            <div><h2>翻译</h2><p>选目标站点的语言，一次出整套</p></div>
+        <div ref={controlsRef} className="dsx-card itx-panel image-translate-controls">
+          <div className="itx-head" data-fab-clear>
+            <div><h2>翻译</h2><p>可一次翻译多种语言</p></div>
             <span className={"dsx-pill" + (selectedIds.size ? " brand" : "")}>已选 <b className="dsx-num">{selectedIds.size}</b> 张源图</span>
           </div>
           <div className="image-translate-scroll itx-scroll itx-ctrl">
@@ -259,9 +276,9 @@ export default function ImageTranslate() {
             <div>
               <div className="itx-label">源图</div>
               {selectedIds.size === 0 ? (
-                <div className="itx-none">从左边的图片工作区点选一张或多张图</div>
+                <div className="itx-none">请先在图片工作区点选源图</div>
               ) : (
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                <div className="itx-selected" data-fab-clear>
                   {Array.from(selectedIds).map((id) => {
                     const w = workspace.find((x) => x.id === id); if (!w) return null;
                     return <img key={id} src={w.url} alt="" onClick={() => setPreview(w.url)} style={{ width: 52, height: 52, objectFit: "cover", borderRadius: 4, border: "1px solid var(--b)", cursor: "zoom-in" }} />;
@@ -287,7 +304,7 @@ export default function ImageTranslate() {
               </div>
             </div>
 
-            <Button kind="primary" className="image-translate-primary-action itx-go" disabled={selectedIds.size === 0 || picked.size === 0 || translating}
+            <Button kind="primary" className="image-translate-primary-action itx-go" disabled={!drawing.info?.image_ready || selectedIds.size === 0 || picked.size === 0 || translating}
               onClick={onTranslate} icon="translate">
               {translating
                 ? `翻译中… ${progress ? `${progress.done}/${progress.total} 张` : ""}`

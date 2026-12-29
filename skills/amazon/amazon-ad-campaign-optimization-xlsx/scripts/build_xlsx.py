@@ -228,6 +228,16 @@ def fmt_money(v: Any) -> str:
         return str(v)
 
 
+def _ratio_pct(ratio: float | None) -> str:
+    """聚合器和本地计算给的是比率，不能套用兼容旧计划数值的百分数猜测。"""
+    return "—" if ratio is None else f"{ratio:.0%}"
+
+
+def _window(plan: dict, agg: dict) -> str:
+    days = plan.get("meta", {}).get("days") or agg.get("meta", {}).get("days")
+    return f"{days}天" if days else "报告期"
+
+
 def fmt_pct(v: Any) -> str:
     """Accept 0.137 / 13.7 / '13.7%' / '13.7' — output '13.7%'."""
     if v is None or v == "" or v == "—":
@@ -304,27 +314,29 @@ def render_sheet_01(ws: Worksheet, last: str, plan: dict, agg: dict) -> None:
             c.get("campaign", ""),
             fmt_money(c.get("spend", 0)),
             fmt_int(c.get("orders", 0)),
-            fmt_money(c.get("cpo", 0)),
+            fmt_money(c.get("cpo")) if "orders" not in c or _coerce_int(c.get("orders")) else "—",
             fmt_pct(c.get("acos", 0)),
-            fmt_pct(c.get("budget_share", 0)),
-            fmt_pct(c.get("order_share", 0)),
+            fmt_pct(c.get("budget_share")) if total_spend else "—",
+            fmt_pct(c.get("order_share")) if total_orders else "—",
             verdict,
         ], bg=bg)
         row += 1
 
     # 合计 row (yellow bg, bold)
     if campaigns:
-        avg_acos = (total_spend / sum(_coerce_float(c.get("sales", 0)) for c in campaigns)) \
-            if any(c.get("sales") for c in campaigns) else 0
-        cpo_total = (total_spend / total_orders) if total_orders else 0
+        # 旧版计划允许省略销售额。分母不完整时不能拿部分销售额算全部花费。
+        known = all(c.get("sales") not in (None, "", "—") for c in campaigns)
+        sales = sum(_coerce_float(c["sales"]) for c in campaigns) if known else 0
+        avg_acos = total_spend / sales if sales else None
+        cpo_total = (total_spend / total_orders) if total_orders else None
         write_data_row(ws, row, [
             "合计",
             fmt_money(total_spend),
             fmt_int(total_orders),
             fmt_money(cpo_total),
-            fmt_pct(avg_acos) if avg_acos else "—",
-            "100%",
-            "100%",
+            _ratio_pct(avg_acos),
+            "100%" if total_spend else "—",
+            "100%" if total_orders else "—",
             "—",
         ], bg=C.YELLOW_BG, bold=True)
         row += 1
@@ -350,13 +362,13 @@ def render_sheet_01(ws: Worksheet, last: str, plan: dict, agg: dict) -> None:
         if cpc in (None, "", "—"):
             sp = _coerce_float(kw.get("spend", 0))
             cl = _coerce_int(kw.get("clicks", 0))
-            cpc = sp / cl if cl else 0
+            cpc = sp / cl if cl else None
         bold = (tag == "合计")
         write_data_row(ws, row, [
             kw.get("keyword", ""),
             fmt_money(kw.get("spend", 0)),
             fmt_int(kw.get("orders", 0)),
-            fmt_money(cpc) if cpc else "—",
+            fmt_money(cpc) if "clicks" not in kw or _coerce_int(kw.get("clicks")) else "—",
             fmt_pct(kw.get("acos", 0)),
             fmt_pct(kw.get("ctr", 0)),
             kw.get("comment", ""),
@@ -370,10 +382,12 @@ def _auto_campaign_efficiency(agg: dict) -> list[dict]:
     campaigns = agg.get("by_campaign", []) or []
     out = []
     for c in campaigns:
-        acos = c.get("acos", 0)
+        acos = c.get("acos") if c.get("sales") != 0 else None
         orders = c.get("orders", 0)
         if orders == 0:
             verdict = "❌ 效率黑洞"
+        elif acos is None:
+            verdict = "ACOS 不可计算"
         elif acos > 0.50:
             verdict = "❌ 效率黑洞"
         elif acos > 0.30:
@@ -387,7 +401,7 @@ def _auto_campaign_efficiency(agg: dict) -> list[dict]:
             "spend": c.get("spend", 0),
             "orders": orders,
             "cpo": c.get("cpo", 0),
-            "acos": acos,
+            "acos": _ratio_pct(acos),
             "budget_share": c.get("spend_share", 0),
             "order_share": c.get("order_share", 0),
             "verdict": verdict,
@@ -401,12 +415,15 @@ def _auto_keyword_blackholes(agg: dict) -> list[dict]:
     kws = agg.get("by_keyword", []) or []
     out = []
     for k in kws[:8]:
-        acos = k.get("acos", 0)
+        acos = k.get("acos") if k.get("sales") != 0 else None
         orders = k.get("orders", 0)
         spend = k.get("spend", 0)
         if orders == 0 and spend >= 5:
             tag = "黑洞"
             comment = f"花 ${spend:.2f}，零单"
+        elif acos is None:
+            tag = "一般"
+            comment = "ACOS 不可计算"
         elif acos > 0.60:
             tag = "黑洞"
             comment = f"ACOS {acos*100:.0f}%，远超盈亏点"
@@ -415,7 +432,7 @@ def _auto_keyword_blackholes(agg: dict) -> list[dict]:
             comment = f"{orders} 单 / ACOS {acos*100:.0f}%，效率好"
         elif spend >= 3 and orders == 0:
             tag = "高潜"
-            comment = f"还在学习，观察"
+            comment = "还在学习，观察"
         else:
             tag = "一般"
             comment = ""
@@ -423,8 +440,8 @@ def _auto_keyword_blackholes(agg: dict) -> list[dict]:
             "keyword": k.get("keyword", ""),
             "spend": spend,
             "orders": orders,
-            "ctr": k.get("ctr", 0),
-            "acos": acos,
+            "ctr": k.get("ctr") if k.get("impressions") != 0 else None,
+            "acos": _ratio_pct(acos),
             "clicks": k.get("clicks", 0),
             "comment": comment,
             "tag": tag,
@@ -576,7 +593,7 @@ def render_sheet_04(ws: Worksheet, last: str, plan: dict, agg: dict) -> None:
     for grp in groups:
         write_section(ws, row, grp.get("section_title", "否定清单"), last)
         row += 1
-        write_header_row(ws, row, ["否定词", "类型", "原因", "21天浪费($)"])
+        write_header_row(ws, row, ["否定词", "类型", "原因", f"{_window(plan, agg)}浪费($)"])
         row += 1
 
         for it in grp.get("items", []):
@@ -650,7 +667,7 @@ def render_sheet_06(ws: Worksheet, last: str, plan: dict, agg: dict) -> None:
     write_title(ws, 1, "💰 广告预算重分配方案", last)
     ws.row_dimensions[2].height = 8
 
-    write_section(ws, 3, "21天花费对比：改造前 vs 改造后", last)
+    write_section(ws, 3, f"{_window(plan, agg)}花费对比：改造前 vs 改造后", last)
 
     write_header_row(ws, 4, [
         "Campaign", "改前花费($)", "改前占比", "改后花费($)", "改后占比/说明", "趋势",

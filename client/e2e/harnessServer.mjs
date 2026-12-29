@@ -28,7 +28,10 @@ export async function startHarness() {
     throw new Error(`${ORIGIN} 上已经有一个服务在跑（多半是别的目录留下的验证台），测出来不是这份代码。`
       + "关掉它，或者换个端口：HARNESS_PORT=5299 node e2e/<用例>.mjs");
   }
-  const vite = spawn("npx", ["vite", "--config", "vite.harness.config.ts", "--port", String(PORT), "--strictPort"],
+  // 直接持有 Vite 的 PID，测试结束时关闭同一个进程，避免 npx 退出后残留子进程。
+  const bundle = process.env.IVYEA_HARNESS_BUNDLE;
+  const args = bundle ? ["preview", "--host", "127.0.0.1", "--outDir", path.resolve(bundle)] : [];
+  const vite = spawn(process.execPath, [path.resolve("node_modules/vite/bin/vite.js"), ...args, "--config", "vite.harness.config.ts", "--port", String(PORT), "--strictPort"],
                      { cwd: path.resolve("."), stdio: ["ignore", "pipe", "pipe"] });
   let log = "";
   vite.stdout.on("data", (c) => { log += c.toString("utf8"); });

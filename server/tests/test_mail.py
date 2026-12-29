@@ -311,3 +311,78 @@ def test_connection_card(monkeypatch):
     monkeypatch.setattr(mail, "probe", bad)
     it = asyncio.run(conn.check("mail"))
     assert it["state"] == "error" and it["kind"] == "auth" and "授权码" in it["next"]
+
+
+@pytest.mark.parametrize("failure", ["bad_headers", "missing_header", "body_error", "empty_body", "limit"])
+def test_mail_cursor_retries_incomplete_page_and_counts_other_once(monkeypatch, failure):
+    _configure()
+    # Sparse UIDs, two private messages and three real matches in the same window.
+    server = FakeImap({
+        i: _raw("other@qa.invalid" if i in {2, 10} else "notice@amazon.com",
+                "Notice", "synthetic", f"<{i}@qa.invalid>")
+        for i in [1, 2, 4, 8, 10]
+    })
+    monkeypatch.setattr(mail, "_imap_login", lambda cfg: server)
+    monkeypatch.setattr(mail, "MAX_PER_SYNC", 2 if failure == "limit" else 60)
+    original = server.uid
+
+    def incomplete(cmd, *args):
+        status, data = original(cmd, *args)
+        if cmd == "FETCH":
+            if "HEADER" in args[1]:
+                if failure == "bad_headers":
+                    return "NO", []
+                if failure == "missing_header":
+                    return status, data[1:]
+            elif args[0] == "4":
+                if failure == "body_error":
+                    return "NO", []
+                if failure == "empty_body":
+                    return "OK", [None]
+        return status, data
+
+    def state():
+        with mail._conn() as db:
+            cursor = int(mail._state_get(db, "last_uid", "0"))
+            other = int(mail._state_get(db, "other:" + time.strftime("%Y-%m-%d"), "0"))
+            stored = sorted(int(r[0]) for r in db.execute("SELECT uid FROM mail_messages"))
+        return cursor, other, stored
+
+    monkeypatch.setattr(server, "uid", incomplete)
+    if failure == "limit":
+        assert mail.sync_once()["added"] == 2
+        assert state() == (4, 1, [1, 4])
+    else:
+        with pytest.raises(mail.MailError):
+            mail.sync_once()
+        assert state()[0] < 4 and 8 not in state()[2]
+    monkeypatch.setattr(server, "uid", original)
+    assert mail.sync_once()["ok"]
+    assert state() == (10, 2, [1, 4, 8])
+    assert mail.sync_once()["added"] == 0
+    assert state() == (10, 2, [1, 4, 8])
+    assert sum("BODY.PEEK[]" in f for f in server.fetches) <= 5
+
+
+def test_pending_classification_does_not_starve_older_buyer(monkeypatch):
+    _configure()
+    msgs = {1: _raw("buyer@marketplace.amazon.com", "Inquiry", BUYER_BODY, "<b1@x>")}
+    inbox = FakeImap(msgs)
+    monkeypatch.setattr(mail, "_imap_login", lambda cfg: inbox)
+    assert mail.sync_once()["added"] == 1
+    msgs.update({i: _raw("notice@amazon.com", "Notice", "event", f"<n{i}@x>") for i in range(2, 23)})
+    assert mail.sync_once()["added"] == 21
+    with mail._conn() as db:
+        db.execute("UPDATE mail_messages SET received_at=1000 + uid")
+
+    async def offline(*args):
+        return None
+
+    monkeypatch.setattr(mail, "ai_classify", offline)
+    assert asyncio.run(mail.classify_pending()) == 20
+    buyer, = mail.list_messages(kind="buyer")
+    assert buyer["status"] == "classified" and buyer["category"]
+    assert int(mail.list_messages()[0]["uid"]) == 22
+    assert asyncio.run(mail.classify_pending()) == 2
+    assert asyncio.run(mail.classify_pending()) == 0
+    assert all(row["status"] == "notice" for row in mail.list_messages(kind="notice"))

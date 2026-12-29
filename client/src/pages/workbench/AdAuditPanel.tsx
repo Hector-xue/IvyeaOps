@@ -34,6 +34,7 @@ import { errText } from "../../lib/errText";
 import { HistoryButton, HistoryPanel, type HistoryRow } from "../../components/ReportHistory";
 import { failedCount, taskStatus } from "../../lib/reportHistory";
 
+const REPORT_EXTENSIONS = [".xlsx", ".xlsm", ".csv"];
 const MARKETPLACES = ["US", "UK", "DE", "FR", "CA", "JP", "ES", "IT", "MX", "AU", "AE", "BR", "SA"];
 
 const GOAL_OPTIONS: { value: AdAuditGoal; label: string; hint: string }[] = [
@@ -79,7 +80,7 @@ export default function AdAuditPanel() {
   const loadRunners = useCallback(async () => {
     try {
       const rs = await adAuditRunners();
-      setRunners(rs);
+      setRunners(Array.isArray(rs) ? rs : []);
     } catch { /* ignore */ }
   }, []);
 
@@ -120,6 +121,10 @@ export default function AdAuditPanel() {
   }, [loadHistory]);
 
   const handleFile = async (file: File) => {
+    if (!REPORT_EXTENSIONS.some((ext) => file.name.toLowerCase().endsWith(ext))) {
+      alert(`请将报告另存为 ${REPORT_EXTENSIONS.join(" / ")} 格式后再上传`);
+      return;
+    }
     setUploading(true);
     try {
       // Append to existing job if we're in the "uploaded" stage; otherwise create new.
@@ -284,7 +289,7 @@ export default function AdAuditPanel() {
           <input
             ref={fileInputRef}
             type="file"
-            accept=".xlsx,.xls,.csv,.tsv"
+            accept={REPORT_EXTENSIONS.join(",")}
             style={{ display: "none" }}
             onChange={(e) => {
               const f = e.target.files?.[0];
@@ -301,7 +306,7 @@ export default function AdAuditPanel() {
             <>
               <span className="tlx-drop-ic"><Icon name="attach" size={20} /></span>
               <div className="tlx-drop-title">把报告拖到这里，或点击选择文件</div>
-              <div className="tlx-drop-sub">支持 .xlsx / .xls / .csv / .tsv，最大 20MB · 自动识别是 SP、SB 还是 SD</div>
+              <div className="tlx-drop-sub">支持 {REPORT_EXTENSIONS.join(" / ")}，最大 20MB · 自动识别是 SP、SB 还是 SD</div>
               <div className="tlx-drop-mkt" onClick={(e) => e.stopPropagation()}>
                 <span>报告所属站点</span>
                 <SheetSelect
@@ -677,7 +682,7 @@ function SourcesPanel({
         <input
           ref={addRef}
           type="file"
-          accept=".xlsx,.xls,.csv,.tsv"
+          accept={REPORT_EXTENSIONS.join(",")}
           style={{ display: "none" }}
           onChange={(e) => {
             const f = e.target.files?.[0];

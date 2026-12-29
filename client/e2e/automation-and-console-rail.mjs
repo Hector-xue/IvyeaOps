@@ -47,7 +47,7 @@ async function run() {
       listBg: getComputedStyle(document.querySelector(".auto-list")).backgroundColor,
       listRadius: parseFloat(getComputedStyle(document.querySelector(".auto-list")).borderTopLeftRadius),
       bars: document.querySelectorAll(".auto-list .rb").length })`));
-    assert.deepEqual(ov.secs, ["现在要处理", "接下来一周", "跑得稳不稳", "还没开的"], JSON.stringify(ov));
+    assert.deepEqual(ov.secs, ["待处理提醒", "接下来一周", "跑得稳不稳", "还没开的"], JSON.stringify(ov));
     assert.ok(ov.home, "默认选中的是总览");
     assert.equal(ov.listBg, "rgb(255, 255, 255)", "左清单是一张白卡");
     assert.ok(ov.listRadius >= 12, `左清单有卡片圆角：${ov.listRadius}`);
@@ -108,10 +108,20 @@ async function run() {
 
     // 4：经营分析状态小字不截
     for (const w of [1536, 1280]) {
-      p = await page(cdp, w, 700, "zhumo-light", "/bi", `!!document.querySelector(".dsx-head-meta")`);
-      const cut = JSON.parse(await evaluate(p.send, `JSON.stringify((() => { const m = document.querySelector(".dsx-head-meta");
-        const last = m.lastElementChild; return [m.scrollWidth - m.clientWidth, last.scrollWidth - last.clientWidth]; })())`));
-      assert.ok(cut[0] <= 1 && cut[1] <= 1, `${w} 宽状态小字被截：${cut}`);
+      p = await page(cdp, w, 700, "zhumo-light", "/bi", `!!document.querySelector(".bi-page .bi-scroll > .bi-evidence .dsx-infotip")`);
+      const status = JSON.parse(await evaluate(p.send, `JSON.stringify((() => {
+        const row = document.querySelector(".bi-page .bi-evidence");
+        const head = document.querySelector(".bi-page .dsx-head").getBoundingClientRect();
+        const parts = [row, ...row.children].map(el => {
+          const r = el.getBoundingClientRect();
+          return { text: el.textContent, overflow: el.scrollWidth - el.clientWidth,
+            visible: r.width > 0 && r.height > 0 && r.left >= -1 && r.right <= innerWidth + 1 &&
+              r.top >= head.bottom - 1 && r.bottom <= innerHeight + 1 };
+        });
+        return {parts, currency: row.textContent.includes("原报表 CNY")};
+      })())`));
+      assert.ok(status.currency && status.parts.every(item => item.visible && item.overflow <= 1),
+        `${w} 宽经营状态、币种或提示图标被截：${JSON.stringify(status)}`);
       await p.close();
     }
 

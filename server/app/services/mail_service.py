@@ -355,7 +355,7 @@ def _fetch_from(m: imaplib.IMAP4_SSL, uids: List[int]) -> Dict[int, str]:
         chunk = ",".join(str(u) for u in uids[i:i + 100])
         typ, data = m.uid("FETCH", chunk, "(UID BODY.PEEK[HEADER.FIELDS (FROM)])")
         if typ != "OK":
-            continue
+            raise MailError("收信失败：发件人信息读取失败，下轮重试")
         for item in data:
             if not isinstance(item, tuple):
                 continue
@@ -363,6 +363,8 @@ def _fetch_from(m: imaplib.IMAP4_SSL, uids: List[int]) -> Dict[int, str]:
             if mu:
                 _, addr = email.utils.parseaddr(_decode(email.message_from_bytes(item[1]).get("From")))
                 out[int(mu.group(1))] = addr
+    if set(out) != set(uids):
+        raise MailError("收信失败：发件人信息不完整，下轮重试")
     return out
 
 
@@ -450,15 +452,20 @@ def sync_once(cfg: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         # 先让服务器按发件人筛一遍；不支持就退回本地看发件人。
         try:
             cand = set(_uid_search(m, "UID", f"{lo}:*", "FROM", '"amazon"')) & set(new_uids)
-            senders = _fetch_from(m, sorted(cand))
-        except Exception:  # noqa: BLE001
-            senders = _fetch_from(m, new_uids)
+        except Exception:  # noqa: BLE001 —— 不支持 FROM 搜索时只取发件人
+            cand = set(new_uids)
+        senders = _fetch_from(m, sorted(cand))
         amazon_uids = sorted(u for u, a in senders.items() if is_amazon_sender(a))
+        # 按 UID 从小到大处理。只确认已经完成的一段，超额邮件及其后的计数留到下一轮。
+        if len(amazon_uids) > MAX_PER_SYNC:
+            new_uids = [u for u in new_uids if u < amazon_uids[MAX_PER_SYNC]]
+            amazon_uids = amazon_uids[:MAX_PER_SYNC]
         other = len(new_uids) - len(amazon_uids)
-        for uid in amazon_uids[-MAX_PER_SYNC:]:
+        for uid in amazon_uids:
             raw = _fetch_full(m, uid)
             if not raw:
-                continue
+                # 本轮游标不前移。之前已落库的正文重试时按消息 ID 去重。
+                raise MailError("收信失败：正文不完整，下轮重试")
             p = parse_message(raw)
             if not is_amazon_sender(p["from_addr"]):
                 continue
@@ -490,7 +497,7 @@ async def classify_pending(limit: int = 20) -> int:
     """给还没分类的邮件分类：买家消息先试 AI，拿不到合法结果用规则；平台通知只用规则。"""
     with _conn() as c:
         rows = [dict(r) for r in c.execute(
-            "SELECT id, kind, subject, body FROM mail_messages WHERE category='' ORDER BY received_at DESC LIMIT ?",
+            "SELECT id, kind, subject, body FROM mail_messages WHERE category='' ORDER BY received_at ASC, rowid ASC LIMIT ?",
             (limit,))]
     n = 0
     for r in rows:

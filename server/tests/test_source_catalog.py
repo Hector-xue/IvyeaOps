@@ -208,10 +208,14 @@ def many_tools(monkeypatch):
     async def list_tools(state):
         return [{"name": f"tool_{i}", "description": ("ASIN keyword " if i % 2 else "ads ") + "x" * 3000,
                  "inputSchema": {"type": "object", "properties": {"asin": {}, "site": {}}, "required": ["asin"]}}
-                for i in range(214)]
+                for i in range(214)] + [{"name": "unregistered", "description": "ASIN keyword"}]
+
+    # 远端额外声明的工具不属于本机登记的 214 个取数步骤。
+    steps = [{"tool": f"tool_{i}"} for i in range(214)]
+    cfg = {"capabilities": {"keyword_pipeline": {"steps": steps}}}
     monkeypatch.setattr(custom_source_mcp, "session", session)
     monkeypatch.setattr(custom_source_mcp, "list_tools", list_tools)
-    monkeypatch.setattr(datasources, "_config", lambda s: {})
+    monkeypatch.setattr(datasources, "_config", lambda s: cfg)
 
 
 def test_tool_listing_is_compact_and_filterable(many_tools):
@@ -221,8 +225,10 @@ def test_tool_listing_is_compact_and_filterable(many_tools):
     assert len(text) < 60_000                     # 以前一次 1MB
     out = json.loads(text)
     assert out["total"] == 214 and out["tools"][0]["params"] == ["asin*", "site"] and "inputSchema" not in out["tools"][0]
+    assert [row["name"] for row in out["tools"]] == [f"tool_{i}" for i in range(214)]
     out = json.loads(asyncio.run(tools.call("ivyea_datasource_tools", {"source": "s", "query": "asin keyword"}))["content"][0]["text"])
     assert out["matched"] == 107
+    assert [row["name"] for row in out["tools"]] == [f"tool_{i}" for i in range(1, 214, 2)]
 
 
 def test_tool_listing_gives_full_schema_on_request(many_tools):
@@ -230,3 +236,26 @@ def test_tool_listing_gives_full_schema_on_request(many_tools):
     out = json.loads(asyncio.run(tools.call("ivyea_datasource_tools", {"source": "s", "tool": "tool_3, nope"}))["content"][0]["text"])
     assert [t["name"] for t in out["tools"]] == ["tool_3"] and out["tools"][0]["inputSchema"]["required"] == ["asin"]
     assert out["missing"] == ["nope"]
+    assert out["error"] == "partial"
+
+
+def test_custom_source_hides_unregistered_tools_before_cache_or_dispatch(many_tools, monkeypatch):
+    from app.services import custom_source_mcp, warehouse
+    from app.services.shared_layer import datasources, tools
+
+    def unexpected(*args):
+        pytest.fail("未登记的工具不能读取缓存或调用供应商")
+
+    monkeypatch.setattr(warehouse, "for_source", unexpected)
+    monkeypatch.setattr(custom_source_mcp, "call_tool", unexpected)
+    for name in ("unregistered", "tool_3"):
+        if name == "tool_3":
+            # 同一数据源撤销全部能力后，原来可见的工具也必须立即失效。
+            monkeypatch.setattr(datasources, "_config", lambda _: {})
+        args = {"source": "custom:helium10", "tool": name}
+        listing = asyncio.run(tools.call("ivyea_datasource_tools", args))
+        data = json.loads(listing["content"][0]["text"])
+        assert listing["isError"] and data["error"] == "not_found"
+        assert data["tools"] == [] and data["missing"] == [name]
+        denied = asyncio.run(tools.call("ivyea_datasource_call", args))
+        assert denied["isError"] and json.loads(denied["content"][0]["text"])["error"] == "permission_denied"

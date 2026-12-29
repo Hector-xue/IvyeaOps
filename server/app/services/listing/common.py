@@ -98,6 +98,8 @@ def project_row(project_id: str, columns: str = "*"):
 def update_project(project_id: str, **fields) -> None:
     if not fields:
         return
+    from . import access
+    access.check()
     sets = ", ".join(f"{key} = ?" for key in fields)
     conn = _db()
     conn.execute(

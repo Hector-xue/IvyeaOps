@@ -120,7 +120,9 @@ def _job_or_404(cu: Dict[str, Any], job_id: str) -> Dict[str, Any]:
     if not job:
         raise HTTPException(404, "没有这条报告记录")
     kind = jobs.KINDS.get(job.get("kind") or "")
-    if kind and not _allowed(cu, kind):
+    if not kind:
+        raise HTTPException(409, "当前版本无法核实该报告的权限，记录已保留")
+    if not _allowed(cu, kind):
         raise HTTPException(403, "无该板块访问权限")
     return job
 
@@ -172,6 +174,11 @@ async def download(job_id: str, fmt: str = "html", cu: Dict[str, Any] = Depends(
     else:
         body = json.dumps({k: v for k, v in result.items() if k != "ai"} | {"ai_text": (result.get("ai") or {}).get("text")},
                           ensure_ascii=False, indent=1).encode("utf-8")
+    if security.current_session.get():
+        fresh = security.session_principal(security.current_session.get())
+        if not fresh or fresh.get("id") != cu.get("id"):
+            raise HTTPException(401, "会话已失效")
+        _kind_or_403(fresh, job["kind"])
     media, ext = FORMATS[fmt]
     base = re.sub(r"[^\w\-]+", "-", f"{job.get('kind')}-{job.get('title') or job_id}").strip("-")[:80] or job_id
     return Response(body, media_type=media, headers={

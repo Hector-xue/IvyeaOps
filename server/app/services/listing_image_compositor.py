@@ -213,21 +213,51 @@ def composite_product(
     return _png(background)
 
 
-def technical_quality(raw: bytes, expected_size: str) -> dict:
+def _check_main(image: Image.Image, issues: list[dict]) -> None:
+    # White edges are necessary but not sufficient. Interior background and product
+    # fidelity still require visual review. Decode only after the dimension cap.
+    if min(image.size) < 1000 or max(image.size) > 4096:
+        issues.append({"code": "main_size", "severity": "error", "message": "主图每边需为 1000 至 4096 像素"})
+        return
+    if image.format not in {"JPEG", "PNG", "WEBP"} or getattr(image, "is_animated", False):
+        issues.append({"code": "main_format", "severity": "error", "message": "请使用静态 PNG、JPEG 或 WebP 主图"})
+        return
+    rgba = image.convert("RGBA")
+    extremes = rgba.getextrema()
+    if extremes[3][0] != 255:
+        issues.append({"code": "main_alpha", "severity": "error", "message": "主图有透明像素，请核对背景"})
+    if all(lo == hi for lo, hi in extremes[:3]):
+        issues.append({"code": "empty_main", "severity": "error", "message": "主图为单色画布，请检查商品主体"})
+    w, h = rgba.size
+    band = min(w, h) // 100
+    borders = [(0, 0, w, band), (0, h - band, w, h), (0, 0, band, h), (w - band, 0, w, h)]
+    if any(lo != 255 for box in borders for lo, hi in rgba.crop(box).getextrema()[:3]):
+        issues.append({"code": "nonwhite_border", "severity": "error",
+                       "message": "主图四周边带存在非纯白像素，请检查背景和裁切"})
+
+
+def technical_quality(raw: bytes, expected_size: str, *, white_main: bool = False) -> dict:
     """Cheap deterministic checks that must pass before aesthetic review."""
-    image = Image.open(io.BytesIO(raw))
-    expected = parse_size(expected_size)
     issues: list[dict] = []
-    if image.size != expected:
+    expected = parse_size(expected_size)
+    try:
+        with Image.open(io.BytesIO(raw)) as image:
+            size, fmt = image.size, image.format
+            if white_main:
+                _check_main(image, issues)
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        return {"ready": False, "score": 0, "mode": "technical", "format": None,
+                "issues": [{"code": "invalid_image", "severity": "error", "message": "成图损坏或无法解码"}]}
+    if size != expected:
         issues.append({
             "code": "wrong_dimensions", "severity": "error",
-            "message": f"画布为 {image.width}×{image.height}，要求 {expected[0]}×{expected[1]}",
+            "message": f"画布为 {size[0]}×{size[1]}，要求 {expected[0]}×{expected[1]}",
         })
     # 1000px 短边是亚马逊主图/画廊图的门槛；A+ 模块（如高级 A+ 1464×600）短边本就
     # 只有 600px，是合法规格。wrong_dimensions 已强制精确匹配 expected，所以这里的分辨率
     # 下限应随 expected 收敛，不能用固定 1000 误杀合法的 A+ 画布。
     min_short_side = min(1000, min(expected))
-    if min(image.size) < min_short_side:
+    if min(size) < min_short_side:
         issues.append({"code": "low_resolution", "severity": "error",
                        "message": f"图片短边不足 {min_short_side}px"})
-    return {"ready": not issues, "score": 100 if not issues else 0, "issues": issues, "mode": "technical"}
+    return {"ready": not issues, "score": 100 if not issues else 0, "issues": issues, "mode": "technical", "format": fmt}

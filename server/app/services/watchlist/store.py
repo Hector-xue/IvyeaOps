@@ -29,6 +29,8 @@ def connect() -> sqlite3.Connection:
     path = db_path()
     conn = sqlite3.connect(path, isolation_level=None, timeout=10.0)
     conn.row_factory = sqlite3.Row
+    # 和 kw_key / market_key 的站点内去重规则保持一致，SQLite lower 只处理 ASCII。
+    conn.create_function("watch_text", 1, lambda text: str(text).strip().lower())
     conn.execute("PRAGMA journal_mode=WAL")
     if path not in INITED:
         ensure_schema(conn)

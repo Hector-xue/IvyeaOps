@@ -37,8 +37,6 @@ from app.services.agent_console import (
     OpsToolsListBody,
     OpsToolCallBody,
     OpsToolPrepareBody,
-    OpsToolTaskBody,
-    OpsToolResultBody,
     _call,
     _payload,
     _UPGRADE_STATE,
@@ -71,6 +69,7 @@ from app.services.agent_console import (
 )
 
 
+from app.services.capabilities.receipts import OpsToolResultBody, OpsToolTaskBody
 from app.routers import _sse
 from app.services import agent_console as _svc
 from app.services.console_bridge import store as _ext_store
@@ -170,9 +169,15 @@ def manifest() -> dict[str, Any]:
 @router.post("/chat")
 def chat(body: ChatBody, request: Request,
          user: str = Depends(require_user)) -> dict[str, Any]:
-    if not body.use_tools and not body.persist and _bridge.handles(body.session_id):
-        # 一次性的纯文本小活（跟进建议这类）：跟着全局智能体走
-        return _svc.one_shot_text(body)
+    if _bridge.handles(body.session_id):
+        # 一次性的纯文本小活仍返回原有字段，也要把不落盘要求交给适配器。
+        if not (body.use_tools or body.persist or body.session_id or body.model
+                or body.reasoning_effort or body.attachments):
+            result = _svc.external_chat(body, user)
+            if not result.get("ok"):
+                raise HTTPException(status_code=502, detail=result.get("detail") or "没有收到回复")
+            return {"ok": True, "text": result["text"]}
+        return _svc.external_chat(body, user)
     payload, _ = _resolve_workspace(body, user)
     return _call(svc.chat, _with_ops_bridge(payload, request))
 
@@ -1018,7 +1023,11 @@ async def bridge_call(body: OpsToolCallBody, authorization: str = Header(default
 async def bridge_task(body: OpsToolTaskBody, authorization: str = Header(default="")) -> dict[str, Any]:
     from app.services.capabilities import tasks
     ctx = _bridge_ctx(authorization)
-    return await tasks.collect(ctx.owner, body.task_id, body.wait)
+    owner = ivyea_ops_tools.result_owner(ctx.principal)
+    result = await tasks.collect(owner, body.task_id, body.wait)
+    if ivyea_ops_tools.result_owner(_bridge_ctx(authorization).principal) != owner:
+        return {"ok": False, "error": "permission_denied", "detail": "授权已变化，请核对操作回执"}
+    return result
 
 
 @bridge_router.post("/result")
@@ -1027,8 +1036,11 @@ def bridge_result(body: OpsToolResultBody, authorization: str = Header(default="
     from app.services.capabilities import results
     ctx = _bridge_ctx(authorization)
     try:
-        return {"ok": True, **results.read(ctx.owner, body.result_id, path=body.path,
-                                           offset=body.offset, limit=body.limit, query=body.query)}
+        owner = ivyea_ops_tools.result_owner(ctx.principal)
+        page = results.read(owner, body.result_id, path=body.path, offset=body.offset, limit=body.limit, query=body.query)
+        if ivyea_ops_tools.result_owner(_bridge_ctx(authorization).principal) != owner:
+            return {"ok": False, "error": "permission_denied", "detail": "授权已变化，请重新核对"}
+        return {"ok": True, **page}
     except ValueError as exc:
         return {"ok": False, "error": "bad_request", "detail": str(exc)}
 

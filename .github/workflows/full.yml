@@ -1,0 +1,443 @@
+name: Extended QA (manual)
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      agent_tag: {type: string, required: true}
+      agent_sha: {type: string, required: true}
+
+jobs:
+  lint:
+    name: ruff (后端 lint 门禁)
+    runs-on: ubuntu-latest
+    outputs:
+      docs_only: ${{ steps.changes.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: changes
+        if: (github.event_name == 'push' || github.event_name == 'pull_request') && inputs.agent_tag == ''
+        name: Check for documentation-only changes
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # A multi-commit push may need the previous tip. On uncertainty run all checks.
+          git cat-file -e "$BASE" || git fetch --no-tags --depth=1 origin "$BASE" || exit 0
+          if git diff --quiet --no-renames "$BASE" HEAD -- . \
+              ':(exclude,glob)README*.md' ':(exclude,glob)docs/**/*.md' \
+              ':(exclude,glob)docs/**/*.'{png,jpg,jpeg,webp,gif,svg}; then
+            echo 'docs_only=true' >> "$GITHUB_OUTPUT"
+          fi
+      # 配置在 server/ruff.toml。选的规则是"当前全仓零违规"的那批 ——
+      # 一旦变红，必然是这次改动引入的，不会有"历史债太多所以忽略它"的余地。
+      - uses: astral-sh/ruff-action@v3
+        if: steps.changes.outputs.docs_only != 'true'
+        with:
+          args: check
+          src: server docs/qa-audit/checks
+
+  server:
+    needs: lint
+    if: needs.lint.outputs.docs_only != 'true' || github.event_name == 'pull_request'
+    name: server tests (${{ matrix.os }} · py${{ matrix.python }})
+    runs-on: ${{ needs.lint.outputs.docs_only == 'true' && 'ubuntu-latest' || matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # macOS 之前只在 release.yml 里被打包、从来没跑过测试 —— 也就是说
+        # "支持 macOS" 这句话一直没有任何东西在验证它。
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.9", "3.12"]
+        exclude:
+          # macos-latest 是 arm64，setup-python 上面没有 3.9 的构建。
+          # macOS 用户装的是发行版包，跟着 3.12 那栏走就够。
+          - os: macos-latest
+            python: "3.9"
+          # ubuntu-latest 已切到 26.04，setup-python 在上面没有 3.9 的构建，
+          # 装 Python 那一步就失败、测试一条都没跑。3.9 这栏改钉 22.04（下面 include）。
+          - os: ubuntu-latest
+            python: "3.9"
+        include:
+          - os: ubuntu-22.04
+            python: "3.9"
+    steps:
+      - if: needs.lint.outputs.docs_only == 'true'
+        run: echo Documentation only
+      - uses: actions/checkout@v4
+        if: needs.lint.outputs.docs_only != 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        if: needs.lint.outputs.docs_only != 'true'
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install deps
+        if: needs.lint.outputs.docs_only != 'true'
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r server/requirements.txt
+          pip install pytest pytest-asyncio anyio pytest-timeout trio
+      # IvyeaAgent 必须装上：Windows 免-Python 包是把 agent 打进 exe 的，
+      # tests/test_frozen_agent_serve.py 验的就是"exe 能跑内置 agent"这个契约。
+      # 不装的话那 3 项直接失败，而它恰恰是 Windows 用户最依赖的一环。
+      - name: Verify reviewed IvyeaAgent release and tag
+        id: reviewed
+        if: needs.lint.outputs.docs_only != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OVERRIDE: ${{ inputs.agent_tag || vars.IVYEA_AGENT_REF }}
+        run: python -IB docs/qa-audit/checks/agent_release.py --resolve
+      - name: Install IvyeaAgent (bundled in the Windows exe)
+        if: needs.lint.outputs.docs_only != 'true'
+        shell: bash
+        env:
+          REF: ${{ steps.reviewed.outputs.ref }}
+          SHA: ${{ steps.reviewed.outputs.sha }}
+          RELEASE_PAIR: ${{ inputs.agent_tag != '' }}
+          AGENT_SHA: ${{ inputs.agent_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$REF" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ && "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$RELEASE_PAIR" != true || "$AGENT_SHA" == "$SHA" ]]
+          python -m pip install "git+https://github.com/Hector-xue/ivyea-agent.git@$SHA"
+          python -IB docs/qa-audit/checks/agent_release.py --installed
+          python -IB -m pip check
+      # --timeout 而不是任由它挂：挂起在 CI 上表现为"作业转 6 小时然后被杀"，
+      # 日志要等作业结束才可读，等于什么线索都拿不到。有了每测试超时，挂起会变成
+      # 一条指名道姓的失败。thread 方法在 Windows 上也有效（signal 方法只支持 POSIX）。
+      - name: Test
+        if: needs.lint.outputs.docs_only != 'true'
+        working-directory: server
+        run: python -m pytest tests -q --timeout=120 --timeout-method=thread --junitxml=../backend.xml > ../backend.log 2>&1
+        env:
+          PYTHONUTF8: "1"   # Windows 中文编码护栏
+      - name: Verify Windows installer junction protection
+        if: needs.lint.outputs.docs_only != 'true' && (runner.os == 'Windows')
+        run: python docs/qa-audit/checks/test_build_safety.py WindowsInstaller
+      - name: Check executed cases
+        if: needs.lint.outputs.docs_only != 'true'
+        run: python docs/qa-audit/checks/gate.py junit backend.xml --platform
+      - name: Export only normalized test outcomes
+        if: needs.lint.outputs.docs_only != 'true' && (always())
+        run: python docs/qa-audit/checks/public_evidence.py backend . public-report
+      - uses: actions/upload-artifact@v4
+        if: needs.lint.outputs.docs_only != 'true' && (always())
+        with:
+          name: backend-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: public-report
+          retention-days: 7
+          if-no-files-found: error
+
+      # Preserve native test receipts even when an upstream codec imports ImageMath.
+      - name: Verify native Pillow and Agent image paths
+        if: always() && needs.lint.outputs.docs_only != 'true'
+        run: python -IB docs/qa-audit/checks/image_surface.py
+
+  # server/app/tests 单独成一个作业，原因有二：
+  #   1. 它慢一个数量级（224 项要 7 分钟，上面那批 327 项只要 20 秒），塞进矩阵
+  #      会让每个平台都多等 7 分钟；
+  #   2. 它此前**从来没进过 CI** —— 于是 require_module 绕过 dependency_overrides
+  #      的问题让它 61 项常年红着而无人知晓。单独一个作业既能挡住回归，又不拖慢
+  #      主矩阵的反馈速度。
+  # 只跑 ubuntu：这批是纯业务逻辑，跨平台风险由上面的矩阵覆盖。
+  app-tests:
+    needs: lint
+    if: needs.lint.outputs.docs_only != 'true'
+    name: server tests · app/tests (ubuntu · py3.12)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r server/requirements.txt
+          pip install pytest pytest-asyncio anyio pytest-timeout
+      - name: Test
+        working-directory: server
+        env:
+          PYTHONUTF8: "1"
+          QA_TRACE: ${{ github.workspace }}/app.ndjson
+          PYTHONPATH: ${{ github.workspace }}/docs/qa-audit/checks
+        run: python -m pytest app/tests -p trace_qa -q --timeout=180 --timeout-method=thread --junitxml=../app.xml > ../app.log 2>&1
+      - name: Check executed cases
+        run: python docs/qa-audit/checks/gate.py junit app.xml
+      - name: Export only normalized test outcomes
+        if: always()
+        run: python docs/qa-audit/checks/public_evidence.py app . public-report
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app-${{ github.run_attempt }}
+          path: public-report
+          retention-days: 7
+          if-no-files-found: error
+
+  # 跨平台搬家：在 Linux 上导出备份，在 Windows 上还原并逐行核对。
+  #
+  # 为什么值得单独一个作业：这个仓库反复吃过"宣称支持某平台、却没有任何东西在
+  # 验证它"的亏（macOS 一直只打包不测试、app/tests 从没进过 CI 所以 61 项常年红）。
+  # 「换台机器数据能完整搬过去」是自托管产品最不能出错的承诺之一，而路径分隔符、
+  # 文本编码、隐藏文件这些恰恰是最容易在跨平台时悄悄坏掉的地方。
+  migrate-cross-platform:
+    needs: lint
+    if: needs.lint.outputs.docs_only != 'true'
+    name: 跨平台迁移 (Linux 导出 → Windows 还原)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r server/requirements.txt
+      - name: 造数据并导出
+        working-directory: server
+        shell: bash
+        run: python ../scripts/ci_migrate_export.py
+        env: { PYTHONUTF8: "1" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: migrate-archive
+          path: server/ci-migrate/*.zip
+          retention-days: 1
+
+  migrate-restore-windows:
+    name: 跨平台迁移 · Windows 还原
+    runs-on: windows-latest
+    needs: [migrate-cross-platform]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r server/requirements.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: migrate-archive
+          path: server/ci-migrate
+      - name: 还原并核对
+        working-directory: server
+        shell: bash
+        run: python ../scripts/ci_migrate_verify.py
+        env: { PYTHONUTF8: "1" }
+
+  powershell-syntax:
+    needs: lint
+    if: needs.lint.outputs.docs_only != 'true'
+    # Windows 安装脚本此前**没有任何门禁** —— 改坏了只有用户装的时候才会发现，
+    # 而那时候他连 IvyeaOps 都还没跑起来，报错也回不到我们这里。
+    # 这里只做解析（不执行），足够挡住语法错、引号/花括号不配平、
+    # 反引号续行后带了尾随空格这类静默断行。
+    name: PowerShell 脚本语法门禁
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: 解析全部 .ps1
+        shell: pwsh
+        run: |
+          $bad = 0
+          Get-ChildItem -Recurse -Filter *.ps1 |
+            Where-Object { $_.FullName -notmatch '\\node_modules\\' } |
+            ForEach-Object {
+              $errors = $null
+              [System.Management.Automation.Language.Parser]::ParseFile(
+                $_.FullName, [ref]$null, [ref]$errors) | Out-Null
+              if ($errors -and $errors.Count -gt 0) {
+                $bad++
+                Write-Host "::error file=$($_.FullName)::$($errors.Count) 处语法错误"
+                $errors | ForEach-Object { Write-Host "  行 $($_.Extent.StartLineNumber): $($_.Message)" }
+              } else {
+                Write-Host "ok  $($_.Name)"
+              }
+            }
+          if ($bad -gt 0) { exit 1 }
+
+  client:
+    needs: lint
+    if: needs.lint.outputs.docs_only != 'true'
+    name: Frontend build and static checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      # npm ci 而不是 npm install：lockfile 必须能在**公共 registry** 上装通。
+      # 本机 ~/.npmrc 指着腾讯云内网镜像，曾把 resolved 全写死成内网地址，
+      # 到了 CI/用户机上直接装崩。这一步顺便当那件事的回归护栏。
+      - name: Install
+        working-directory: client
+        run: npm ci
+      - name: Typecheck
+        working-directory: client
+        run: npm run typecheck
+      - name: 门禁：不许直接读后端 detail
+        working-directory: client
+        # 见 scripts/check-errtext.mjs：422 的 detail 是对象数组，直接渲染会把
+        # 整页崩成「渲染失败」。清零之后靠这条挡回潮。
+        run: node scripts/check-errtext.mjs
+      - name: 门禁：不许按智能体名字分叉 + 任务台组装根体量
+        working-directory: client
+        # 见 scripts/check-agent-neutral.mjs（ADR-0064）：界面只认能力旗子，不写 r.id === "ivyea"。
+        run: node scripts/check-agent-neutral.mjs
+      - name: Build
+        working-directory: client
+        run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qa-client
+          overwrite: true
+          path: client/dist
+          retention-days: 2
+          if-no-files-found: error
+
+  audit:
+    name: QA / ${{ matrix.suite }}
+    needs: client
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [contracts, metrics, tools, browser, dependencies]
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: qa-client
+          path: client/dist
+      - name: Install local audio and compression fixtures
+        if: matrix.suite == 'tools'
+        run: sudo apt-get update -qq && sudo apt-get install -y ffmpeg zstd
+      - name: CJK fonts for browser rendering
+        if: matrix.suite == 'browser' || matrix.suite == 'metrics'
+        run: sudo apt-get update -qq && sudo apt-get install -y fonts-noto-cjk fonts-noto-cjk-extra
+      - name: Install test dependencies
+        run: |
+          python -m pip install -r server/requirements.txt -r docs/qa-audit/checks/requirements.txt
+          npm ci --prefix client --no-audit
+      - name: Verify reviewed IvyeaAgent release and tag
+        id: reviewed
+        if: matrix.suite == 'tools' || matrix.suite == 'metrics'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OVERRIDE: ${{ inputs.agent_tag || vars.IVYEA_AGENT_REF }}
+        run: python -IB docs/qa-audit/checks/agent_release.py --resolve
+      - name: Use the bundled Agent for tools and metric tests
+        if: matrix.suite == 'tools' || matrix.suite == 'metrics'
+        env:
+          REF: ${{ steps.reviewed.outputs.ref }}
+          SHA: ${{ steps.reviewed.outputs.sha }}
+          RELEASE_PAIR: ${{ inputs.agent_tag != '' }}
+          AGENT_SHA: ${{ inputs.agent_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$REF" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ && "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$RELEASE_PAIR" != true || "$AGENT_SHA" == "$SHA" ]]
+          git clone -q --branch "$REF" --depth 1 https://github.com/Hector-xue/ivyea-agent ../ivyea-agent
+          test "$(git -C ../ivyea-agent rev-parse HEAD)" = "$SHA"
+          python -m pip install ../ivyea-agent
+          python -m pip check
+      - name: Install skill requirements
+        if: matrix.suite == 'tools'
+        run: python -m pip install -r skills/amazon/zach-search-term-report-analyzer/requirements.txt
+      - name: Confirm browser availability
+        if: matrix.suite != 'dependencies'
+        run: google-chrome --version
+      - name: Verify container initialization and volume reuse
+        if: matrix.suite == 'contracts' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || inputs.agent_tag != '')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AGENT_TAG: ${{ inputs.agent_tag || vars.IVYEA_AGENT_REF }}
+          RELEASE_PAIR: ${{ inputs.agent_tag != '' }}
+          AGENT_SHA: ${{ inputs.agent_sha }}
+        run: |
+          set -eo pipefail
+          OVERRIDE="$AGENT_TAG" python -IB docs/qa-audit/checks/agent_release.py --resolve
+          unset GH_TOKEN
+          ref=$(jq -er .tag .github/agent-release.json)
+          sha=$(jq -er .sha .github/agent-release.json)
+          [[ "$RELEASE_PAIR" != true || "$AGENT_SHA" == "$sha" ]]
+          bash docs/qa-audit/checks/container.sh "$ref" "$sha"
+      - name: Check actual Python distributions from the isolated runtime
+        if: always() && matrix.suite == 'contracts' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || inputs.agent_tag != '')
+        run: bash docs/qa-audit/checks/image_scan.sh python
+      - name: Scan actual container
+        if: always() && matrix.suite == 'contracts' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || inputs.agent_tag != '')
+        run: bash docs/qa-audit/checks/image_scan.sh trivy
+      - name: Verify both history stores with isolated databases
+        if: matrix.suite == 'contracts' && (success() || failure())
+        run: |
+          python -IB docs/qa-audit/history_probe.py --ref HEAD --out "$RUNNER_TEMP/history.json" > "$RUNNER_TEMP/history.log" 2>&1
+      - name: Run isolated checks
+        if: success() || failure()
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          DEEP_QA: ${{ github.event_name == 'workflow_dispatch' || inputs.agent_tag != '' }}
+        run: |
+          bash docs/qa-audit/checks/run.sh ${{ matrix.suite }} "$RUNNER_TEMP/qa" > "$RUNNER_TEMP/qa-private.log" 2>&1
+      - name: Export only measured statuses and offline captures
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/qa"
+          if test -f "$RUNNER_TEMP/history.json"; then mv "$RUNNER_TEMP/history.json" "$RUNNER_TEMP/qa/"; fi
+          if test -f "$RUNNER_TEMP/qa-private.log"; then mv "$RUNNER_TEMP/qa-private.log" "$RUNNER_TEMP/qa/console.log"; fi
+          python docs/qa-audit/checks/public_evidence.py ${{ matrix.suite }} "$RUNNER_TEMP/qa" "$RUNNER_TEMP/public-report"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa-${{ matrix.suite }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/public-report
+          retention-days: 7
+          if-no-files-found: error
+
+  required:
+    name: Extended QA results
+    runs-on: ubuntu-latest
+    if: always() && (needs.lint.result != 'success' || needs.lint.outputs.docs_only != 'true')
+    needs: [lint, server, app-tests, migrate-cross-platform, migrate-restore-windows, powershell-syntax, client, audit]
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -e 'length == 8 and all(.[]; .result == "success")'
+      - uses: actions/checkout@v4
+        if: success() || failure()
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: success() || failure()
+        with:
+          pattern: '{app,backend-*,qa-*}-${{ github.run_attempt }}'
+          path: ${{ runner.temp }}/receipts
+      - name: Require current job evidence and Linux passes for deferred tests
+        if: success() || failure()
+        run: python3 docs/qa-audit/checks/verify_reports.py "$RUNNER_TEMP/receipts" "$GITHUB_RUN_ATTEMPT"

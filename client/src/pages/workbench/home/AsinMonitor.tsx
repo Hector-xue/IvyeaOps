@@ -47,9 +47,13 @@ export default function AsinMonitor({ kind, marketplace, dataSource, onChanged }
   const direct = dataSourceMeta(dataSource).direct;
 
   // Cache-first load: source-isolated snapshots, no provider call.
+  const request = useRef(0);
+  const [watchVersion, setWatchVersion] = useState(0);
   const loadCache = async () => {
+    const seq = ++request.current;
     try {
       const [all, snaps] = await Promise.all([listWatch(dataSource), fetchWatchSnapshots(dataSource)]);
+      if (seq !== request.current) return;
       const mine = all.filter(w => w.kind === kind && w.marketplace === marketplace);
       setItems(mine);
       const snapByAsin = new Map(
@@ -65,7 +69,8 @@ export default function AsinMonitor({ kind, marketplace, dataSource, onChanged }
         }
       }
       setStates(next);
-    } catch { /* ignore */ }
+      setWatchVersion(v => v || 1);
+    } catch { if (seq === request.current) notify("error", "无法读取商品监控记录，请刷新重试"); }
   };
 
   useEffect(() => { loadCache(); /* eslint-disable-next-line */ }, [kind, marketplace, dataSource]);
@@ -104,7 +109,8 @@ export default function AsinMonitor({ kind, marketplace, dataSource, onChanged }
       setItems(p => [...p, { id: created.id, asin, marketplace, data_source: dataSource, kind, label: "", ts: Date.now() }]);
       setInput("");
       inputRef.current?.focus();
-      fetchOne(asin); // one live fetch for the newly added ASIN
+      if (direct) setWatchVersion(v => v+1);
+      else void fetchOne(asin);
     } catch (e: any) {
       notify("error", `添加 ${asin} 失败：${e?.message || "请求失败"}`);
     }
@@ -133,7 +139,7 @@ export default function AsinMonitor({ kind, marketplace, dataSource, onChanged }
 
   return (
     <div className="dsx-stack">
-      {direct && <WarehouseRefresh scope={kind} site={marketplace} reload={loadCache}/>}
+      {direct && watchVersion > 0 && <WarehouseRefresh key={watchVersion} scope={kind} site={marketplace} reload={loadCache}/>}
       {items.length === 0 ? (
         <Card>
           <EmptyState icon={kind === "own" ? "store" : "goal"} title={emptyTitle} desc={emptySub}

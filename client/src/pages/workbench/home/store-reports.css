@@ -24,6 +24,26 @@
 .srep-scroll td:first-child span { color:var(--x-ink-2); }
 .srep-scroll td.srep-advice { white-space:normal; min-width:190px; max-width:260px; text-align:left; font-size:13px; }
 .srep summary { padding:10px 0; border-top:1px solid var(--x-line); cursor:pointer; }
+.pr-board .srep {padding:clamp(16px,3cqw,24px)}
+.pr-board .srep-format {font-size:13px;color:var(--x-ink-2)}
+.pr-board .srep-format summary {color:var(--x-brand);padding:0;border:none}
+.pr-board .srep-format p {margin-top:6px}
+.pr-board .srep-metrics div {min-width:0}
+.pr-board .srep-metrics strong {font-size:clamp(14px,4.5cqw,22px);overflow-wrap:anywhere}
+.pr-board .srep-ops:empty {display:none}
+/* 平板和展开侧栏后的窄面板也按记录分组，保留原表头的排序按钮。 */
+@container promo (max-width:840px) {
+  .pr-board .srep-scroll table,.pr-board .srep-scroll tbody {display:block;min-width:0}
+  .pr-board .srep-scroll thead tr {display:flex;flex-wrap:wrap;gap:4px 18px}
+  .pr-board .srep-scroll th {padding:0;border:0}
+  .pr-board .srep-scroll th:first-child {display:none}
+  .pr-board .srep-scroll tbody tr {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(120px,100%),1fr));
+    gap:12px;padding:16px 0;border-top:1px solid var(--x-line)}
+  .pr-board .srep-scroll td {padding:0;border:0;white-space:normal;overflow-wrap:anywhere;text-align:left}
+  .pr-board .srep-scroll td:first-child {grid-column:1/-1;position:static}
+  .pr-board .srep-scroll td:first-child :is(strong,span) {max-width:100%}
+  .pr-board .srep-scroll td[data-label]::before {content:attr(data-label);display:block;font-size:12px;margin-bottom:4px;color:var(--x-ink-2)}
+}
 @container (max-width:650px) {
   .srep-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
   .srep .srep-ops button { min-height:38px; }
@@ -32,6 +52,12 @@
   .srep-scroll tr>:first-child { position:static; }
   .srep-scroll td.srep-advice { grid-column:1/-1; min-width:0; max-width:none; }
   .srep-filters>* { flex-basis:120px; }
+  .pr-board .srep .stp-row {display:grid;grid-template-columns:minmax(0,1fr)}
+  .pr-board .srep .wref-line {justify-content:flex-start}
+  .pr-board .srep .wref-status:not(:empty) {flex-basis:100%;max-width:none}
+  .pr-board .srep-metrics div {padding:10px}
+  .pr-board .srep-filters {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .pr-board .srep-filters input,.pr-board .srep-filters button:only-of-type {grid-column:1/-1}
 }
 
 .stp-drill { border-top:1px solid var(--x-line); margin-top:16px; min-width:0; }

@@ -45,7 +45,7 @@ function PreviewFields({ order, names }: {order: PublishOrder; names: Record<str
 export default function PublishStep({ id, onStatus }: {id: string; onStatus: (state: string) => void}) {
   const [params] = useSearchParams();
   const flow = params.get("project")===id ? params.get("flow") || "" : "";
-  const {web}=useStoreSource(!flow);
+  const {web,loading:choosing}=useStoreSource(!flow);
   const [local,chooseLocal]=useState<boolean>();
   const useLocal=local??web;
   const [warehouse,loaded]=useState<ShopProducts>();
@@ -87,7 +87,7 @@ export default function PublishStep({ id, onStatus }: {id: string; onStatus: (st
     return () => { live = false; };
   }, [id]);
 
-  if (!options) return <div className="cmx"><div className="cmx-box" role="status">{error || "读取刊登资料…"}</div></div>;
+  if (choosing || !options) return <div className="cmx"><div className="cmx-box" role="status">{error || "读取刊登资料…"}</div></div>;
   const market = options.markets.find(m => m.sid === d.sid);
   const official = !useLocal && !!market && !market.reason;
   const create = d.intent === "create";

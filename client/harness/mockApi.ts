@@ -1,3 +1,4 @@
+import { mockAgents } from "./mockAgents";
 import { digitalMock, employeeHistory, sampleSpec } from "./mockDigital";
 import { memberViews, mockGateway } from "./mockGateway";
 import { mockAds, mockCommerce } from "./mockCommerce";
@@ -65,6 +66,14 @@ const starts = ["自动","手动精准","手动词组","品牌防御"].map((name
   guardrail:{ok:true,checks:[{name:"launch_budget",ok:true,detail:"已核对暂停状态和日预算"}]},
 }));
 const startTickets=()=>new URLSearchParams(location.search).get("startTickets")==="1";
+const demoTickets = () => startTickets() ? starts : location.search.includes("ticketMix=1")
+    ? ["executed","rejected","rejected","review_rejected","guardrail_blocked","rejected","guardrail_blocked","guardrail_blocked"]
+      .map((status,i)=>({...TICKETS[0],id:"demo-"+i,status})) : TICKETS;
+function demoTicketCounts() {
+  const tickets = demoTickets();
+  return Object.fromEntries(["awaiting_human", "reviewing", "executing"].map(status =>
+    [status, tickets.filter(t => t.status === status).length]));
+}
 const ago = (h: number) => new Date(now - h * 3600_000).toISOString();
 
 /** 会话列表要够长，才能逼出"加载更多"和列表滚动 —— 那正是上一轮漏掉的两处。 */
@@ -513,7 +522,7 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
      这几条以前没有，兜底的 `{}` 让 MarketTraffic 的 `items.filter` 直接把整页
      炸成「页面渲染出错」—— 于是驾驶舱和用户管理在验证台上根本画不出来，
      排版问题也就无从验起。字段名照抄 api/home.ts 的 interface，不是编的。 */
-  ["/home/market-watch", [
+  ["/home/market-watch", () => location.search.includes("noBaselines=1") ? [] : [
     { id: "mw1", query: "wireless earbuds", marketplace: "US", data_source: "sorftime", label: "无线耳机", ts: 1780000000 },
     { id: "mw2", query: "yoga mat", marketplace: "US", data_source: "sorftime", label: "瑜伽垫", ts: 1780100000 },
     { id: "mw3", query: "desk lamp", marketplace: "DE", data_source: "sorftime", label: "台灯", ts: 1780200000 },
@@ -717,10 +726,10 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   })()],
   ["/cockpit/ads/hourly", {
     sid: 1863, date: new Date(now).toISOString().slice(0, 10),
-    series: [{ campaign_id: "125876403477002",
+    series: [{ campaign_id: "125876403477002", currency: "GBP",
       points: Array.from({ length: 18 }, (_, h) => {
         const spend = 0.4 + Math.abs(Math.sin(h / 3)) * 1.9;
-        return { hour: h, spend: +spend.toFixed(2), sales: +(spend * 3.8).toFixed(2),
+        return { hour: h, currency: "GBP", spend: +spend.toFixed(2), sales: +(spend * 3.8).toFixed(2),
                  clicks: 3 + (h % 5), impressions: 120 + h * 14, orders: h % 3,
                  acos: 0.26, cpc: 0.52,
                  spend_cumulative: +(Array.from({ length: h + 1 },
@@ -744,7 +753,7 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   ["/lingxing/operate/tickets/T-1001", () => TICKETS[0]],
   ["/lingxing/operate/tickets/T-1002", () => TICKETS[1]],
   ["/lingxing/operate/tickets/order", (path:string) => starts.find(t=>path.endsWith("/"+t.id))],
-  ["/lingxing/operate/tickets", () => ({ tickets: startTickets() ? starts : TICKETS })],
+  ["/lingxing/operate/tickets", () => ({ tickets: demoTickets() })],
   ["/lingxing/operate/op-types", { op_types: [
     { key: "campaign_budget", label: "改活动日预算", category: "modify", fields: [{ name: "target_id", label: "活动 ID", type: "text", required: true }, { name: "new_value", label: "新预算", type: "number", required: true }] },
     { key: "add_keyword", label: "加关键词", category: "add", reversible: false, fields: [{ name: "keyword_text", label: "关键词", type: "text", required: true }, { name: "match_type", label: "匹配", type: "select", options: ["EXACT", "PHRASE", "BROAD"] }] },
@@ -778,7 +787,7 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   ]],
   ["/lingxing/status", () => ({
     master_enabled: true, operate_active: startTickets(), openapi_configured: true,
-    ticket_counts: { awaiting_human: 2, reviewing: 1, executing: 0 },
+    ticket_counts: demoTicketCounts(),
     connection: new URLSearchParams(location.search).get("lx") === "bad"
       ? { ok: false, error: "令牌接口错误 2001013: app authentication failed", checked_at: now / 1000,
           hint: "AppId / AppSecret 不对或已在领星后台被重置：到领星开放平台核对后，在「领星工具 → 配置」重新填写。" }
@@ -870,7 +879,9 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   // ?as=user —— 换成一个没被授予任何模块的注册用户。
   // 权限相关的界面（能力市场里哪些格子该出现）只有用非管理员身份打开才验得到：
   // require_module 对 admin 无条件放行，管理员视角下永远看不见问题。
-  ["/auth/me", () => (new URLSearchParams(location.search).get("as") === "user"
+  ["/auth/me", () => (new URLSearchParams(location.search).get("as") === "operator"
+    ? {username:"operator",role:"user",permissions:["agents"]}
+    : new URLSearchParams(location.search).get("as") === "user"
     ? { username: "zhang", role: "user", permissions: [] }
     : { username: "admin", role: "admin", permissions: [] })],
   // ?setup=1 —— 装成首次安装，进首启向导（连接那一步用的是系统配置同一套连接卡）。
@@ -1073,7 +1084,7 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     ],
     categories: { amazon: 2 },
   }],
-  ["/skill-tools/runs", { runs: [] }],
+  ["/skill-tools/runs", []],
   ["/skill/stats", { total_skills: 98, total_size_bytes: 1048576,
                      categories: { amazon: 5, research: 12 }, recently_edited: [] }],
   ["/skill/agent-sync", { domains: ["amazon"], roots: ["/root/ivyea-ops/data/skills/amazon"],
@@ -1109,6 +1120,12 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
       author: "Hector", installed: false },
   ] }],
   // 附图换句柄：任务台发送前会调它，图生图靠这个句柄把原图交给作图链路。
+  ["/assistant/status", () => ({
+    agent_label:"Codex", image_label:"Codex 内置生图", image_source:"agent", api_ready:true,
+    image_ready:!location.search.includes("noimage=1"), agent_problem:location.search.includes("noimage=1")?"请重新登录":""
+  })],
+  ["/assistant/image", {task_id:"draw_0123456789abcdef"}],
+  ["/assistant/image/status", {status:"completed",images:["data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="]}],
   ["/assistant/image/ref", { ref: "ivyea-ref://0000000000000abcd", bytes: 1234 }],
   ["/ivyea-agent/vision/describe", { ok: true, provider: "qwen-vl", text: "一张露营椅的主图。" }],
   // 会话详情：/ivyea-agent/chat/sessions/<id>。**必须比列表那条更长**才会先命中
@@ -1256,7 +1273,7 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
       ivyea_agent_api_key: "sk-demo-agent", ivyea_agent_base_url: "",
       vision_provider: "siliconflow", vision_model: "Qwen/Qwen3-VL-30B-A3B-Instruct",
       vision_api_key: "sk-demo-vision", vision_base_url: "https://api.siliconflow.cn/v1",
-      image_model: "gpt-image-2", image_api_key: "sk-demo-image", image_base_url: "https://img.example.com/v1",
+      image_source:"agent", image_model: "gpt-image-2", image_api_key: "sk-demo-image", image_base_url: "https://img.example.com/v1",
       // ?nocred=1 —— 装成"agent 那边配好了、ops 这边空着"，专验那条红字提示
       ...(new URLSearchParams(location.search).get("nocred") === "1"
         ? { alert_app_id: "", alert_app_secret: "" }
@@ -1517,8 +1534,8 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   // 服务器终端：两列栅格（终端列表 + 终端）。第三栏「会话内容快照」已移除，
   // 这里要能验出终端确实铺满了右边、没留白。
   ["/terminal/live/sessions", { sessions: [
-    { id: "s-1", title: "默认终端", cwd: "/root", status: "running", archived: false,
-      created_at: 1755400000, updated_at: 1755400000 },
+    { id: "s-1", title: "默认终端", user_id: "qa", shell: "/bin/bash", workdir: "~",
+      status: "live", archived: false, last_preview: "", created_at: "2026-01-01", updated_at: "2026-01-01" },
   ] }],
   // 字段名照抄 server/app/routers/terminal.py 的 get_live_history —— 少一个 items
   // 前端就是 `data.items.length` 直接崩，整页变「页面渲染出错」。
@@ -1587,8 +1604,17 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   ["/monitor/snapshot", {
     cpu: { percent: 12.5, count: 2, load_1m: 0.4, load_5m: 0.3, load_15m: 0.2 },
     memory: { total: 3999997952, used: 2200000000, available: 1700000000, percent: 55.1, percent_used_raw: 58.2 },
-    disk: { total: 52000000000, used: 31000000000, free: 21000000000, percent: 59.6,
-            total_hardware: 53687091200, percent_hardware: 57.7 },
+    disk: { mount: "/", fstype: "ext4", status: "ok", total: 52000000000, used: 31000000000,
+            free: 21000000000, percent: 59.6, total_hardware: 53687091200, percent_hardware: 57.7 },
+    disk_scope: "local", disk_scan_failed: false,
+    disks: [
+      { mount: "/", fstype: "ext4", status: "ok", total: 52000000000, used: 31000000000,
+        free: 21000000000, percent: 59.6, total_hardware: 53687091200, percent_hardware: 57.7 },
+      { mount: "/data", fstype: "xfs", status: "low_space", total: 100000000000, used: 94000000000,
+        free: 6000000000, percent: 94, total_hardware: 100000000000, percent_hardware: 94 },
+      { mount: "/media/archive", fstype: "ext4", status: "unmounted", total: null, used: null,
+        free: null, percent: null, total_hardware: null, percent_hardware: null },
+    ],
     network: { bytes_sent_total: 12000000, bytes_recv_total: 34000000,
                bytes_sent_rate: 1200, bytes_recv_rate: 3400, interface: "eth0" },
     uptime_seconds: 864000,
@@ -2067,7 +2093,7 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
         ? { ok: false, error: "令牌接口错误 2001013: app authentication failed", checked_at: now / 1000,
             hint: "AppId / AppSecret 不对或已在领星后台被重置：到领星开放平台核对后，在「领星工具 → 配置」重新填写。" }
         : { ok: true, error: "", checked_at: now / 1000, hint: "" },
-      currency: "CNY", backfill_days: 90,
+      currency: "CNY", targets:["USD","CNY","JPY","AUD"], backfill_days: 90,
       progress: { running: false, done: 0, total: 0, started_at: 0, finished_at: 0, last_error: "", trigger: "" },
       coverage: empty ? { stores: [], rows: 0, currency: "", last_error: null } : {
         stores: [{ sid: 101, first: "2026-08-31", last: "2026-11-28", days: 90, synced_at: now / 1000 },
@@ -2180,7 +2206,7 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
         body: "令牌接口错误 2001013: app authentication failed。AppId / AppSecret 不对或已在领星后台被重置：到领星开放平台核对后，在「领星工具 → 配置」重新填写。",
         ts: now - 600000, link: "/store?panel=config", sticky: true, read: false },
       { id: "ticket:t1", kind: "ticket", level: "warn", title: "工单等你确认：否词(加否定关键词) · 低质流量词",
-        body: "该词 ACOS 90% 纯烧钱，否定", ts: now - 3600000, link: "/store?tab=tickets&focus=t1", sticky: true, read: false },
+        body: "该词 ACOS 90% 纯烧钱，否定", ts: now - 3600000, link: "/store?tab=tickets&source=api&focus=t1", sticky: true, read: false },
       { id: "alert:1", kind: "alert", level: "warn", title: "自有 折叠台灯 · 大类排名变了", body: "1820 → 2540（US）",
         ts: now - 7200000, link: "/asin/B0DEMO0001?marketplace=US", read: false },
       // 额度提醒：形状照 quota.service.inbox_items（剩 17% → 落在 20% 档）
@@ -2229,8 +2255,10 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     { code: "fr", lang: "French", locale: "fr-FR", label: "法国" },
     { code: "ja", lang: "Japanese", locale: "ja-JP", label: "日本" },
   ] }],
-  ["/image-translate/workspace", { images: [] }],
-  ["/image-translate/folders", { folders: [], unfiled_count: 0 }],
+  ["/image-translate/workspace", () => ({ images: location.search.includes("manyImages=1")
+    ? Array.from({length:144}, (_,i) => ({id:"demo-"+i,source:"listing",original_name:"示例 "+(i+1),
+        url:"/pwa-192.png",folder_id:"",lang:""})) : [] })],
+  ["/image-translate/folders", () => ({ folders: [], unfiled_count: location.search.includes("manyImages=1") ? 144 : 0 })],
   // 知识库治理（ivyea-agent 透传）。
   ["/ivyea-agent/knowledge/governance", {
     ok: true, healthy: false,
@@ -2500,7 +2528,14 @@ const AUTO_REPORT = {
   gone: ["desk organizer"], notes: ["1 个种子词没取到数据：接口超时"], tables: [], body: "", fix: "", fix_link: "", muted: 0,
 };
 
-function AUTO() {
+const hiddenReminders = new Set<string>();
+function AUTO(command?: {keys: string[]; ignored: boolean}) {
+  command?.keys.forEach(key=>command.ignored ? hiddenReminders.add(key) : hiddenReminders.delete(key));
+  const todos = AUTO_DIGEST().todo;
+  const reminders = [...new Set(todos.map(r=>r.step))].map(step=>{
+    const items = todos.filter(r=>r.step===step).map(r=>({...r,key:r.id,ignored:hiddenReminders.has(r.id)}));
+    return {step,name:items[0].step_name,at:items[0].at,stopped:items[0].stale,items};
+  });
   const t = Date.now() / 1000;
   const word: Record<string, string> = { normal: "正常", trial: "试运行", off: "未启用", stopped: "已停用", error: "异常" };
   const run = (id: string, verdict: string, headline: string, ago: number, count = 0, report: unknown = null) =>
@@ -2530,7 +2565,7 @@ function AUTO() {
       st("ad_patrol", "ads", "schedule", "每日广告巡检", "找出昨天花费高、没出单、超预算的活动和词。", "normal", { when: "每天 09:00", last: patrol, runs: [patrol, run("r2b", "act", "3 个活动 ACOS 破位", 29 * 3600, 3), run("r2c", "act", "5 个活动 ACOS 破位", 53 * 3600, 5)],
         trend: [{ count: 5, verdict: "act" }, { count: 3, verdict: "act" }, { count: 0, verdict: "nodata" }] }),
       st("neg_cleanup", "ads", "neg", "否词周清理", "规则引擎找出点击够多却 0 单的词，建否词工单。", "trial", { writes: true, mode: "trial", when: "每周一 10:00", pending: 3,
-        pending_items: [{ title: "否词 · cheap folding stool", link: "/store?tab=tickets", at: t - 3600 }] }),
+        pending_items: [{ title: "否词 · cheap folding stool", link: "/store?tab=tickets&source=api", at: t - 3600 }] }),
       st("lx_advisory", "ads", "flag", "领星自动建议", "每周按广告数据出调预算 / 暂停建议。", "stopped", { when: "每周一 09:00" }),
       st("stock_alert", "inventory", "schedule", "每日库存预警", "快断货、该补货、压库龄的 SKU。", "error", { when: "每天 08:30", last: bad, runs: [bad], error: "领星凭证错误",
         trend: [{ count: 2, verdict: "act" }, { count: 0, verdict: "error" }, { count: 0, verdict: "error" }] }),
@@ -2538,7 +2573,7 @@ function AUTO() {
       st("bi_sync", "sync", "flag", "经营分析同步", "每天把领星的销售、广告、利润存到本机。", "off", { blocked: "先连领星", toggle: false, runnable: false }),
     ],
     header: { running: [{ label: "每周类目周报", link: "/automation?step=category_weekly", progress: "正在看第 2 / 3 个词" }], running_count: 1,
-      enabled: 6, act: 1, done_today: 9, pending: 6, pending_by: { approvals: 1, tickets: 3, mail: 2 } },
+      enabled: 6, reminders, act: reminders.filter(g=>g.items.some(i=>!i.ignored)).length, done_today: 9, pending: 6, pending_by: { approvals: 1, tickets: 3, mail: 2 } },
     generated_at: t,
   };
 }
@@ -2639,6 +2674,13 @@ function MAILS() {
 /** 选品换成 Helium 10 / 西柚时配置里变的那几项（数字照后端 sources.REGISTRY / cost_rules） */
 
 function match(url: string): Canned {
+  if (location.search.includes("qaTable=1") && ["/market/history", "/playbook/history"].includes(url)) {
+    return [{ id: "qa", mode: "keyword", query: "qa-table", marketplace: "US", provider: "offline",
+        price: "34.50", cost: "10", elapsed_s: 5, data_source: "sellersprite",
+        ts: 1796000000000, report: "# Q5, US\n\n| 商品 | 净额 | 币种 |\n| --- | ---: | ---" + (location.search.includes("qaPipe=1") ? "\n" : " |\n")
+        + "| lamp \\| LED | 12.34 | USD |\n| stand | 0.00 | USD\n| test | | CAD |"
+        + (location.search.includes("qaFence=1") ? "\n\n```text\n| Example | Units |\n| --- | --- |\n| demo | 500 |\n```" : "") }];
+  }
   const hit = ROUTES
     .filter(([p]) => url.startsWith(p))
     .sort((a, b) => b[0].length - a[0].length)[0];
@@ -2667,7 +2709,7 @@ const SLOW_PATHS: [string, number][] = [
 
 const delayFor = (url: string): number => {
   if (url.endsWith("/insight/jobs/abc123de4567") && location.search.includes("specDemo=slow")) return 950;
-  if (location.search.includes("slowOps=1") && /\/(digital|data-sources\/(gateway|members|lingxing-products)|data\/)/.test(url)) return 850;
+  if (location.search.includes("slowOps=1") && /\/(assistant\/status|bots\/sources|digital|data-sources\/(gateway|members|lingxing-products|lingxing-boards|lingxing-reports)|data\/)/.test(url)) return 850;
   if (url.includes("/ivyea-agent/console/agent") && location.search.includes("slowModel=1")) return 800;
   for (const [prefix, ms] of SLOW_PATHS) if (url.includes(prefix)) return ms;
   return 0;
@@ -2727,19 +2769,27 @@ const LST_COPY = {
 
 /** 装上假适配器。必须在 render 之前调用。 */
 export function installMockApi(): void {
-  const reply = (config: { url?: string; baseURL?: string; data?: unknown }) => {
+  const reply = async (config: { url?: string; baseURL?: string; data?: unknown }) => {
     // 用 baseURL + url 去匹配：Listing 等板块各自 axios.create 了实例，
     // 它们的 config.url 是 "/projects" 这种**相对自己 baseURL** 的短路径，
     // 只看 url 会和别的板块撞名。
     const base = (config.baseURL || "/api").replace(/^\/api/, "");
     const full = base + (config.url || "");
-    if(full.startsWith("/asin/")) (window as any).__asinSource = (config as any).params?.store_source;
+    // 浏览器用例可逐请求提供合成快照。只在验证台注册，默认沿用常规样本。
+    const snapshot = await (window as any).__metricSnapshot?.(full, (config as any).params || {}, config);
+    if(snapshot) return {config,status:200,statusText:"OK",headers:{},data:snapshot};
+    if(full.startsWith("/asin/")) {
+      (window as any).__asinSource = (config as any).params?.store_source;
+      (window as any).__asinMarketplace = (config as any).params?.marketplace;
+    }
     if(full.startsWith("/bi/")){
       const params=(config as any).params||{};
       ((window as any).__biCalls??=[]).push({path:full,...params});
       if(params.source==="web" && full==="/bi/status"){
-        const dates=(window as any).__biEmpty ? [] : Array.from({length:95},(_,i)=>new Date(Date.now()-i*86400000).toISOString().slice(0,10));
-        return {data:{source:"web",currency:"CNY",dates,coverage:{rows:dates.length,stores:[]},
+        // 与 /bi/overview 使用同一合成业务日。UTC 日期和浏览器本地昨天可能相差一天。
+        const dates=(window as any).__biEmpty ? [] : Array.from({length:95},(_,i)=>new Date(now-i*86400000).toISOString().slice(0,10));
+        // 与其他 Axios 响应一致，保留原请求供会话拦截器核对路径。
+        return {config,status:200,statusText:"OK",headers:{},data:{source:"web",currency:"CNY",targets:["USD","CNY","JPY","AUD"],dates,business_end:dates[1]||"",pending_dates:dates.length?[dates[1]]:[],coverage:{rows:dates.length,stores:[]},
           stores:[{sid:-22,name:"青屿生活",country:"US",currency:"CNY"},{sid:-23,name:"白桦",country:"CA",currency:"CNY"}]}};
       }
     }
@@ -2753,7 +2803,8 @@ export function installMockApi(): void {
       data: full.startsWith("/digital") || full.startsWith("/bots/missions/m0123456789") ? digitalMock(full,body)
         : full.startsWith("/listing/projects/p-demo/publish") ? mockCommerce(full,body)
         : full.startsWith("/lingxing/ads/") ? mockAds(full,body,(config as any).params)
-        : /^\/(data-sources\/(gateway|operations|members|refresh|ad-advice|ad-tasks|lingxing-products|lingxing-reports|lingxing-boards|shop-bridge|warehouse|helium10|oauth\/start)|data\/)/.test(full) ? mockGateway(full,body,(config as any).params,String(config.method).toLowerCase())
+        : /^\/(data-sources\/(gateway|store-preference|health|operations|members|refresh|ad-advice|ad-tasks|lingxing-products|lingxing-reports|lingxing-boards|shop-bridge|warehouse|helium10|oauth\/start)|data\/)/.test(full) ? mockGateway(full,body,(config as any).params,String(config.method).toLowerCase())
+        : full === "/automation/reminders" && post ? AUTO(body)
         : full.startsWith("/desk") ? deskMock(full, String((config as any).method).toLowerCase(), body)
         : full === "/insight/estimate"
         ? { estimate: (INS_DONE.find((j) => j.kind === body.kind) || INS_DONE[0]).estimate }
@@ -2852,6 +2903,86 @@ export function installMockApi(): void {
     const ms = delayFor((config.baseURL || "") + (config.url || ""));
     if (ms) await new Promise((r) => setTimeout(r, ms));
     const full = (config.baseURL || "/api").replace(/^\/api/, "") + (config.url || "");
+    // 仅在专项夹具中控制回执，其它验证台样本仍走默认适配器。
+    if (location.search.includes("qaAdPreview=") && (full === "/ad-audit/runners" || full === "/ad-audit/upload")) {
+      const result: any = await reply(config);
+      if (full === "/ad-audit/runners") {
+        result.data = location.search.includes("qaAdPreview=missing") ? {}
+          : { runners: [{ name: "auto", label: "跟随全局", available: true }] };
+      } else {
+        const input = (config as any).data.get("file");
+        const info = { file_name: input.name, file_size: input.size, ad_type: "SP", row_count: 1,
+          date_range: "2026-05-02", columns: ["Date", "Clicks"] };
+        result.data = { ...info, job_id: "adpreview001", status: "uploaded", marketplace: "US",
+          created_at: "2026-05-02T00:00:00+00:00",
+          sources: [{ ...info, file_ext: "csv", source_id: "file001", campaign_name: "input" }] };
+      }
+      return result;
+    }
+    if (location.search.includes("qaAdminFailure=1") && /^\/auth\/admin\/users\/\d+(\/status)?$/.test(full)) {
+      const mock = window as any;
+      const deleting = (config as any).method === "delete";
+      mock.__qaAdminFailures = (mock.__qaAdminFailures || 0) + 1;
+      throw Object.assign(new Error("account action failed"), {
+        isAxiosError: true,
+        response: { status: deleting ? 503 : 400, data: { detail: deleting ? "账户操作暂时不可用" : "用户不存在" } },
+      });
+    }
+    if (location.search.includes("qaDetect=1") && full === "/settings/autodetect") {
+      const result: any = await reply(config);
+      result.data = (window as any).__qaDetect || {};
+      return result;
+    }
+    if (location.search.includes("qaBrain=1") && full === "/brain/file") {
+      const mock = window as any;
+      const result: any = await reply(config);
+      const method = (config as any).method;
+      if (method === "put") {
+        const raw = (config as any).data;
+        const body = typeof raw === "string" ? JSON.parse(raw) : raw;
+        (mock.__qaWrites ||= []).push(body);
+        result.data = mock.__qaMissingReceipt ? {} : { ok: true, path: body.path, size: body.content.length };
+      } else {
+        const path = (config as any).params.path;
+        if (location.search.includes("qaLate=1") && !mock.__qaRelease) {
+          await new Promise<void>((resolve) => { mock.__qaRelease = resolve; });
+          result.data = { path, content: "late A" };
+          return result;
+        }
+        result.data = mock.__qaRead === "full" ? { path, content: "Initial QA" }
+          : mock.__qaRead === "partial" ? { path } : {};
+      }
+      return result;
+    }
+    if (location.search.includes("qaUninstall=1") && full.startsWith("/skill-market/")) {
+      const mock = window as any;
+      const r: any = await reply(config);
+      if (full === "/skill-market/status") {
+        r.data = { ...r.data, installed: mock.__removed ? {} : { "ops/keyword-cluster": { version: "1.0.0" } } };
+      } else if (full === "/skill-market/uninstall") {
+        mock.__attempts = (mock.__attempts || 0) + 1;
+        await new Promise(resolve => setTimeout(resolve, 350));
+        if (!mock.__allowRemove) {
+          throw Object.assign(new Error("503"), { response: { status: 503, data: { detail: "回收站不可用" } } });
+        }
+        mock.__removed = true;
+        r.data = { ok: true, slug: "ops/keyword-cluster", to_trash: true };
+      }
+      return r;
+    }
+    if (location.search.includes("qaLegacy=1") && full.startsWith("/terminal/live/legacy-ttyd")) {
+      const state = (window as any).__qaLegacyState || "offline";
+      if (full !== "/terminal/live/legacy-ttyd") {
+        (window as any).__qaLegacyWrite = full;
+        throw new Error("unsupported fixture write");
+      }
+      if (state === "offline") throw new Error("Network Error");
+      const r: any = await reply(config);
+      r.data = state === "empty" ? {} : {
+        service: "ttyd", active: state === "active", status: state, substate: "dead", url: "about:blank",
+      };
+      return r;
+    }
     // ?as=anon —— 没登录：/auth/me 回 401。只用来看登录页本身长什么样。
     if (anon && full.startsWith("/auth/me")) {
       throw Object.assign(new Error("Request failed with status code 401"), {
@@ -2860,7 +2991,7 @@ export function installMockApi(): void {
     }
     if (lxOff || lxErr) {
       if (lxOff && full.startsWith("/cockpit/status")) {
-        const r: any = reply(config);
+        const r: any = await reply(config);
         r.data = { ...r.data, lingxing_enabled: false };
         return r;
       }
@@ -2971,6 +3102,15 @@ export function installMockApi(): void {
         send("start", { session_id: "s-live", turn_id: "t-live", model: (window as any).__lastChatBody?.model || "deepseek-v4-pro",
                         reasoning_effort:(window as any).__lastChatBody?.reasoning_effort,
                         approval: "none", read_only: true });
+        const card=(window as any).__metricCard;
+        if(card){
+          send("step", {type:"step",id:"m1",seq:1,phase:"tool",name:"经营分析",tool:"bi_overview",status:"ok",ms:12});
+          send("result_card",{id:"m1",card});
+          send("token",{text:"样例缺少一天的数据，暂停归因。"});
+          send("final",{session_id:"s-live"});
+          ctrl.close();
+          return;
+        }
         // 目标模式：**按请求体里的开关铺**，不是无条件铺。没开的时候验证台里
         // 一张验收清单都不该出现 —— 否则"关着的时候界面是什么样"就永远验不到。
         const goalOn = Boolean((window as any).__lastChatBody?.goal_mode);
@@ -3226,6 +3366,10 @@ export function installMockApi(): void {
   const realFetch = window.fetch.bind(window);
   window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input.toString();
+    if (url.startsWith("/api/agents/")) {
+      const reply = mockAgents(url, init);
+      if (reply) return Promise.resolve(reply);
+    }
     if (url.startsWith("/api/assistant/chat")) {
       return Promise.resolve(sse(["兜底通道", "答的这一段。"]));
     }

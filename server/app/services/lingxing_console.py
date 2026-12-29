@@ -265,7 +265,8 @@ async def dashboard(sids: str = "", days: int = 7) -> Dict[str, Any]:
     详见 services/lingxing_dashboard.py 的模块说明。
     """
     from app.services import lingxing_dashboard as lxdash
-    sid_list = [int(x) for x in sids.replace("，", ",").split(",") if x.strip().isdigit()] or None
+    from app.services.bi.query import parse_sids
+    sid_list = parse_sids(sids)
     try:
         return await lxdash.dashboard(sid_list, days)
     except lx.LingXingError as e:

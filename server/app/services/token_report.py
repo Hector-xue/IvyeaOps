@@ -33,7 +33,7 @@ def summary() -> dict:
               "total_tokens": 0, "cost_usd": 0.0}
 
     def _bump(m: dict, key: str, inp: int, out: int, cost: float, source: str | None = None,
-              credits: float = 0.0, cache_read: int = 0, cache_write: int = 0):
+              credits: float = 0.0, cache_read: int = 0, cache_write: int = 0, sessions: int = 1):
         if key not in m:
             m[key] = {
                 "sessions": 0,
@@ -46,7 +46,7 @@ def summary() -> dict:
                 "credits": 0.0,
                 "sources": set(),
             }
-        m[key]["sessions"] += 1
+        m[key]["sessions"] += sessions
         m[key]["input_tokens"] += inp
         m[key]["output_tokens"] += out
         m[key]["cache_read_tokens"] += cache_read
@@ -57,7 +57,7 @@ def summary() -> dict:
         if source:
             m[key]["sources"].add(source)
 
-    def _add(ts: float, model: str, inp: int, out: int, agent: str, source: str, credits: float = 0.0, cache_read: int = 0, cache_write: int = 0):
+    def _add(ts: float, model: str, inp: int, out: int, agent: str, source: str, credits: float = 0.0, cache_read: int = 0, cache_write: int = 0, sessions: int = 1):
         dt = _datetime.fromtimestamp(ts, tz=usage._LOCAL_TZ)
         day = dt.strftime("%Y-%m-%d")
         week = dt.strftime("%Y-W%W")
@@ -73,25 +73,25 @@ def summary() -> dict:
                 m[key] = {"sessions": 0, "input_tokens": 0, "output_tokens": 0,
                           "cache_read_tokens": 0, "cache_write_tokens": 0,
                           "total_tokens": 0, "cost_usd": 0.0}
-            m[key]["sessions"] += 1
+            m[key]["sessions"] += sessions
             m[key]["input_tokens"] += inp
             m[key]["output_tokens"] += out
             m[key]["cache_read_tokens"] += cache_read
             m[key]["cache_write_tokens"] += cache_write
             m[key]["total_tokens"] += total
             m[key]["cost_usd"] = round(m[key]["cost_usd"] + cost, 4)
-        _bump(agent_map, agent, inp, out, cost, source, credits, cache_read, cache_write)
+        _bump(agent_map, agent, inp, out, cost, source, credits, cache_read, cache_write, sessions)
         if day == today_key:
-            _bump(today_agent_map, agent, inp, out, cost, source, credits, cache_read, cache_write)
+            _bump(today_agent_map, agent, inp, out, cost, source, credits, cache_read, cache_write, sessions)
         # Model breakdown — same full window as agents (口径统一).
         if model:
             if model not in model_map:
                 model_map[model] = {"sessions": 0, "total_tokens": 0, "cost_usd": 0.0}
-            model_map[model]["sessions"] += 1
+            model_map[model]["sessions"] += sessions
             model_map[model]["total_tokens"] += total
             model_map[model]["cost_usd"] = round(model_map[model]["cost_usd"] + cost, 4)
         # Grand totals.
-        totals["sessions"] += 1
+        totals["sessions"] += sessions
         totals["input_tokens"] += inp
         totals["output_tokens"] += out
         totals["cache_read_tokens"] += cache_read
@@ -118,15 +118,18 @@ def summary() -> dict:
         for ar in token_archive.load_records(since):
             if (ar["day"], ar["source"]) in seen_live_day_source:
                 continue  # live data wins for days still readable
+            # 归档行的用量是整组的总量，仅会话计数需要按原始条数累计。
+            count = ar.get("sessions", 1)
+            credits = ar.get("credits", 0.0)
             _add(ar["ts"], ar["model"], ar["input"], ar["output"], ar["agent"],
-                 ar["source"], ar.get("credits", 0.0), ar.get("cache_read", 0), ar.get("cache_write", 0))
-            agg = backfill_sources.setdefault(ar["source"], 0)
-            backfill_sources[ar["source"]] = (agg + ar["input"] + ar["output"]
-                                              + ar.get("cache_read", 0) + ar.get("cache_write", 0))
-        for src, tok in sorted(backfill_sources.items()):
+                 ar["source"], credits, ar.get("cache_read", 0), ar.get("cache_write", 0), count)
+            agg = backfill_sources.setdefault(ar["source"], {"sessions": 0, "total_tokens": 0, "credits": 0.0})
+            agg["sessions"] += count
+            agg["total_tokens"] += ar["input"] + ar["output"] + ar.get("cache_read", 0) + ar.get("cache_write", 0)
+            agg["credits"] = round(agg["credits"] + credits, 6)
+        for src, data in sorted(backfill_sources.items()):
             coverage.append({"source": f"{src} (归档)", "path": "token_archive.sqlite3",
-                             "status": "from-archive", "sessions": 0,
-                             "total_tokens": tok, "credits": 0})
+                             "status": "from-archive", **data})
     except Exception:
         logger.debug("backfill_sources: dict = {} 失败（旁路，已忽略）", exc_info=True)
 

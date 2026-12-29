@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import FieldSelect from "../../components/ds/FieldSelect";
 import MailView from "./inbox/MailView";
 import {
   INBOX_CHANGED_EVENT, fetchInbox, markInboxAllRead, markInboxRead,
@@ -149,6 +150,16 @@ export default function Inbox() {
     );
   }
 
+  const filters: { value: Filter; label: string; count?: number }[] = [
+    { value: "all", label: "全部" },
+    { value: "todo", label: "要处理", count: todo || undefined },
+    ...(counts.mail || (data?.items || []).some((it) => it.kind === "mail")
+      ? [{ value: "mail" as Filter, label: "买家来信", count: counts.mail }] : []),
+    { value: "alert", label: "异动", count: counts.alert },
+    { value: "schedule", label: "定时任务", count: counts.schedule },
+    ...((data?.items || []).some((it) => it.kind === "quota")
+      ? [{ value: "quota" as Filter, label: "AI 额度", count: counts.quota }] : []),
+  ];
   return (
     <div className="ib-page dsx-enter">
       <PageHeader<Filter>
@@ -159,16 +170,11 @@ export default function Inbox() {
         </>}
         actions={hasReadable && <Button icon="step-ok" onClick={() => void readAll()}>全部已读</Button>}
         toolbar={
-          <Segmented<Filter> value={filter} onChange={setFilter} options={[
-            { value: "all", label: "全部" },
-            { value: "todo", label: "要处理", count: todo || undefined },
-            ...(counts.mail || (data?.items || []).some((it) => it.kind === "mail")
-              ? [{ value: "mail" as Filter, label: "买家来信", count: counts.mail }] : []),
-            { value: "alert", label: "异动", count: counts.alert },
-            { value: "schedule", label: "定时任务", count: counts.schedule },
-            ...((data?.items || []).some((it) => it.kind === "quota")
-              ? [{ value: "quota" as Filter, label: "AI 额度", count: counts.quota }] : []),
-          ]} />
+          <>
+            <Segmented<Filter> value={filter} onChange={setFilter} options={filters} />
+            <FieldSelect title="消息筛选" value={filter} onChange={v => setFilter(v as Filter)}
+              options={filters.map(({value,label,count}) => ({value,label:count ? label + " · " + count : label}))} />
+          </>
         }
       />
 

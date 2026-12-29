@@ -146,6 +146,7 @@ export default function KnowledgeGovernancePanel() {
   const [changeSummary, setChangeSummary] = useState<Record<string, number>>({});
   const [statusFilter, setStatusFilter] = useState<"" | KnowledgeReviewStatus>("");
   const [selected, setSelected] = useState<KnowledgeChange | null>(null);
+  const [qualityFailed, setQualityFailed] = useState(false);
   const [quality, setQuality] = useState<KnowledgeQuality | null>(null);
   const [evidenceRows, setEvidenceRows] = useState<any[]>([]);
   const [evidenceForm, setEvidenceForm] = useState<KnowledgeEvidencePayload>({ ...EMPTY_EVIDENCE });
@@ -162,6 +163,15 @@ export default function KnowledgeGovernancePanel() {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [flash, setFlash] = useState("");
+
+  const evidenceRevision = useRef(0);
+  const changeRevision = useRef(0);
+  const canPreviewEvidence = isAdmin && evidenceForm.authorized && evidenceForm.rights_confirmed;
+  const invalidateDraft = () => {
+    changeRevision.current++;
+    setDraftPreview(null);
+    setFlash("");
+  };
 
   const loadChanges = useCallback(async (status = statusFilter) => {
     const result = await ivyeaKnowledgeChanges(status, 200);
@@ -193,13 +203,22 @@ export default function KnowledgeGovernancePanel() {
   useEffect(() => { refresh(); }, [refresh]);
 
   useEffect(() => {
-    if (view !== "quality" || quality) return;
+    if (view !== "quality" || quality || qualityFailed || busy) return;
+    void checkQuality();
+  }, [quality, qualityFailed, view, busy]);
+
+  async function checkQuality() {
     setBusy("quality");
-    ivyeaKnowledgeQuality()
-      .then(setQuality)
-      .catch((error) => setError(errorMessage(error, "质量评测失败")))
-      .finally(() => setBusy(""));
-  }, [quality, view]);
+    setError("");
+    try {
+      setQuality(await ivyeaKnowledgeQuality());
+      setQualityFailed(false);
+    } catch (error) {
+      setQuality(null);
+      setQualityFailed(true);
+      setError(errorMessage(error, "质量评测失败"));
+    } finally { setBusy(""); }
+  }
 
   useEffect(() => {
     if (view !== "evidence") return;
@@ -209,6 +228,8 @@ export default function KnowledgeGovernancePanel() {
   }, [view]);
 
   const setEvidenceField = (key: keyof KnowledgeEvidencePayload, value: any) => {
+    evidenceRevision.current++;
+    setFlash("");
     setEvidenceForm((current) => ({ ...current, [key]: value }));
     setEvidenceDraft(null);
   };
@@ -227,39 +248,51 @@ export default function KnowledgeGovernancePanel() {
   };
 
   const previewEvidence = async () => {
-    if (!isAdmin) return;
+    if (!canPreviewEvidence || busy) return;
+    const revision = ++evidenceRevision.current;
+    setEvidenceDraft(null);
+    setFlash("");
     setBusy("evidence-preview");
     setError("");
     try {
       const result = await ivyeaKnowledgeEvidenceDraft(evidencePayload(false));
+      if (revision !== evidenceRevision.current) return;
+      if (result?.ok !== true || !result.evidence?.id || !result.draft) throw new Error("未取得有效证据草案");
       setEvidenceDraft(result);
       setFlash("账户证据已在本机完成脱敏并生成草案；尚未写入知识库。");
     } catch (error: any) {
-      setError(errorMessage(error, "账户证据草案生成失败"));
+      if (revision === evidenceRevision.current) setError(errorMessage(error, "账户证据草案生成失败"));
     } finally {
       setBusy("");
     }
   };
 
   const applyEvidence = async () => {
-    if (!isAdmin || !evidenceDraft) return;
+    if (!canPreviewEvidence || !evidenceDraft || busy) return;
+    const revision = evidenceRevision.current;
     const accepted = await confirm({
       title: "写入脱敏账户证据",
       message: "只保存脱敏后的知识卡和哈希引用，不保留原始文档或明文账户标识。确认写入并重建索引？",
       confirmText: "确认写入",
       icon: "✓",
     });
-    if (!accepted) return;
+    if (!accepted || revision !== evidenceRevision.current) return;
+    setFlash("");
     setBusy("evidence-apply");
     setError("");
     try {
       const result = await ivyeaKnowledgeEvidenceApply(evidencePayload(true));
-      if (!result.ok) throw new Error(result.error || result.result?.error || "写入失败");
+      if (!result.ok || result.result?.applied !== true) throw new Error(result.error || result.result?.error || "未确认写入，请先核对证据列表");
       setFlash(`已写入脱敏账户证据 ${result.evidence?.id || ""}。`);
-      setEvidenceForm({ ...EMPTY_EVIDENCE });
-      setEvidenceDraft(null);
-      const listed = await ivyeaKnowledgeEvidence(100);
-      setEvidenceRows(listed.evidence || []);
+      if (result.result?.indexes?.retrieval_error != null) setError("检索索引重建失败，证据已写入，请勿重复提交");
+      if (revision === evidenceRevision.current) {
+        setEvidenceForm({ ...EMPTY_EVIDENCE });
+        setEvidenceDraft(null);
+      }
+      try {
+        const listed = await ivyeaKnowledgeEvidence(100);
+        setEvidenceRows(listed.evidence || []);
+      } catch { setError(prev => prev ? prev + "。刷新证据列表失败" : "写入已确认，刷新证据列表失败"); }
     } catch (error: any) {
       setError(errorMessage(error, "账户证据写入失败"));
     } finally {
@@ -268,9 +301,10 @@ export default function KnowledgeGovernancePanel() {
   };
 
   const selectChange = (change: KnowledgeChange) => {
+    invalidateDraft();
+    setDetailLoading(false);
     setSelected(change);
     setPacket(null);
-    setDraftPreview(null);
     setReviewNote(change.review_note || "");
     setTargetCardId("");
     setDraftBody("");
@@ -291,18 +325,25 @@ export default function KnowledgeGovernancePanel() {
       icon: decision === "approved" ? "✓" : "!",
     });
     if (!accepted) return;
+    setFlash("");
     setBusy("review");
     setError("");
     try {
-      await ivyeaKnowledgeReviewChange({
+      const receipt = await ivyeaKnowledgeReviewChange({
         eventId: selected.event_id,
         decision,
         reviewer: username || "local-operator",
         note: reviewNote,
         confirm: true,
       });
-      setFlash(`${selected.event_id} 已${verb}；知识尚未发布。`);
-      await Promise.all([loadGovernance(), loadChanges()]);
+      if (receipt?.ok !== true || receipt.reviewed !== true || receipt.review?.event_id !== selected.event_id
+          || receipt.review?.decision !== decision) {
+        throw new Error("未确认审核结果，请核对审核列表");
+      }
+      setFlash(`${selected.event_id} 已${verb}。知识尚未发布。`);
+      setSelected(cur => cur?.event_id === selected.event_id ? { ...cur, review_status: decision } : cur);
+      try { await Promise.all([loadGovernance(), loadChanges()]); }
+      catch { setError("审核已确认，刷新审核列表失败"); }
     } catch (error: any) {
       setError(errorMessage(error, "审核失败"));
     } finally {
@@ -312,10 +353,14 @@ export default function KnowledgeGovernancePanel() {
 
   const loadPacket = async (cardId = targetCardId) => {
     if (!selected) return;
+    invalidateDraft();
+    const revision = changeRevision.current;
     setDetailLoading(true);
+    setPacket(null);
     setError("");
     try {
       const result = await ivyeaKnowledgeChangePacket(selected.event_id, cardId);
+      if (revision !== changeRevision.current) return;
       const next = result.packet;
       setPacket(next);
       const resolvedCard = next.target?.id || cardId;
@@ -324,9 +369,9 @@ export default function KnowledgeGovernancePanel() {
       setDraftBody(next.target?.body || `# ${selected.title || selected.id}\n\n## Reviewed change\n\n`);
       setDraftPreview(null);
     } catch (error: any) {
-      setError(errorMessage(error, "审核包加载失败"));
+      if (revision === changeRevision.current) setError(errorMessage(error, "审核包加载失败"));
     } finally {
-      setDetailLoading(false);
+      if (revision === changeRevision.current) setDetailLoading(false);
     }
   };
 
@@ -336,7 +381,9 @@ export default function KnowledgeGovernancePanel() {
   };
 
   const previewDraft = async () => {
-    if (!selected || !draftBody.trim()) return;
+    if (!selected || !packet || !isAdmin || !draftBody.trim() || busy || detailLoading) return;
+    invalidateDraft();
+    const revision = changeRevision.current;
     setBusy("preview");
     setError("");
     try {
@@ -347,17 +394,20 @@ export default function KnowledgeGovernancePanel() {
         title: draftTitle,
         body: draftBody,
       });
-      setDraftPreview(result.draft || null);
+      if (revision !== changeRevision.current) return;
+      if (!result.ok || !result.draft_ready || !result.draft?.diff) throw new Error("未取得可复核的差异");
+      setDraftPreview(result.draft);
       setFlash("草案 diff 已生成；仍未发布。请复核后再确认应用。");
     } catch (error: any) {
-      setError(errorMessage(error, "草案生成失败"));
+      if (revision === changeRevision.current) setError(errorMessage(error, "草案生成失败"));
     } finally {
       setBusy("");
     }
   };
 
   const publishDraft = async () => {
-    if (!selected || !draftBody.trim() || !isAdmin) return;
+    if (!selected || !packet || !draftPreview || !draftBody.trim() || !isAdmin || busy || detailLoading) return;
+    const revision = changeRevision.current;
     const accepted = await confirm({
       title: "发布运行时审核知识卡",
       message: "这会创建一张带 change-event 和 source-hash 的运行时官方更新卡，并重建本地索引；不会修改安装包中的内置卡。是否继续？",
@@ -365,7 +415,8 @@ export default function KnowledgeGovernancePanel() {
       danger: false,
       icon: "✓",
     });
-    if (!accepted) return;
+    if (!accepted || revision !== changeRevision.current) return;
+    setFlash("");
     setBusy("publish");
     setError("");
     try {
@@ -378,11 +429,15 @@ export default function KnowledgeGovernancePanel() {
         confirm: true,
         rebuild: true,
       });
-      if (!result.ok) throw new Error(result.error || result.result?.error || "发布失败");
+      if (!result.ok || result.applied !== true) throw new Error(result.error || result.result?.error || "未确认发布，请先核对发布记录");
       setFlash(`已发布 ${result.result?.card?.id || "审核知识卡"}，来源事件 ${selected.event_id} 已登记。`);
-      setDraftPreview(null);
-      setPacket(null);
-      await Promise.all([loadGovernance(), loadChanges()]);
+      if (result.result?.indexes?.retrieval_error != null) setError("检索索引重建失败，知识卡已发布，请勿重复提交");
+      if (revision === changeRevision.current) {
+        setDraftPreview(null);
+        setPacket(null);
+      }
+      try { await Promise.all([loadGovernance(), loadChanges()]); }
+      catch { setError(prev => prev ? prev + "。刷新审核列表失败" : "发布已确认，刷新审核列表失败"); }
     } catch (error: any) {
       setError(errorMessage(error, "发布失败"));
     } finally {
@@ -441,7 +496,7 @@ export default function KnowledgeGovernancePanel() {
 
   const summary = governance.summary;
   const cover = governance.coverage.summary;
-  const qualitySummary = quality?.quality.summary;
+  const qualitySummary = busy === "quality" ? null : quality?.quality.summary;
 
   return (
     <div className="kg-root">
@@ -583,15 +638,15 @@ export default function KnowledgeGovernancePanel() {
                             <option value="">请选择知识卡</option>
                             {packet.candidates.map((card) => <option key={card.id} value={card.id}>{card.title} · {card.id}</option>)}
                           </select></label>
-                          <label>新运行时卡 ID<input value={newCardId} onChange={(event) => setNewCardId(event.target.value)} placeholder="留空则根据来源和 hash 自动生成" /></label>
-                          <label className="kg-wide">标题<input value={draftTitle} onChange={(event) => setDraftTitle(event.target.value)} /></label>
-                          <label className="kg-wide">审核后的知识正文<textarea className="kg-editor" value={draftBody} onChange={(event) => { setDraftBody(event.target.value); setDraftPreview(null); }} /></label>
+                          <label>新运行时卡 ID<input value={newCardId} onChange={(event) => { invalidateDraft(); setNewCardId(event.target.value); }} placeholder="留空则根据来源和 hash 自动生成" /></label>
+                          <label className="kg-wide">标题<input value={draftTitle} onChange={(event) => { invalidateDraft(); setDraftTitle(event.target.value); }} /></label>
+                          <label className="kg-wide">审核后的知识正文<textarea className="kg-editor" value={draftBody} onChange={(event) => { invalidateDraft(); setDraftBody(event.target.value); }} /></label>
                         </div>
                         <details className="kg-snapshot"><summary>查看官方快照摘录（{packet.snapshot_chars.toLocaleString()} 字符）</summary><pre>{packet.snapshot_excerpt}</pre></details>
                         {draftPreview?.diff && <div className="kg-diff kg-proposed-diff"><div>待发布知识 diff</div><pre>{draftPreview.diff}</pre></div>}
                         <div className="kg-actions">
-                          <button className="tbtn" onClick={previewDraft} disabled={!draftBody.trim() || busy === "preview"}>{busy === "preview" ? <Loader2 className="spin" size={13} /> : <GitCompareArrows size={13} />}生成 diff</button>
-                          <button className="kg-primary" onClick={publishDraft} disabled={!draftPreview || busy === "publish"}>{busy === "publish" ? <Loader2 className="spin" size={13} /> : <FileCheck2 size={13} />}二次确认发布</button>
+                          <button className="tbtn" onClick={previewDraft} disabled={!draftBody.trim() || !!busy || detailLoading}>{busy === "preview" ? <Loader2 className="spin" size={13} /> : <GitCompareArrows size={13} />}生成 diff</button>
+                          <button className="kg-primary" onClick={publishDraft} disabled={!draftPreview || !!busy || detailLoading}>{busy === "publish" ? <Loader2 className="spin" size={13} /> : <FileCheck2 size={13} />}二次确认发布</button>
                         </div>
                       </>
                     )}
@@ -632,7 +687,7 @@ export default function KnowledgeGovernancePanel() {
 
       {view === "quality" && (
         <section className="kg-card">
-          <div className="kg-card-head"><h3><FlaskConical size={15} />持续质量评测</h3><button className="tbtn" onClick={async () => { setBusy("quality"); try { setQuality(await ivyeaKnowledgeQuality()); } catch (error: any) { setError(errorMessage(error)); } finally { setBusy(""); } }} disabled={busy === "quality"}>{busy === "quality" ? <Loader2 className="spin" size={13} /> : <RefreshCw size={13} />}重新运行</button></div>
+          <div className="kg-card-head"><h3><FlaskConical size={15} />持续质量评测</h3><button className="tbtn" onClick={checkQuality} disabled={!!busy}>{busy === "quality" ? <Loader2 className="spin" size={13} /> : <RefreshCw size={13} />}重新运行</button></div>
           {qualitySummary ? <>
             <div className="kg-quality-hero"><div className={quality?.quality.ok ? "pass" : "fail"}>{quality?.quality.ok ? "PASS" : "FAIL"}</div><strong>{qualitySummary.passed}/{qualitySummary.cases}</strong><span>通过率 {pct(qualitySummary.pass_rate)}</span></div>
             <div className="kg-table-wrap"><table className="kg-table"><thead><tr><th>用例</th><th>知识域</th><th>风险</th><th>命中排名</th><th>结果</th></tr></thead><tbody>
@@ -688,8 +743,8 @@ export default function KnowledgeGovernancePanel() {
               {evidenceDraft.draft?.diff && <div className="kg-diff"><div>待写入知识卡 diff</div><pre>{evidenceDraft.draft.diff}</pre></div>}
             </div>}
             <div className="kg-actions">
-              <button data-testid="evidence-preview-button" className="tbtn" onClick={previewEvidence} disabled={!isAdmin || busy === "evidence-preview" || !evidenceForm.authorized || !evidenceForm.rights_confirmed}>{busy === "evidence-preview" ? <Loader2 className="spin" size={13} /> : <GitCompareArrows size={13} />}生成脱敏草案</button>
-              <button data-testid="evidence-apply-button" className="kg-primary" onClick={applyEvidence} disabled={!evidenceDraft || busy === "evidence-apply"}>{busy === "evidence-apply" ? <Loader2 className="spin" size={13} /> : <FileCheck2 size={13} />}确认写入知识库</button>
+              <button data-testid="evidence-preview-button" className="tbtn" onClick={previewEvidence} disabled={!canPreviewEvidence || !!busy}>{busy === "evidence-preview" ? <Loader2 className="spin" size={13} /> : <GitCompareArrows size={13} />}生成脱敏草案</button>
+              <button data-testid="evidence-apply-button" className="kg-primary" onClick={applyEvidence} disabled={!canPreviewEvidence || !evidenceDraft || !!busy}>{busy === "evidence-apply" ? <Loader2 className="spin" size={13} /> : <FileCheck2 size={13} />}确认写入知识库</button>
             </div>
           </section>
           <section className="kg-card">

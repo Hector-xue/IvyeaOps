@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from decimal import Decimal
 import time
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
@@ -96,7 +97,12 @@ def _count_days(c, sid):
 def _sum_stats(rows):
     if not rows or any(not r for r in rows):
         return {}
-    return {key: sum(r[key] for r in rows) for key in ("cost", "sales", "orders", "clicks")}
+    code = rows[0].get("currency")
+    if not code or any(r.get("currency") != code for r in rows):
+        return {}
+    sums = {key: float(sum(Decimal(str(r[key])) for r in rows)) for key in ("cost", "sales")}
+    sums.update({key: sum(r[key] for r in rows) for key in ("orders", "clicks")})
+    return {**sums, "currency": code}
 
 
 def _stats(c, sid, first, key, entity):
@@ -119,11 +125,13 @@ def _review(c, sid):
             continue
         before = _stats(c, sid, day-timedelta(days=7), a["rule"], a["entity"])
         after = _stats(c, sid, day+timedelta(days=1), a["rule"], a["entity"])
+        if not before or not after or before["currency"] != after["currency"]:
+            continue
         score = rules.evaluate(a["rule"], before, after, target=a["target"],
                                min_clicks=int(hs.get("lingxing_bid_min_clicks") or 15),
                                min_orders=int(hs.get("lingxing_scale_min_orders") or 3))
         if score is not None:
-            score.update(before=before, after=after)
+            score.update(before=before, after=after, currency=before["currency"])
             c.execute("INSERT OR IGNORE INTO ad_reviews VALUES(?,?,?,?,?)",
                       (a["id"], sid, a["rule"], _day(), ledger.dump(score)))
 
@@ -153,10 +161,12 @@ def _current(c, sid, track):
     reports = {r["day"]: json.loads(r["totals"]) for r in c.execute(
         "SELECT day,totals FROM ad_reports WHERE sid=? AND day BETWEEN ? AND ?", (sid, _day(14), _day(1)))}
     recent = _sum_stats([reports.get(_day(d)) for d in range(1, 8)])
-    spend = [v["cost"] for v in reports.values()]
+    spend = [v["cost"] for v in reports.values()] if _sum_stats(list(reports.values())) else []
     reviews = [(r["rule"], json.loads(r["score"])) for r in c.execute(
         "SELECT rule,score FROM ad_reviews WHERE sid=? AND day>=?", (sid, _day(89)))]
+    reviews = [(rule, v) for rule, v in reviews if v.get("currency") and v["currency"] == recent.get("currency")]
     quota = rules.allowance(spend, [v for _, v in reviews])
+    quota["currency"] = recent.get("currency", "") if len(spend) == 14 else ""
     quota["used"] = c.execute("SELECT COALESCE(SUM(cents),0) FROM ad_reserved WHERE sid=? AND day=?",
                               (sid, _day())).fetchone()[0]
     current = len(spend) == 14 and cfg["active"] and not cfg["error"] and 0 <= time.time() - cfg["synced"] <= 86400
@@ -164,7 +174,7 @@ def _current(c, sid, track):
     orders = max(3, int(hs.get("lingxing_scale_min_orders") or 3))
     floor = max(.01, float(hs.get("lingxing_bid_floor") or .02))
     substantial = bool(recent and recent["clicks"] >= clicks and recent["orders"] >= orders
-                       and quota["daily_average"] >= clicks * floor and quota["cap"] > 0)
+                       and quota["daily_average"] is not None and quota["daily_average"] >= clicks * floor and quota["cap"] > 0)
     result = []
     for key in rules.RULES:
         grade = rules.grade(key, [v for k, v in reviews if k == key], days=days, locked=key in cfg["locks"],
@@ -199,9 +209,11 @@ def weekly(sid, weeks_ago=0):
                 "SELECT score FROM ad_reviews WHERE sid=? AND rule=? AND day BETWEEN ? AND ?", (sid, rule, first, last))]
             counts = c.execute("SELECT count(*),sum(rolled) FROM ad_actions WHERE sid=? AND rule=? AND day BETWEEN ? AND ?",
                                (sid, rule, first, last)).fetchone()
+            codes = {v.get("currency") for v in values}
+            code = codes.pop() if len(codes) == 1 else None
             rows.append({"rule": rule, "label": spec[0], "executions": counts[0], "rolled_back": counts[1] or 0,
                          "mature": len(values), "rate": sum(v["won"] for v in values)/len(values) if values else None,
-                         "saved": round(sum(v["saved"] for v in values), 2),
+                         "currency": code, "saved": float(sum(Decimal(str(v["saved"])) for v in values)) if code else None,
                          "orders_delta": sum(v["orders_delta"] for v in values)})
         changes = [dict(r) for r in c.execute("SELECT * FROM ad_changes WHERE sid=? AND date(ts,'unixepoch') "
                                              "BETWEEN ? AND ? ORDER BY ts DESC", (sid, first, last))]
@@ -233,7 +245,10 @@ def reserve(ticket):
             raise gw.LingXingError("此规则当前只建议。" + "、".join(grade["reasons"]))
         entity = str(intent["target_id"])
         recent = _stats(c, sid, today()-timedelta(days=7), key, entity)
-        if not recent or recent["clicks"] < max(15, int(hs.get("lingxing_bid_min_clicks") or 15)):
+        code = ((intent.get("opt") or {}).get("metrics") or {}).get("currency")
+        if not code or not recent or recent["currency"] != code or code != state["quota"]["currency"]:
+            raise gw.LingXingError("候选、报表与自动额度币种不一致或不可确认")
+        if recent["clicks"] < max(15, int(hs.get("lingxing_bid_min_clicks") or 15)):
             raise gw.LingXingError("近 7 天点击量不够或报表不完整")
         if rules.RULES[key][3] and recent["orders"] < max(3, int(hs.get("lingxing_scale_min_orders") or 3)):
             raise gw.LingXingError("近 7 天订单不足，禁止自动放量")

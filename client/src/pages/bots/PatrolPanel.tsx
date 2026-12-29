@@ -4,7 +4,8 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Button, Card, EmptyState, Notice, Pill, Select, Switch } from "../../components/ds";
+import FieldSelect from "../../components/ds/FieldSelect";
+import { Button, Card, EmptyState, Notice, Pill, Switch } from "../../components/ds";
 import type { Bot } from "../../api/bots";
 import {
   dismissPatrol, patrolToMission, patrolView, runPatrol, savePatrol, type PatrolRun, type PatrolSettings, type PatrolView,
@@ -27,7 +28,7 @@ function fmtTime(ts: number | null): string {
   return `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
 }
 
-function RunView({ run, onChange, focus }: { run: PatrolRun; onChange: (v: PatrolView) => void; focus: string }) {
+function RunView({ run, roster, onChange, focus }: { run: PatrolRun; roster: Bot[]; onChange: (v: PatrolView) => void; focus: string }) {
   const nav = useNavigate();
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
@@ -47,10 +48,13 @@ function RunView({ run, onChange, focus }: { run: PatrolRun; onChange: (v: Patro
     <div className="bxe-run">
       <div className="bxe-run-hd">
         <b>{fmtTime(run.at)}</b>
+        {run.source && <Pill>{run.source==="web"?"本机账号":"领星 API"}</Pill>}
+        {run.bot && <Pill>{roster.find(b => b.id === run.bot)?.label || run.bot}</Pill>}
         {run.sensors.map((s) => (
           <Pill key={s.tool} tone={s.ok ? "good" : "neutral"} title={s.note || undefined}>{s.title}{s.ok ? "" : " · 没取到"}</Pill>
         ))}
       </div>
+      {run.sensors.filter(s=>!s.ok && s.note).map(s=><div className="muted" key={s.tool}>{s.title} · {s.note}</div>)}
       {run.error && <Notice tone="bad">{run.error}</Notice>}
       {run.summary && <p className="bxe-run-sum">{run.summary}</p>}
       {err && <Notice tone="bad">{err}</Notice>}
@@ -89,6 +93,7 @@ export default function PatrolPanel({ roster, focus = "" }: { roster: Bot[]; foc
   const [draft, setDraft] = useState<PatrolSettings | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [editingCron, setEditingCron] = useState(false);
   const [older, setOlder] = useState(false);
   const load = useCallback(() => patrolView().then((x) => { setV(x); setDraft((d) => d || x.settings); })
     .catch((e) => setErr(errText(e, "读不到巡视"))), []);
@@ -101,8 +106,12 @@ export default function PatrolPanel({ roster, focus = "" }: { roster: Bot[]; foc
 
   if (!v || !draft) return <Card title="巡视">{err ? <Notice tone="bad">{err}</Notice> : <div className="bx-loading">读取中…</div>}</Card>;
   const agents = roster.filter((b) => b.kind === "agent" && b.ready && b.enabled);
+  const primary = roster.find(b => b.kind === "agent" && b.primary);
+  const missing = draft.bot && !agents.some(b => b.id === draft.bot);
+  const selected = missing ? roster.find(b => b.id === draft.bot)?.label || draft.bot : "";
   const dirty = JSON.stringify(draft) !== JSON.stringify(v.settings);
-  const custom = !TIMES.some((t) => t.value === draft.cron);
+  const canSubmit = !busy && !!draft.sensors.length && !!draft.cron.trim();
+  const custom = editingCron || !TIMES.some((t) => t.value === draft.cron);
   const save = async () => {
     setBusy(true);
     setErr("");
@@ -116,36 +125,51 @@ export default function PatrolPanel({ roster, focus = "" }: { roster: Bot[]; foc
     setBusy(false);
   };
   const runNow = async () => {
+    setBusy(true);
     setErr("");
     try {
-      if (dirty) await savePatrol(draft);
+      if (dirty) setDraft((await savePatrol(draft)).settings);
       setV(await runPatrol());
     } catch (e) {
       setErr(errText(e, "没开始巡视"));
+    } finally {
+      setBusy(false);
     }
   };
   const [latest, ...rest] = v.runs;
   return (
     <div className="bxe-stack">
-      <Card title="巡视" desc="定时只读看一圈，挑出今天值得处理的事；建议进收件箱，你点「做成工作单」才会动手。不改任何东西。"
-        actions={<Button size="sm" icon="play" disabled={!!v.running} onClick={() => void runNow()}>{v.running ? "正在巡视…" : "现在巡视一次"}</Button>}>
-        <div className="bxe-form">
+      <Card title="巡视" desc="只读检查经营数据，建议发到收件箱。由你决定是否生成工作单。"
+        actions={<Button size="sm" icon="play" disabled={!!v.running || !canSubmit} onClick={() => void runNow()}>{v.running ? "正在巡视…" : "现在巡视一次"}</Button>}>
+        <fieldset className="bxe-form bw-patrol" disabled={busy}>
           <label className="bxe-row"><Switch checked={draft.enabled} onChange={(x) => setDraft({ ...draft, enabled: x })} />
-            <span>{draft.enabled ? "定时巡视开着" : "定时巡视关着（还是可以手动巡视）"}</span>
+            <span>定时巡视{!draft.enabled && "已关闭，可手动巡视"}</span>
             {v.next_at && v.settings.enabled && <em className="bx-muted">下次 {fmtTime(v.next_at)}</em>}
           </label>
           <div className="bxe-row">
             <span className="bxe-lb">什么时候</span>
-            <Select<string> value={custom ? "custom" : draft.cron} onChange={(x) => setDraft({ ...draft, cron: x === "custom" ? draft.cron : x })}
+            <FieldSelect title="巡视时间" value={custom ? "custom" : draft.cron} onChange={x => {
+              setEditingCron(x === "custom");
+              if (x !== "custom") setDraft({ ...draft, cron: x });
+            }}
               options={[...TIMES, { value: "custom", label: "自己写 cron" }]} />
-            {custom && <input className="bxe-cron" value={draft.cron} maxLength={100} onChange={(e) => setDraft({ ...draft, cron: e.target.value })}
+            {custom && <input className="bxe-cron" autoFocus value={draft.cron} maxLength={100} onChange={(e) => setDraft({ ...draft, cron: e.target.value })}
               aria-label="cron 表达式" placeholder="分 时 日 月 周" />}
           </div>
           <div className="bxe-row">
-            <span className="bxe-lb">谁来看</span>
-            <Select<string> value={draft.bot} onChange={(x) => setDraft({ ...draft, bot: x })}
-              options={[{ value: "", label: "自动（第一个能用的）" }, ...agents.map((b) => ({ value: b.id, label: b.label, sub: b.role || undefined }))]} />
+            <span className="bxe-lb">经营数据</span>
+            <FieldSelect title="经营数据" value={draft.source||""} onChange={source=>setDraft({...draft,source:source as PatrolSettings["source"]})}
+              options={[{value:"",label:"跟随我的店铺"},{value:"web",label:"本机账号"},{value:"api",label:"领星 API"}]}/>
           </div>
+          <div className="bxe-row">
+            <span className="bxe-lb">谁来看</span>
+            <FieldSelect title="巡视智能体" value={draft.bot} onChange={(x) => setDraft({ ...draft, bot: x })}
+              options={[{ value: "", label: primary ? "跟随全局 · " + primary.label : "跟随全局" },
+                ...(missing ? [{value:draft.bot, label:selected+"（暂不可用）"}] : []),
+                ...agents.map((b) => ({ value: b.id, label: b.label, sub: b.role || undefined }))]} />
+          </div>
+          {roster.length>0 && (missing || (!draft.bot && (!primary?.ready || !primary.enabled))) &&
+            <Notice tone="warn">当前选择不可用，巡视不会改用其他智能体。请检查登录或更换选择。</Notice>}
           <div className="bxe-row top">
             <span className="bxe-lb">看哪几样</span>
             <div className="bxe-checks">
@@ -161,22 +185,23 @@ export default function PatrolPanel({ roster, focus = "" }: { roster: Bot[]; foc
           <label className="bxe-row top"><span className="bxe-lb">特别关心</span>
             <textarea rows={2} value={draft.focus} maxLength={600} placeholder="可不填。比如：只看美国站；ACOS 超过 35% 的都提一下"
               onChange={(e) => setDraft({ ...draft, focus: e.target.value })} /></label>
+          {!draft.cron.trim() && <Notice tone="warn">请填写 cron 表达式，或选择预设时间。</Notice>}
           {err && <Notice tone="bad">{err}</Notice>}
           <div className="bxe-acts">
             {v.running && <span className="bx-muted"><span className="spin" />{v.running.progress || "巡视中"}</span>}
             <span className="bw-grow" />
-            <Button kind="primary" size="sm" disabled={!dirty || busy || !draft.sensors.length} onClick={() => void save()}>保存</Button>
+            <Button kind="primary" size="sm" disabled={!dirty || !canSubmit} onClick={() => void save()}>保存</Button>
           </div>
-        </div>
+        </fieldset>
       </Card>
       <Card title="最近一次" flush={!latest}>
-        {latest ? <RunView run={latest} onChange={setV} focus={focus} /> : (
+        {latest ? <RunView run={latest} roster={roster} onChange={setV} focus={focus} /> : (
           <EmptyState icon="search" compact title="还没巡视过" desc="点右上角「现在巡视一次」先看看效果，觉得有用再打开定时。" />
         )}
         {rest.length > 0 && (
           <div className="bxe-older">
             <button type="button" className="bx-link" onClick={() => setOlder(!older)}>{older ? "收起" : `更早的 ${rest.length} 次`}</button>
-            {older && rest.map((r) => <RunView key={r.id} run={r} onChange={setV} focus={focus} />)}
+            {older && rest.map((r) => <RunView key={r.id} run={r} roster={roster} onChange={setV} focus={focus} />)}
           </div>
         )}
         {latest && <p className="bx-muted bxe-foot">最近 {ago(latest.at)}</p>}

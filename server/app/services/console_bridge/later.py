@@ -21,7 +21,7 @@ SLACK_S = 90
 #: 太远的不排（周额度见底要等好几天，那时候这一轮早就没意义了）
 MAX_WAIT_S = 26 * 3600
 #: 续跑时带上的会话设置（审批档 / 计划模式 / 工作目录 / 系统提示）
-MODE_KEYS = ("workspace", "approval", "plan_mode", "system", "model", "reasoning_effort")
+MODE_KEYS = ("workspace", "approval", "plan_mode", "system", "model", "reasoning_effort", "skill", "use_tools", "inject_retrieval")
 
 
 def _path() -> Path:

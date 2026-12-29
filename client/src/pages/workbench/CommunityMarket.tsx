@@ -44,6 +44,7 @@ export default function CommunityMarket({ embedded = false }: { embedded?: boole
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<MarketDetail | null>(null);
   const [installing, setInstalling] = useState("");
+  const [uninstalling, setUninstalling] = useState("");
 
   const load = useCallback(async (query = "") => {
     setBusy(true);
@@ -89,6 +90,21 @@ export default function CommunityMarket({ embedded = false }: { embedded?: boole
     } finally { setInstalling(""); }
   };
 
+  const uninstall = async (slug: string) => {
+    if (uninstalling || installing) return;
+    setUninstalling(slug);
+    setErr("");
+    try {
+      const receipt = await marketUninstall(slug);
+      if (receipt?.ok !== true || receipt.slug !== slug) throw new Error("未收到对应技能的卸载回执");
+      await load(q);
+    } catch (e) {
+      setErr("卸载结果未确认，请刷新核对后再试。" + errText(e, "无法获取卸载回执"));
+    } finally {
+      setUninstalling("");
+    }
+  };
+
   if (status && !status.enabled) {
     return (
       <div className={embedded ? "mk-wrap mk-wrap-embed" : "mk-wrap"}>
@@ -128,7 +144,7 @@ export default function CommunityMarket({ embedded = false }: { embedded?: boole
           说清楚边界，比让人以为「上架 = 已审核」安全得多。 */}
       <Notice tone="warn">社区技能<b>未经官方审计</b>。安装前会列出它要的权限，请自行判断。</Notice>
 
-      {err && <div className="mk-err">{err}</div>}
+      {err && <div className="mk-err" role="alert">{err}</div>}
       {busy && items.length === 0 && <div className="mk-empty">加载中…</div>}
 
       <div className="mk-grid">
@@ -170,11 +186,10 @@ export default function CommunityMarket({ embedded = false }: { embedded?: boole
                     需手动安装
                   </span>
                 ) : installed ? (
-                  <button className="mk-btn" onClick={async () => {
-                    await marketUninstall(s.slug); await load(q);
-                  }}>卸载</button>
+                  <button className="mk-btn" disabled={!!uninstalling || !!installing}
+                          aria-busy={uninstalling === s.slug} onClick={() => uninstall(s.slug)}>卸载</button>
                 ) : (
-                  <button className="mk-btn mk-btn-primary" disabled={!!installing}
+                  <button className="mk-btn mk-btn-primary" disabled={!!uninstalling || !!installing}
                           onClick={() => install(s)}>
                     {installing === s.slug ? "安装中…" : "安装"}
                   </button>

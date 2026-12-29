@@ -15,9 +15,12 @@ from fastapi.testclient import TestClient
 def api(tmp_path, monkeypatch):
     monkeypatch.setenv("IVYEA_OPS_DATA_DIR", str(tmp_path))
     from app.core import config
-    importlib.reload(config)
+    # Preserve the shared Settings instance. Reloading config leaves consumers
+    # collected before this test pointing at a different directory after teardown.
+    monkeypatch.setattr(config.settings, "data_dir", tmp_path)
     from app.services import mcp_tokens
     importlib.reload(mcp_tokens)
+    assert mcp_tokens._db().parent == tmp_path
     mcp_tokens.init_db()
 
     from fastapi import FastAPI
@@ -215,3 +218,16 @@ def test_last_used_is_tracked(api):
     assert tokens.listing()[0]["last_used_at"] is None
     _rpc(client, "ping", token=row["token"])
     assert tokens.listing()[0]["last_used_at"] is not None
+
+
+def test_p4_mcp_revoked_in_flight_does_not_disclose_reply(api, monkeypatch):
+    client, tokens, mcp = api
+    row = tokens.issue("合成撤销")
+
+    async def revoke(name, args):
+        assert tokens.revoke(row["id"])
+        return {"isError": False, "content": [{"type": "text", "text": "private"}]}
+
+    monkeypatch.setattr(mcp.shared_tools, "call", revoke)
+    result = _rpc(client, "tools/call", token=row["token"], params={"name": "ivyea_health"})
+    assert result.status_code == 401 and b"private" not in result.content

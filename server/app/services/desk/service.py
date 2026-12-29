@@ -16,6 +16,7 @@ import re
 import time
 from typing import Any, Dict, List, Optional
 
+from app.services.data_gateway import sprite_wire
 from app.services.desk import machine, store, task_types
 
 logger = logging.getLogger("ivyea.services.desk")
@@ -51,32 +52,82 @@ def node_view(node: Dict[str, Any]) -> Dict[str, Any]:
 @store.atomic
 def hello(node: Dict[str, Any], info: Dict[str, Any]) -> Dict[str, Any]:
     """节点连上 / 重连：记下它的情况；它领了还没开跑的任务放回队列（领完就断了）；解锁了就把挂起的放回队列。"""
-    _active(node)
+    previous = _active(node).get("info") or {}
     sweep()
     keep = {k: info.get(k) for k in ("platform", "version", "drivers", "locked", "apps", "types") if k in info}
     for k in ("drivers", "apps", "types"):
         if k in keep:
             keep[k] = [str(name)[:80] for name in keep[k][:50]]
+    # An older hello can omit fields. Never turn an explicit restriction into a wildcard.
+    for key in ("apps", "types"):
+        if key in previous and key not in keep:
+            keep[key] = []
+    if previous.get("locked"):
+        keep.setdefault("locked", True)
     keep["member_scopes"] = [v for v in info.get("member_scopes", [])[:64] if isinstance(v, str) and
-                             re.fullmatch(r"(?:(sellersprite|helium10):(asin|keyword)|lingxing:asin):[A-Z]{2}", v)]
+                             re.fullmatch(r"(?:sellersprite:(?:asin|keyword|reverse|mining|rivals|category)|helium10:(?:asin|keyword)|lingxing:asin):[A-Z]{2}", v)]
     keep["script_health"] = {k: v for k, v in info.get("script_health", {}).items()
                              if k in {"active", "pending", "invalid", "failed"} and type(v) is int and 0 <= v < 100000}
     store.touch_node(node["id"], keep)
-    for t in store.list_tasks(limit=200, statuses=["dispatched", "suspended"]):
-        if t.get("node_id") != node["id"]:
+    for t in store.list_tasks(limit=-1, statuses=["queued", *machine.ACTIVE], node_id=node["id"]):
+        if _stop_unlicensed(t, keep):
             continue
-        if t["status"] == "dispatched":
+        if t["status"] in ("running", "waiting_confirm"):
+            # Recheck before an old client can ask for another approval or return
+            # a late result. A connectivity check can still run while locked.
+            app = (t.get("params") or {}).get("app")
+            locked = keep.get("locked") and (t["type"] != "desk.ping" or t["status"] == "waiting_confirm")
+            if (locked or ("types" in keep and t["type"] not in keep["types"])
+                    or (app and "apps" in keep and app not in keep["apps"])):
+                _move(t, "cancel", cancel=1, finished_at=time.time(), error="重连时电脑锁屏或授权已变化，已停止")
+        elif t["status"] == "dispatched":
             store.set_status(t["id"], "dispatched", machine.step("dispatched", "requeue"))
-        elif not keep.get("locked") and (node.get("info") or {}).get("locked"):
+        elif t["status"] == "suspended" and not keep.get("locked") and previous.get("locked"):
             _resume(t)
     return {"node": node_view(store.get_node(node["id"]) or node), "catalog": task_types.catalog()}
 
 
 def _active(node: Dict[str, Any]) -> Dict[str, Any]:
     live = store.get_node(node["id"])
-    if not live or live.get("revoked_at"):
+    if not live or live.get("revoked_at") is not None:
         raise DeskError(401, "电脑已移除")
     return live
+
+
+def _batch_active(task):
+    # Batch identity is server-only. Legacy single-item assignments have no batch.
+    if "_batch_run" not in task["params"]:
+        return not sprite_wire.table(task)
+    from app.services.data_gateway import sprite_batch
+    return sprite_batch.active_task(task, nodes)
+
+
+def _public_params(task):
+    return {k: v for k, v in (task.get("params") or {}).items() if k != "_batch_run"}
+
+
+def _member_denial(task, info):
+    """A confirmation can outlast its own member assignment."""
+    if not task["type"].startswith("member.") or machine.is_final(task["status"]):
+        return None
+    params = task.get("params") or {}
+    kind = task["type"].split(".", 1)[1]
+    scope = f"{kind}:{params.get('kind')}:{params.get('site')}"
+    if type(params.get("expires")) is not int or params["expires"] <= time.time():
+        return "expire", "会员查询已到期"
+    if (info.get("locked") or task["type"] not in info.get("types", [])
+            or scope not in info.get("member_scopes", []) or not _batch_active(task)):
+        return "cancel", "电脑锁屏、批次已停止或会员查询范围已关闭"
+    return None
+
+
+def _stop_unlicensed(task, info):
+    denial = _member_denial(task, info)
+    if not denial:
+        return False
+    event, reason = denial
+    _move(task, event, finished_at=time.time(), error=reason, **({"cancel": 1} if event == "cancel" else {}))
+    return True
 
 
 @store.atomic
@@ -85,9 +136,11 @@ def _claim(node):
     if time.time() - (live["last_seen"] or 0) > 15:
         store.touch_node(node["id"])
     t = store.next_queued(node["id"], live.get("info") or {})
+    if t and _stop_unlicensed(t, live.get("info") or {}):
+        return None
     if t and store.set_status(t["id"], "queued", machine.step("queued", "dispatch"),
                               node_id=node["id"], dispatched_at=time.time(), error=None):
-        return {k: t[k] for k in ("id", "type", "params", "title")}
+        return {"id": t["id"], "type": t["type"], "params": _public_params(t), "title": t["title"]}
     return None
 
 
@@ -124,6 +177,8 @@ def report(node: Dict[str, Any], task_id: str, kind: str, body: Dict[str, Any]) 
     """节点上报：start / step / confirm / suspend。回 ``cancel: true`` 时节点要立刻停。"""
     store.touch_node(node["id"])
     t = _own(node, task_id)
+    if t["type"].startswith("member.") and _stop_unlicensed(t, _active(node).get("info") or {}):
+        return {"cancel": True, "status": store.get_task(task_id)["status"]}
     if machine.is_final(t["status"]):
         return {"cancel": True, "status": t["status"]}
     out: Dict[str, Any] = {"cancel": bool(t.get("cancel"))}
@@ -133,6 +188,21 @@ def report(node: Dict[str, Any], task_id: str, kind: str, body: Dict[str, Any]) 
         raise DeskError(409, "任务不在执行中")
     elif kind == "check":
         store.bump(task_id)
+    elif kind == "sprite_progress":
+        from app.services.data_gateway import sprite_batch
+        try:
+            sprite_batch.progress(t, body)
+        except ValueError as exc:
+            raise DeskError(422, "配对长表进度不符") from exc
+        store.bump(task_id)
+    elif kind == "sprite_rows":
+        try:
+            out["accepted"] = sprite_wire.receive(t, body)
+        except ValueError as exc:
+            raise DeskError(422, "配对长表分片不符") from exc
+        store.bump(task_id)
+    elif sprite_wire.table(t):
+        raise DeskError(422, "长表只接受读取检查、结构化分片与终态")
     elif kind == "step":
         out["seq"] = store.add_step(task_id, _clip_step(body))
         store.bump(task_id)
@@ -180,6 +250,8 @@ def _answer(node, task_id, cid):
     c = store.get_confirm(cid)
     if not c or c["task_id"] != task_id:
         raise DeskError(404, "没有这条确认")
+    if t["type"].startswith("member.") and _stop_unlicensed(t, _active(node).get("info") or {}):
+        return {"decision": "expired", "cancel": True}
     if c["decision"] is None and time.time() >= c["deadline"]:
         _reject(c, "timeout", "system")
         return {"decision": "timeout", "cancel": True}
@@ -217,12 +289,23 @@ def _reject(c, decision, by):
 def finish(node: Dict[str, Any], task_id: str, ok: bool, result: Any = None, error: str = "") -> Dict[str, Any]:
     store.touch_node(node["id"])
     t = _own(node, task_id)
+    if t["type"].startswith("member.") and _stop_unlicensed(t, _active(node).get("info") or {}):
+        return {"status": store.get_task(task_id)["status"]}
     if machine.is_final(t["status"]):
         return {"status": t["status"]}
     if len(json.dumps(result, ensure_ascii=False).encode()) > 256_000:
         raise DeskError(413, "任务结果过大，请缩小读取范围")
     if ok and t["status"] != "running":
         raise DeskError(409, f"任务现在是「{t['status']}」，不能报成功")
+    if sprite_wire.table(t):
+        if ok:
+            try:
+                sprite_wire.verify(t, result)
+            except ValueError as exc:
+                raise DeskError(422, "配对长表回执不符") from exc
+            error = ""
+        else:
+            result, error = None, "电脑未能完成本次长表，请在设备核对授权和容量"
     status = _move(t, "finish_ok" if ok else "finish_fail", finished_at=time.time(),
                    result=result if result is not None else None, error=(error or "")[:2000] or None)
     return {"status": status}
@@ -231,13 +314,18 @@ def finish(node: Dict[str, Any], task_id: str, ok: bool, result: Any = None, err
 # ── 管理端 ──────────────────────────────────────────────────────────────────
 
 @store.atomic
-def create(type_key: str, params: Dict[str, Any], *, node_id: str = "", title: str = "", by: str = "") -> Dict[str, Any]:
+def create(type_key: str, params: Dict[str, Any], *, node_id: str = "", title: str = "", by: str = "",
+           batch_run: str = "") -> Dict[str, Any]:
     try:
         clean = task_types.clean(type_key, params)
     except task_types.TaskTypeError as exc:
         raise DeskError(400, str(exc)) from None
     if node_id and not any(n["id"] == node_id for n in store.list_nodes()):
         raise DeskError(404, "没有这台电脑")
+    if batch_run:
+        if type_key != "member.sellersprite" or not re.fullmatch(r"[a-f0-9]{20}", batch_run):
+            raise DeskError(400, "配对批次标识无效")
+        clean["_batch_run"] = batch_run
     t = task_types.TYPES[type_key]
     task_id = store.add_task(type_key, clean, node_id=node_id, title=title or _title(t, clean), created_by=by)
     return task_view(store.get_task(task_id))
@@ -273,6 +361,11 @@ def decide(cid: str, approve: bool, by: str) -> Dict[str, Any]:
         raise DeskError(409, "任务已经不在等待确认")
     if approve:
         from app.services.commerce.ad_scope import _approval_allowed
+        if t["type"].startswith("member."):
+            live = _active({"id": t["node_id"]})
+            denial = _member_denial(t, live.get("info") or {})
+            if denial:
+                raise DeskError(409, denial[1])
         if not _approval_allowed(t):
             raise DeskError(409, "广告工单或授权已失效，请取消任务并重新核对")
         store.decide(cid, "approve", by)
@@ -332,7 +425,7 @@ def task_view(t: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         return {}
     keys = ("id", "node_id", "type", "params", "status", "title", "created_by", "created_at", "updated_at",
             "dispatched_at", "started_at", "finished_at", "result", "error")
-    return {k: t.get(k) for k in keys}
+    return {**{k: t.get(k) for k in keys}, "params": _public_params(t)}
 
 
 def tasks(limit: int = 50) -> List[Dict[str, Any]]:

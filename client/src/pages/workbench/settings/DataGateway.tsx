@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { PlayCircle, Database, UserRound, RefreshCw, Search } from "lucide-react";
+import { Files, PlayCircle, Database, UserRound, RefreshCw, Search } from "lucide-react";
 import { MetaItem, PageHeader } from "../../../components/ds";
 import { gatewayCatalog, gatewayDays, lookupData, members } from "../../../api/dataSources";
 import type { GatewayCatalog, GatewayResult, MemberState, StoredQuery } from "../../../api/dataSources";
 import { loadCustomDataSources } from "../../../lib/dataSource";
 import { errText } from "../../../lib/errText";
+import DataHealth from "./DataHealth";
+import WarehouseReports from "./WarehouseReports";
+import WarehouseBackfill from "./WarehouseBackfill";
 import DataWarehouse from "./DataWarehouse";
 import { WarehouseHelp } from "./WarehouseHelp";
 import { WarehouseSources } from "./WarehouseSources";
@@ -13,14 +16,15 @@ import "../commerce/commerce.css";
 import "./warehouse.css";
 
 const sections = [
-  ["query","查数据",Search],["connect","我的账号",UserRound],["records","查询记录",Database],["help","演示",PlayCircle],
+  ["query","查数据",Search],["connect","我的账号",UserRound],["reports","报表管理",Files],["records","记录与健康",Database],["help","演示",PlayCircle],
 ] as const;
 type Section = typeof sections[number][0];
 
-export default function DataGateway({standalone=false,initialRecords=false,initialShop=false,initialHelp=false,initialConnect=false}:{
-  standalone?:boolean;initialRecords?:boolean;initialShop?:boolean;initialHelp?:boolean;initialConnect?:boolean
+export default function DataGateway({standalone=false,initialReports=false,initialRecords=false,initialHealth=false,initialShop=false,initialHelp=false,initialConnect=false}:{
+  standalone?:boolean;initialReports?:boolean;initialRecords?:boolean;initialHealth?:boolean;initialShop?:boolean;initialHelp?:boolean;initialConnect?:boolean
 }) {
-  const [tab,setTab] = useState<Section>(initialHelp?"help":initialRecords?"records":initialConnect?"connect":"query");
+  const [tab,setTab] = useState<Section>(initialReports?"reports":initialHelp?"help":initialRecords||initialHealth?"records":initialConnect?"connect":"query");
+  const [recordView, selectView]=useState<"records"|"health"|"backfill">(initialHealth?"health":"records");
   const [config,setConfig] = useState<GatewayCatalog>();
   const [state,setState] = useState<MemberState>();
   const [form,setForm] = useState<Query>(initialShop?{...emptyQuery,cap:"lingxing_item"}:emptyQuery);
@@ -41,7 +45,10 @@ export default function DataGateway({standalone=false,initialRecords=false,initi
       if (id!==serial.current) return;
       setConfig(cat);setState(details);setLoadError("");
     } catch(e) {
-      if (id===serial.current) setLoadError(errText(e,"读取数据仓状态失败，请稍后刷新"));
+      if (id===serial.current) {
+        setState(undefined);setConfig(undefined);
+        setLoadError(errText(e,"读取数据仓状态失败，请稍后刷新"));
+      }
     }
   },[]);
   useEffect(()=>{void load();},[load]);
@@ -124,7 +131,13 @@ export default function DataGateway({standalone=false,initialRecords=false,initi
     </nav>}
     {notice && <div className="gw-hint" role="status">{notice}</div>}
     {loadError && <div className="cmx-error" role="alert">{loadError}</div>}
-    {tab==="help"?<WarehouseHelp onQuery={()=>go("query")}/>:
+    {tab==="records" && <div className="cmx-row gw-reports" role="group" aria-label="数据仓记录">
+      <button type="button" className="dsx-btn sm" aria-pressed={recordView==="records"} onClick={()=>selectView("records")}>查询记录</button>
+      <button type="button" className="dsx-btn sm" aria-pressed={recordView==="health"} onClick={()=>selectView("health")}>数据健康中心</button>
+      <button type="button" className="dsx-btn sm gw-open-backfill" aria-pressed={recordView==="backfill"} onClick={()=>selectView("backfill")}>领星回补</button>
+    </div>}
+    {tab==="reports"?<WarehouseReports version={recordsVersion} onBusy={setBusy}/>:tab==="records"&&recordView==="backfill"?<WarehouseBackfill key={recordsVersion}/>:
+     tab==="records"&&recordView==="health"?<DataHealth key={recordsVersion}/>:tab==="help"?<WarehouseHelp onQuery={()=>go("query")}/>:
       config && state ? <>
         {!config.enabled && tab!=="records" && <p className="gw-hint">数据仓已关闭。<button type="button" className="gw-text" onClick={()=>go("records")}>前往查询记录开启</button></p>}
         {tab==="query" && <WarehouseQuery form={form} set={reset} config={config} state={state} busy={busy}

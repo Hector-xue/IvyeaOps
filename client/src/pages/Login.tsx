@@ -42,7 +42,7 @@ export default function Login() {
     try {
       if (mode === "login") {
         await login(username.trim(), password);
-        navigate("/");
+        window.location.replace("/");
       } else {
         const r = await register(username.trim(), password);
         setNotice(r.message || "注册成功，待管理员审批");
@@ -140,9 +140,9 @@ export default function Login() {
 
         <div className="login-switch">
           {isReg ? (
-            <>已有账号？<a role="button" tabIndex={0} onClick={() => { setMode("login"); setError(null); }}>去登录</a></>
+            <>已有账号？<button type="button" onClick={() => { setMode("login"); setError(null); }}>去登录</button></>
           ) : (
-            <>没有账号？<a role="button" tabIndex={0} onClick={() => { setMode("register"); setError(null); setNotice(null); }}>注册一个</a></>
+            <>没有账号？<button type="button" onClick={() => { setMode("register"); setError(null); setNotice(null); }}>注册一个</button></>
           )}
         </div>
         </div>

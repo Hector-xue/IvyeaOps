@@ -195,7 +195,7 @@ async function run() {
     // **要先等文档本身出现**：navigate 返回只代表请求发出去了，这一刻 document.body
     // 还可能是 null，而 waitFor 里的表达式一抛异常就直接失败、不会重试。
     await waitFor(send, `!!document.body`, "文档就绪", 20_000);
-    await waitFor(send, `document.body.innerText.includes("IvyeaAgent 知识治理中心")`, "governance center", 20_000);
+    await waitFor(send, `!!document.querySelector('[data-testid="knowledge-view-evidence"]')`, "governance center", 20_000);
     assert.equal(await evaluate(send, `document.body.innerText.includes("41/41")`), true);
 
     await evaluate(send, `document.querySelector('[data-testid="knowledge-view-evidence"]').click()`);

@@ -1,4 +1,5 @@
 /* Deep Analysis API client */
+import { contextFetch as fetch } from "./sessionContext";
 import { api } from "./client";
 
 export interface KeywordReq {

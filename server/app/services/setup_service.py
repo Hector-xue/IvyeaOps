@@ -38,7 +38,7 @@ import zipfile
 from pathlib import Path
 from typing import AsyncGenerator
 from app.core import hub_settings as _hs
-from app.core.version import app_version
+from app.core.version import app_version, runtime_root
 
 logger = logging.getLogger("ivyea.services.setup_service")
 
@@ -97,7 +97,7 @@ def _powershell_bin() -> str | None:
 
 def _runtime_root() -> Path:
     if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent
+        return runtime_root()
 
     candidates = [
         Path.cwd(),
@@ -128,10 +128,17 @@ def _ivyea_bin(root: Path | None = None) -> str | None:
 
 
 def _ivyea_install_shell(root: Path) -> str:
+    import re
+    from app.services.ivyea_agent_service import latest_agent_version
+
     local = os.environ.get("IVYEA_AGENT_LOCAL", "").strip()
-    sibling = root.parent / "ivyea-agent"
-    if not local and sibling.is_dir():
-        local = str(sibling)
+    if not local:
+        for source in (root / "agent", root.parent / "ivyea-agent"):
+            if (source / "pyproject.toml").is_file():
+                local = str(source)
+                break
+    if local and not (Path(local).expanduser() / "pyproject.toml").is_file():
+        raise ServiceError(400, "指定的 IvyeaAgent 安装源不完整。")
     # **带上 [feishu] extra**：飞书接收端（卡片按钮回调 + 飞书对话）要用官方 SDK。
     # 不带的话，用户配完飞书、卡片也收到了，一点按钮什么都不发生——而他没有
     # 任何线索，因为缺的东西根本不在他机器上。装了它，接收端就跟着 agent 的
@@ -140,13 +147,18 @@ def _ivyea_install_shell(root: Path) -> str:
         target = "-e " + shlex.quote(str(Path(local).expanduser()) + "[feishu]")
     else:
         repo = os.environ.get("IVYEA_AGENT_REPO", "https://github.com/Hector-xue/ivyea-agent.git")
-        ref = os.environ.get("IVYEA_AGENT_REF", "main")
+        ref = os.environ.get("IVYEA_AGENT_REF", "").strip()
+        if not ref:
+            ref = latest_agent_version()
+            if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", ref):
+                raise ServiceError(503, "无法确认 IvyeaAgent 正式版本，请检查网络或指定安装源。")
         target = shlex.quote(f"ivyea-agent[feishu] @ git+{repo}@{ref}")
 
     py = shlex.quote(sys.executable)
-    ivyea = shlex.quote(_ivyea_bin(root) or str(Path(sys.executable).resolve().parent / "ivyea"))
+    # Invoke the CLI installed beside this Python, never an unrelated PATH entry.
+    ivyea = shlex.quote(str(Path(sys.executable).parent / "ivyea"))
     return (
-        f"{py} -m pip install {target} && "
+        f"{py} -m pip install {target} && {py} -m pip check && "
         'mkdir -p "$HOME/.ivyea/knowledge" "$HOME/.ivyea/models" && '
         f"({ivyea} self doctor || true) && "
         f"({ivyea} retrieval sync --json >/dev/null 2>&1 || true) && "
@@ -155,8 +167,11 @@ def _ivyea_install_shell(root: Path) -> str:
 
 
 def _windows_update_supported(root: Path) -> bool:
+    from app.core.config import settings
     return (
-        sys.platform.startswith("win")
+        not (settings.data_dir / ".ivyea-writer").exists()
+        and not (root / "server" / ".env").exists()
+        and sys.platform.startswith("win")
         and (root / "IvyeaOpsServer.exe").is_file()
         and (root / "scripts" / "windows-action-gui.ps1").is_file()
     )
@@ -174,6 +189,25 @@ _UPDATE_STATE: dict = {"phase": "idle", "percent": 0, "downloaded": 0, "total": 
                        "error": "", "zip_path": "", "target": ""}
 _UPDATE_ZIP_URL = ("https://github.com/Hector-xue/IvyeaOps/releases/latest/download/"
                    "IvyeaOps-Windows-x64.zip")
+
+
+def _check_history_protocol(zf):
+    names = [n for n in zf.namelist() if n.split("/")[-1] == "IvyeaOpsServer.exe"]
+    if len(names) == 1:
+        marker = names[0][:-len("IvyeaOpsServer.exe")] + "docs/history-writer.txt"
+        if (zf.namelist().count(marker) == 1 and zf.getinfo(marker).file_size < 64
+                and zf.read(marker).strip() == b"ivyea-history-v2"):
+            return
+    raise RuntimeError("更新包不支持当前历史写入协议，已中止，请保留现有版本与数据")
+
+
+def _check_generation(zf):
+    _check_history_protocol(zf)
+    exe = next(n for n in zf.namelist() if n.split("/")[-1] == "IvyeaOpsServer.exe")
+    marker = exe[:-len("IvyeaOpsServer.exe")] + "docs/data-generation.txt"
+    if (zf.namelist().count(marker) != 1 or zf.getinfo(marker).file_size >= 64
+            or zf.read(marker).strip() != b"ivyea-generation-v3"):
+        raise RuntimeError("更新包无法核实数据代次协议，请保留原版本")
 
 
 def _update_download_worker(url: str, dest: Path) -> None:
@@ -211,6 +245,7 @@ def _update_download_worker(url: str, dest: Path) -> None:
                     raise RuntimeError(f"安装包损坏（{bad} 校验失败），请重试更新")
                 if not any(n.endswith("IvyeaOpsServer.exe") for n in zf.namelist()):
                     raise RuntimeError("安装包内未找到 IvyeaOpsServer.exe，下载可能损坏")
+                _check_generation(zf)
         except zipfile.BadZipFile:
             raise RuntimeError("下载的文件不是有效的 zip 安装包，请重试更新")
         _UPDATE_STATE.update(phase="downloaded", percent=100, zip_path=str(dest))
@@ -247,7 +282,13 @@ async def _component_install_stream(component: str) -> AsyncGenerator[str, None]
             return
         cmd = [ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), "-Component", component]
     elif component in {"all", "ivyea-agent"}:
-        cmd = ["bash", "-lc", _ivyea_install_shell(root)]
+        try:
+            command = await asyncio.to_thread(_ivyea_install_shell, root)
+        except ServiceError as exc:
+            yield f"ERROR: {exc.detail}"
+            yield "__ERROR__"
+            return
+        cmd = ["bash", "-lc", command]
     elif component in {"legacy", "hermes"}:
         cmd = ["bash", "-lc", "curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.sh | bash"]
     elif component in _INSTALLABLE:
@@ -257,7 +298,8 @@ async def _component_install_stream(component: str) -> AsyncGenerator[str, None]
     else:
         cmd = ["bash", "-lc", "curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.sh | bash"]
 
-    yield f"> {' '.join(cmd)}"
+    # The selected Git repository may use private transport credentials.
+    yield f"> install {component}"
     env = {**os.environ}
     home = Path.home()
     extra = [
@@ -390,6 +432,8 @@ def setup_status():
             "any_agent_found": any_agent_found,
             "agents": agents_found,
             "image_set": image_model.ready(),
+            "image_source": image_model.source(),
+            "image_api_set": bool(image_model.cfg()["api_key"] and image_model.cfg()["base_url"]),
         },
     }
 
@@ -435,7 +479,7 @@ def update_info():
         if supported:
             result["detail"] = f"发现新版本 {latest}"
         else:
-            result["detail"] = f"发现新版本 {latest}，当前平台请查看 Release 手动更新"
+            result["detail"] = f"发现新版本 {latest}，请在独立目录按隔离升级指南核对，禁止覆盖更新"
     return result
 
 
@@ -447,7 +491,7 @@ def start_windows_update():
     """
     root = _runtime_root()
     if not _windows_update_supported(root):
-        raise ServiceError(400, "应用内更新仅支持 Windows x64 免 Python 包。")
+        raise ServiceError(400, "已有安装禁止原地更新，请查阅隔离升级指南。")
 
     script = root / "scripts" / "windows-action-gui.ps1"
     if not script.is_file():
@@ -498,7 +542,7 @@ def update_download():
     """Start downloading the latest Windows x64 bundle in the background."""
     root = _runtime_root()
     if not _windows_update_supported(root):
-        raise ServiceError(400, "应用内更新仅支持 Windows x64 免 Python 包。")
+        raise ServiceError(400, "已有安装禁止原地更新，请查阅隔离升级指南。")
     with _UPDATE_LOCK:
         if _UPDATE_STATE["phase"] == "downloading":
             return {"ok": True, "detail": "已在下载中"}
@@ -525,7 +569,7 @@ def update_install():
     frontend keeps polling /api/health until the new version answers."""
     root = _runtime_root()
     if not _windows_update_supported(root):
-        raise ServiceError(400, "应用内更新仅支持 Windows x64 免 Python 包。")
+        raise ServiceError(400, "已有安装禁止原地更新，请查阅隔离升级指南。")
     # Guard against a double-install: two concurrent updaters race on
     # IvyeaOpsServer.exe — the 2nd hits a sharing violation (robocopy exit 11) and
     # reports a scary failure even though the 1st succeeded. Atomically flip to

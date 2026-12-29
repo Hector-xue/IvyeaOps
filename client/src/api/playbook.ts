@@ -1,7 +1,12 @@
+import { contextFetch as fetch } from "./sessionContext";
+import { saved, removed } from "./historyReceipt";
+
 export type PlaybookMode = "keyword" | "asin";
 
 export interface HistoryEntry {
   id: string;
+  version?: string;
+  expected_version?: string;
   mode: PlaybookMode;
   query: string;
   marketplace: string;
@@ -20,24 +25,28 @@ export async function fetchHistory(): Promise<HistoryEntry[]> {
   return r.json();
 }
 
-export async function saveHistoryEntry(entry: HistoryEntry): Promise<void> {
-  await fetch("/api/playbook/history", {
+export async function saveHistoryEntry(entry: HistoryEntry) {
+  return saved(await fetch("/api/playbook/history", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     credentials: "include",
     body: JSON.stringify(entry),
-  });
+  }));
 }
 
-export async function deleteHistoryEntry(id: string): Promise<void> {
-  await fetch(`/api/playbook/history/${encodeURIComponent(id)}`, {
+export async function deleteHistoryEntry(id: string, version?: string): Promise<void> {
+  return removed(await fetch(`/api/playbook/history/${encodeURIComponent(id)}`, {
     method: "DELETE",
+    headers: { "X-Ops-History": version || "missing" },
     credentials: "include",
-  });
+  }));
 }
 
-export async function clearHistory(): Promise<void> {
-  await fetch("/api/playbook/history", { method: "DELETE", credentials: "include" });
+export async function clearHistory(rows: readonly HistoryEntry[]): Promise<void> {
+  const versions = rows.map(row => row.version || "missing").join(",") || "-";
+  return removed(await fetch("/api/playbook/history", {
+    method: "DELETE", credentials: "include", headers: { "X-Ops-History": versions },
+  }));
 }
 
 export interface PlaybookReq {

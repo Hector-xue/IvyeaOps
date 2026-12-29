@@ -35,12 +35,14 @@ logger = logging.getLogger("ivyea.services.listing.images")
 
 
 class RenderImageReq(BaseModel):
+    expected_source: str = ""
     deliverable: str = "gallery"     # gallery | aplus
     index: int                       # 分镜序号（0 起）
     prompt_override: str = ""        # 编辑过的最终提示词（可选）
 
 
 class RenderSetReq(BaseModel):
+    expected_source: str = ""
     deliverable: str = "gallery"
     only_missing: bool = False       # True = 只补没生成的
 
@@ -212,7 +214,6 @@ def _submit_error(resp, base_url: str) -> str:
 async def _submit_generation(prompt: str, size: str, ref_urls: list[str],
                              slot: str) -> str:
     """提交生图任务，返回 task_id。"""
-    ic = _im.require()
     from app.services.listing_image_compositor import parse_size
     target_w, target_h = parse_size(size)
     ratio = target_w / target_h if target_h else 1.0
@@ -231,6 +232,12 @@ async def _submit_generation(prompt: str, size: str, ref_urls: list[str],
     crop_note = _crop_safe_zone_note(size, provider_size)
     if crop_note:
         prompt = f"{crop_note}\n\n{prompt}"
+    agent = await asyncio.to_thread(_im.generator)
+    if agent:
+        from app.services.assistant_media import source_image
+        raw = await _im.draw(agent, prompt, provider_size, [await source_image(ref) for ref in ref_urls])
+        return _im.task_of({"data": [{"b64_json": base64.b64encode(raw).decode()}]})
+    ic = _im.require()
     base_body = {"model": ic["model"], "prompt": prompt, "n": 1, "size": provider_size}
     if ref_urls:
         from .product_truth import MAX_TOTAL_REFS
@@ -330,6 +337,7 @@ async def _await_generation(project_id: str, task_id: str, size: str,
     raise ServiceError(504, "生图任务等待超过 8 分钟，请稍后在历史里重试（任务未重复提交）")
 
 
+@_im.fixed_source
 async def generate_image_core(project_id: str, prompt: str, slot: str, size: str,
                               ref_urls: list[str], reference_mode: str = "product",
                               on_tick=None, presence: str = "supporting",
@@ -359,7 +367,7 @@ async def generate_image_core(project_id: str, prompt: str, slot: str, size: str
     try:
         task_id = await submit(refs, product_refs)
     except ServiceError as exc:
-        if len(refs) <= 2 or not any(code in str(exc.detail) for code in ("400", "422")):
+        if _im.source() != "api" or len(refs) <= 2 or not any(code in str(exc.detail) for code in ("400", "422")):
             raise
         has_template = len(refs) > product_refs
         fallback = [refs[0], refs[-1]] if has_template else refs[:2]
@@ -469,7 +477,7 @@ async def _render_card(project_id: str, plan: dict, index: int, deliverable: str
     generated_history: list[dict] = []
     auto_retry_count = 0
     retry_guidance = [g for g in (render_qa.get("retry_guidance") or []) if g][:6]
-    if not render_qa.get("ready") and retry_guidance:
+    if not render_qa.get("ready") and retry_guidance and _im.source() == "api":
         auto_retry_count = 1
         report(f"{role}：按质检意见自动重画一次…", 0.65)
         fidelity_note = (
@@ -551,8 +559,10 @@ async def _render_card(project_id: str, plan: dict, index: int, deliverable: str
     return plan
 
 
+@_im.fixed_source
 async def run_render_image(project_id: str, body: RenderImageReq,
                            handle: Optional[JobHandle] = None) -> dict:
+    _im.check_expected(body.expected_source)
     deliverable = "aplus" if body.deliverable == "aplus" else "gallery"
     plan = _load_plan(project_id, deliverable)
     plan = await _render_card(project_id, plan, body.index, deliverable, handle,
@@ -562,10 +572,12 @@ async def run_render_image(project_id: str, body: RenderImageReq,
             "ready": bool((image.get("render_qa") or {}).get("ready"))}
 
 
+@_im.fixed_source
 async def run_render_set(project_id: str, body: RenderSetReq,
                          handle: Optional[JobHandle] = None) -> dict:
     """整套顺序生成（服务端编排），逐张落库、失败继续，最后自动整套复核。"""
     from .visuals import run_review_image_set
+    _im.check_expected(body.expected_source)
     deliverable = "aplus" if body.deliverable == "aplus" else "gallery"
     plan = _load_plan(project_id, deliverable)
     images = plan.get("images") or []
@@ -586,6 +598,8 @@ async def run_render_set(project_id: str, body: RenderSetReq,
             succeeded += 1
         except ServiceError as exc:
             failures.append(f"第 {index + 1} 张：{exc.detail}")
+            if exc.status_code in (409, 429):
+                break
         except Exception as exc:  # noqa: BLE001
             failures.append(f"第 {index + 1} 张：{exc}")
         if handle:
@@ -615,6 +629,7 @@ async def start_render_image(project_id: str, body: RenderImageReq):
     """单张分镜后台渲染 job。singleton=False：不同分镜可以并行各自的 job。"""
     if not project_row(project_id, "id"):
         raise ServiceError(404)
+    _im.check_expected(body.expected_source)
     return start_job(
         "render_image", project_id, body.model_dump(),
         lambda handle: run_render_image(project_id, body, handle),
@@ -625,6 +640,7 @@ async def start_render_image(project_id: str, body: RenderImageReq):
 async def start_render_set(project_id: str, body: RenderSetReq):
     if not project_row(project_id, "id"):
         raise ServiceError(404)
+    _im.check_expected(body.expected_source)
     return start_job(
         "render_set", project_id, body.model_dump(),
         lambda handle: run_render_set(project_id, body, handle),

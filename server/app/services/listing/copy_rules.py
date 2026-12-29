@@ -88,3 +88,47 @@ def note_remaining(result: dict) -> dict:
         notes.append(f"超长：{names[v['field']]}{pos} 有 {v['length']} {unit}（上限 {v['limit']}），上架前要手动改短")
     out["compliance_notes"] = notes
     return out
+
+
+_DRAFT_ARRAYS = {"titles": 5, "bullets_a": 5, "bullets_b": 5, "search_terms": 2}
+
+
+def validate_draft(result: dict) -> dict:
+    """Validate new generations only. An invalid reply must not replace a saved draft."""
+    invalid = []
+    for field, count in _DRAFT_ARRAYS.items():
+        items = result.get(field)
+        if (not isinstance(items, list) or len(items) != count
+                or not all(isinstance(x, str) and x.strip() for x in items)):
+            invalid.append(field)
+    for field in ("highlights", "rationale"):
+        value = result.get(field)
+        if not isinstance(value, str) or not value.strip():
+            invalid.append(field)
+    notes = result.get("compliance_notes")
+    if not isinstance(notes, list) or not all(isinstance(x, str) for x in notes):
+        invalid.append("compliance_notes")
+    if invalid:
+        raise RuntimeError("文案字段缺失或格式错误，请重试或换模型。" + "、".join(invalid))
+    return {k: result[k] for k in (*_DRAFT_ARRAYS, "highlights", "rationale", "compliance_notes", "evidence")
+            if k in result}
+
+
+def review_evidence(result: dict, product_type: str, product_notes: str) -> dict:
+    """Check literal provenance only. Matching words do not imply a supported claim."""
+    raw = result.get("evidence")
+    raw = raw if isinstance(raw, dict) else {}
+    notes = ["人工核对每项卖点与产品资料。原文匹配不代表卖点已证实。"]
+    refs = {}
+    for field in (*_DRAFT_ARRAYS, "highlights"):
+        quotes = raw.get(field)
+        matched = []
+        if isinstance(quotes, list):
+            for quote in quotes[:12]:
+                if (isinstance(quote, str) and 2 <= len(quote.strip()) <= 160
+                        and (quote.strip() in product_type or quote.strip() in product_notes)):
+                    matched.append(quote.strip())
+        refs[field] = matched
+        if not matched or len(matched) != len(quotes):
+            notes.append(f"{field} 待核，部分或全部引用未能与商品资料原文匹配。")
+    return {**result, "evidence": refs, "compliance_notes": notes + result["compliance_notes"]}

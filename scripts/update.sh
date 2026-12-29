@@ -1,15 +1,8 @@
 #!/usr/bin/env bash
-# Update IvyeaOps to the latest code — WITHOUT touching your data or config.
-#
-# Safe by design: git pull only updates tracked code. Your server/.env, the
-# data/ directory (all *.sqlite3 DBs + hub_settings.json + uploads) and
-# ~/.hermes/skill-studio/ are gitignored / outside the repo, so they are never
-# overwritten. install.sh also skips .env when it already exists.
-#
-# Usage:
-#   bash scripts/update.sh
+# Update a clean uninstalled source checkout only. See docs/UPGRADE.md.
 set -euo pipefail
 
+unset CDPATH
 cd "$(dirname "$0")/.."
 REPO_ROOT="$(pwd)"
 
@@ -18,43 +11,28 @@ info() { echo -e "${GREEN}[IvyeaOps]${RESET} $*"; }
 warn() { echo -e "${YELLOW}[IvyeaOps]${RESET} $*"; }
 die()  { echo -e "${RED}[IvyeaOps] ERROR${RESET} $*" >&2; exit 1; }
 
-[ -d .git ] || die "这不是 git 仓库（你可能是下载的 ZIP）。请改用 git clone 安装后再用本脚本更新，或重新下载最新 ZIP 覆盖代码（注意别覆盖 server/.env 和 data/）。"
-
+[ -d .git ] || die "请使用独立的新源码副本，禁止覆盖安装目录。"
 info "拉取最新代码（你的 server/.env 与 data/ 数据不会被改动）..."
-if ! git pull --ff-only; then
-  die "git pull 失败：可能你本地改过被追踪的文件，或有冲突。
+git fetch || die "无法取得目标版本"
+upstream=$(git rev-parse --verify '@{upstream}^{commit}') || die "请先核实更新分支"
+[ "$(git show "$upstream:docs/history-writer.txt")" = ivyea-history-v2 ] || die "更新目标不兼容历史库，保留当前代码"
+# Refuse before changing the checkout or invoking an installer.
+source "$REPO_ROOT/scripts/client-paths.sh"
+require_local_client_paths "$REPO_ROOT"
+require_build_node
+if [ -e data ] || [ -L data ] || [ -e server/.env ] || [ -e server/.venv ] ||
+   [ -n "${IVYEA_OPS_DATA_DIR:-}" ] || [ -n "${IVYEA_OPS_ROOT:-}" ]; then
+  die "禁止原地更新运行环境，请按 docs/UPGRADE.md 在独立目录隔离升级"
+fi
+[ "$(git show "$upstream:docs/data-generation.txt")" = ivyea-generation-v3 ] || die "目标缺少当前数据代次协议"
+git cat-file -e "$upstream:server/app/core/history_heads.py" || die "目标缺少历史写入准入"
+git cat-file -e "$upstream:server/app/core/risk_audit.py" || die "目标缺少业务审计回执"
+git cat-file -e "$upstream:server/app/core/generation.py" || die "目标缺少恢复点校验"
+git cat-file -e "$upstream:server/ivyeaops_asgi.py" || die "目标缺少安全启动入口"
+if ! git merge --ff-only "$upstream"; then
+  die "快进更新失败：可能你本地改过被追踪的文件，或有冲突。
      先用  git stash   暂存本地改动，再重跑本脚本；
      或   git status   查看冲突后处理。"
 fi
 
-info "刷新依赖并重建前端（复用安装脚本；自动跳过可选安装项，不重生成 .env）..."
-# install.sh 幂等：.venv/.env 存在则复用、跳过；更新 pip 依赖、重建前端
-# （含国内镜像自动检测、小内存自动加 swap）。 </dev/null 让可选项提示取到 EOF 自动跳过。
-bash scripts/install.sh </dev/null
-
-echo
-info "更新完成 ✓  数据与配置原样保留。"
-
-# 发布流程末尾自动重启：systemd 部署直接重启，让新版本立即生效。
-# 否则运行中的旧进程会一直沿用启动时缓存的旧版本号，前端误报“有更新”。
-restart_cmd=""
-if command -v systemctl >/dev/null 2>&1 && systemctl cat ivyea-ops.service >/dev/null 2>&1; then
-  if [ "$(id -u)" = "0" ]; then
-    restart_cmd="systemctl restart ivyea-ops"
-  elif command -v sudo >/dev/null 2>&1; then
-    restart_cmd="sudo systemctl restart ivyea-ops"
-  fi
-fi
-
-if [ -n "$restart_cmd" ]; then
-  info "重启 ivyea-ops 服务使新版本生效..."
-  if $restart_cmd; then
-    info "服务已重启 ✓  新版本已生效（不会再误报“有更新”）。"
-  else
-    warn "自动重启失败，请手动执行： $restart_cmd"
-  fi
-else
-  info "现在重启服务使新代码生效："
-  echo "    • systemd 部署：   sudo systemctl restart ivyea-ops"
-  echo "    • 脚本启动的：     在运行窗口按 Ctrl+C 停掉，再  bash scripts/start.sh"
-fi
+info "新源码已就绪，请核对配套版本和权限，再运行 bash scripts/install.sh。旧服务未变更。"

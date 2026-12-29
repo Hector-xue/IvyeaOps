@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List
 
 from app.services.auto_reports import model as m
+from app.services.report_currency import ad_fact, verify_ad_page
 
 _FIX_STORE = "到领星检查这个应用授权了哪些店铺；主力店不在里面，这里就永远是空的"
 WASTE_CLICKS = 8
@@ -48,17 +49,27 @@ async def _waste_terms(sids: Dict[int, Dict[str, Any]], days: int, ctx, errors: 
             try:
                 rep = await data.fetch_dataset("sp_search_term_report", {"sid": sid, "report_date": day, "length": 300},
                                                ttl=6 * 3600 if d <= 3 else 7 * 86400, caller="automation")
+                verify_ad_page(rep, sid, 0, 300, day)
+                if len(rep["rows"]) >= 300 or int(rep.get("total") or 0) > len(rep["rows"]):
+                    raise ValueError("搜索词报表分页未核对")
+                normalized = []
+                for r in rep["rows"]:
+                    fact = ad_fact(r)
+                    if fact["currency"] != st.get("currency"):
+                        raise ValueError("搜索词报表与活动币种冲突")
+                    normalized.append({**r, **fact})
             except (gw.LingXingError, ValueError) as exc:
                 errors.append(f"{st['store']} 搜索词：{exc}")
+                agg.clear()
                 break
-            for r in rep.get("rows") or []:
+            for r in normalized:
                 q = str(r.get("query") or "").strip()
                 if not q:
                     continue
                 b = agg.setdefault((str(r.get("campaign_id")), q), {"clicks": 0.0, "cost": 0.0, "orders": 0.0})
-                b["clicks"] += m.num(r.get("clicks")) or 0
-                b["cost"] += m.num(r.get("cost")) or 0
-                b["orders"] += m.num(r.get("orders")) or 0
+                b["clicks"] += r["clicks"]
+                b["cost"] += r["cost"]
+                b["orders"] += r["orders"]
         for (cid, q), b in agg.items():
             if b["orders"] == 0 and b["clicks"] >= WASTE_CLICKS and b["cost"] > 0:
                 out.append({"sid": sid, "store": st["store"], "currency": st["currency"], "campaign_id": cid, "query": q, **b})
@@ -78,7 +89,9 @@ async def ad_patrol(ctx) -> Dict[str, Any]:
     if errs and len(errs) == len(stores) and not (b.get("totals") or {}).get("impressions"):
         raise m.EngineError(f"{len(errs)} 家店的广告报表都没取到：{errs[0]['error']}", fix="到系统配置检查领星", link="settings:conn:lingxing")
     tot = b.get("totals") or {}
-    if not tot.get("impressions") and not tot.get("spend"):
+    if b.get("quality", "complete") != "complete" or errs:
+        return m.report("nodata", "广告报表不完整，暂停诊断与工单", notes=[b.get("note") or "核对金额、币种、授权和日期。"])
+    if not b.get("mixed_currency") and not tot.get("impressions") and not tot.get("spend"):
         n = b.get("configured_campaigns") or 0
         return m.report("nodata", f"{len(stores)} 家店近 {days} 天没有任何广告曝光",
                         stats=[("店铺", len(stores)), ("广告活动", n), ("曝光", 0)], fix=_FIX_STORE,
@@ -121,6 +134,8 @@ async def ad_patrol(ctx) -> Dict[str, Any]:
         waste[t["currency"]] = waste.get(t["currency"], 0) + t["cost"]
     hi = sum(1 for i in items if i["level"] == "high")
     head = (f"{len(items)} 处要处理，{hi} 处紧急" if hi else f"{len(items)} 处可以优化") if items else "各活动都在正常范围"
+    if errors and not items:
+        return m.report("nodata", "搜索词报表不完整，暂停判断", notes=errors)
     if waste:
         head += "；0 单搜索词烧掉 " + "、".join(m.money(v, c) for c, v in waste.items())
     return m.report("act" if items else "ok", head, items=items, stats=[
@@ -167,8 +182,15 @@ async def stock_alert(ctx) -> Dict[str, Any]:
     live = [r for r in d["rows"] if not r["dormant"]]
     if not live:
         return _empty_stock(d)
+    if d.get("stale") or d.get("_bad"):
+        return m.report("ok", "库存缓存过期或范围不完整，暂停预警", notes=_stock_notes(d))
+    unknown = sum(r["status"] == "unknown" for r in live)
+    if unknown == len(live):
+        return m.report("nodata", "可售或在途数量不完整，无法判断库存", notes=_stock_notes(d))
     items = []
     for r in live:
+        if r["status"] == "unknown":
+            continue
         name = r["name"] or r["msku"]
         base = [("可售", r["fulfillable"]), ("在途", r["inbound"]), ("日均", r["daily_sales"] or "—"), ("ASIN", r["asin"])]
         to = m.link("看库存", f"/store?tab=inventory&q={r['msku']}")
@@ -190,6 +212,8 @@ async def stock_alert(ctx) -> Dict[str, Any]:
                                 facts=[*base, ("365 天以上", r["age_365_plus"] or "")], sort=r["storage_next_month"] or 0))
     n = {k: sum(1 for r in live if r["status"] == k) for k in ("out", "low", "excess")}
     parts = [f"{n['low']} 个快断货" if n["low"] else "", f"{n['out']} 个已断货" if n["out"] else "", f"{n['excess']} 个压货" if n["excess"] else ""]
+    if unknown:
+        parts.append(f"{unknown} 个 SKU 库存未知")
     head = "，".join(p for p in parts if p) or f"{len(live)} 个 SKU 库存都健康"
     return m.report("act" if items else "ok", head, items=items, notes=_stock_notes(d),
                     stats=[("在售 SKU", len(live)), (f"不足 {warn} 天", n["low"]), ("断货", n["out"]), ("压货", n["excess"])])
@@ -203,10 +227,12 @@ async def restock(ctx) -> Dict[str, Any]:
     live = [r for r in d["rows"] if not r["dormant"]]
     if not live:
         return _empty_stock(d)
+    if d.get("stale") or d.get("_bad"):
+        return m.report("nodata", "库存缓存过期或范围不完整，暂停补货建议", notes=_stock_notes(d))
     items, table, unknown = [], [], 0
     for r in live:
         v = r["daily_sales"]
-        if not v:
+        if not v or r["status"] == "unknown" or r["restock"] is None:
             unknown += 1
             continue
         cover = (r["fulfillable"] + r["inbound"]) / v
@@ -224,11 +250,13 @@ async def restock(ctx) -> Dict[str, Any]:
                             facts=[("日均", v), ("可售", r["fulfillable"]), ("在途", r["inbound"]), ("还能卖", f"{cover:.0f} 天")],
                             actions=[m.link("看库存", f"/store?tab=inventory&q={r['msku']}")]))
         table.append((slack, [r["store"], r["msku"], r["name"][:30], str(v), str(r["fulfillable"]), str(r["inbound"]), f"{cover:.0f} 天", str(need), "今天" if late else by]))
+    if unknown == len(live):
+        return m.report("nodata", "库存或日均销量不完整，无法判断补货量", notes=_stock_notes(d))
     table.sort(key=lambda x: x[0])
     urgent = sum(1 for i in items if i["level"] == "high")
     head = (f"{len(items)} 个 SKU 要补" + (f"，{urgent} 个今天就该发" if urgent else "")) if items else "没有需要补货的 SKU"
     return m.report("act" if items else "ok", head, items=items, stats=[("要补", len(items)), ("今天该发", urgent), ("看过", len(live) - unknown)],
-                    notes=_stock_notes(d) + ([f"{unknown} 个 SKU 推不出日均销量（没有可售天数），没给建议"] if unknown else [])
+                    notes=_stock_notes(d) + ([f"{unknown} 个 SKU 库存信息不全或推不出日均销量，没给建议"] if unknown else [])
                     + [f"算法：日均 ×（{target} 天 + 头程 {lead} 天）− 可售 − 在途；最晚发货日再留 {safety} 天安全库存。日均是亚马逊按近期销量推的。"],
                     tables=[{"title": "补货表", "columns": ["店铺", "SKU", "名称", "日均", "可售", "在途", "还能卖", "补", "最晚发"], "rows": [r for _, r in table]}] if table else [])
 

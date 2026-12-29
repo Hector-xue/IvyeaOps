@@ -39,7 +39,14 @@ class Grant:
 
 
 def new_jti() -> str:
-    return secrets.token_hex(12)
+    from app.core import security
+    from app.core.errors import ServiceError
+    jti = "b2-" + secrets.token_hex(12)
+    try:
+        security.register_session("ops-bridge:" + jti, TOKEN_MAX_AGE)
+    except security.HTTPException as exc:
+        raise ServiceError(503, "无法持久登记工具授权，未签发令牌") from exc
+    return jti
 
 
 def args_hash(arguments: Any) -> str:
@@ -60,6 +67,13 @@ def _prune(now: float) -> None:
 def revoke(jti: str) -> None:
     if not jti:
         return
+    if jti.startswith("b2-"):
+        from app.core import security
+        from app.core.errors import ServiceError
+        try:
+            security.revoke_session("ops-bridge:" + jti)
+        except security.HTTPException as exc:
+            raise ServiceError(503, "工具授权收回未确认，请检查存储后重试") from exc
     with _lock:
         now = time.time()
         _prune(now)
@@ -71,6 +85,11 @@ def revoke(jti: str) -> None:
 
 
 def is_revoked(jti: str) -> bool:
+    # 程序 Bot 在本进程使用独立任务号。对外签发的轮次须有持久正授权。
+    if jti.startswith("b2-"):
+        from app.core import security
+        if not security.session_active(security.session_digest("ops-bridge:" + jti)):
+            return True
     with _lock:
         return jti in _revoked
 

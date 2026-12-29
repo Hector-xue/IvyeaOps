@@ -5,7 +5,6 @@ import FieldSelect, { siteOptions } from "../../../components/ds/FieldSelect";
 import { errText } from "../../../lib/errText";
 import { lookupData, readProducts, shopProducts, warehouseSwitch, type ShopProducts } from "../../../api/dataSources";
 import { WarehouseLogin } from "../settings/WarehouseLogin";
-import { rememberStoreSource } from "./StoreSource";
 import LocalProfile from "../commerce/LocalProfile";
 import StoreInventory from "./StoreInventory";
 import WarehouseRefresh from "./WarehouseRefresh";
@@ -37,11 +36,10 @@ function SingleProduct({data, disabled, onRead}:{
   </form>;
 }
 
-export default function WarehouseStore({initial,children}:{initial?:ShopProducts;children:ReactNode}) {
+export default function WarehouseStore({children}:{children:ReactNode}) {
   const [version, setVersion] = useState(0);
   const updated = useCallback(()=>setVersion(v=>v+1),[]);
-  const [data,setData] = useState(initial);
-  const opening = useRef(initial);
+  const [data,setData] = useState<ShopProducts>();
   const loaded=!!data;
   const [busy,setBusy] = useState("");
   const [error,setError] = useState("");
@@ -53,8 +51,8 @@ export default function WarehouseStore({initial,children}:{initial?:ShopProducts
   const [reset,setReset] = useState(0);
   const seq = useRef(0);
   const account = data?.account;
-  const previousGrant = useRef(initial?.account.rev);
-  const connected = account?.enabled && data?.enabled;
+  const previousGrant = useRef<string|undefined>(undefined);
+  const connected = (account?.enabled || (account?.history_only && account.builtin && account.rev)) && data?.enabled;
   const count = data?.rows.length || 0;
   const receive = useCallback((result:ShopProducts)=>{
     if (previousGrant.current !== result.account.rev || !result.enabled || result.rows.length===0) {
@@ -79,7 +77,7 @@ export default function WarehouseStore({initial,children}:{initial?:ShopProducts
     }
   },[receive]);
   useEffect(()=>{
-    if (opening.current) receive(opening.current); else void refresh();
+    void refresh();
     return ()=>{seq.current++;};
   },[receive,refresh]);
   useEffect(()=>{
@@ -100,7 +98,7 @@ export default function WarehouseStore({initial,children}:{initial?:ShopProducts
     return ()=>clearTimeout(timer);
   },[retry]);
   async function run(kind:"enable"|"list"|"item", revision?:string, query?:Request) {
-    if(busy)return;
+    if(busy || (kind!=="enable" && account?.history_only))return;
     const id=++seq.current;
     setNote("");setError("");setBusy(kind);
     try {
@@ -132,7 +130,7 @@ export default function WarehouseStore({initial,children}:{initial?:ShopProducts
     (note || busy) && <div className="stp-note" role="status">
       {busy?reading?"正在核对店铺、站点和商品，请稍候…":busy==="item"?"正在查询单品…":"正在开启本机数据仓…":note}</div>;
   const loginBox = account && login && <WarehouseLogin row={account} readListing={login==="listing"} close={()=>setLogin(null)} onSave={async (_s,_a,revision)=>{
-    rememberStoreSource("web");setLogin(null);
+    setLogin(null);
     if(login==="listing" && revision)await run("list",revision);
     else await refresh();
     updated();
@@ -152,7 +150,10 @@ export default function WarehouseStore({initial,children}:{initial?:ShopProducts
         </section>}
         {feedback}{loginBox}
   </div>;
-  const listing = data && account && <div className="stp-page">
+  const listing = data && account && (account.history_only ? <div className="stp-page">
+        {count ? <StoreInventory key={account.rev} data={data} focus={undefined}/> :
+          <p className="stp-empty">本机暂无商品历史记录。</p>}
+  </div> : <div className="stp-page">
         <section className="stp-panel stp-tools">
           <div className="stp-row">
             <span className="stp-icon"><Store size={22}/></span>
@@ -174,8 +175,9 @@ export default function WarehouseStore({initial,children}:{initial?:ShopProducts
         {feedback}{loginBox}
         {count>0 && <LocalProfile key={account.rev} data={data}/>}
         {count>0 && <StoreInventory key={account.rev+"-"+reset} data={data} focus={focus}/>}
-  </div>;
+  </div>);
   return <WarehouseProvider reload={refresh} warehouse={{
+    historyOnly:!!connected && !!account?.history_only, historyReason:account?.history_reason,
     revision:account?.rev||"", version, updated, builtin:!!account?.builtin, ready:!!connected, login:connection, listing,
   }}>{children}</WarehouseProvider>;
 }

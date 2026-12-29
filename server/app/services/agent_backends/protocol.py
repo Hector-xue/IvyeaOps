@@ -79,9 +79,20 @@ class Capabilities:
     native_knowledge: bool = False
     #: 自带多档看图链（主脑直读 / 旁路 / 本地 OCR），全局智能体不能看图时可以由它代看
     vision_chain: bool = False
+    image_generation: bool = False
+    #: 支持只读任务临时挂载本轮 MCP，不依赖长期登记或用户预配置的工具。
+    scoped_mcp: bool = False
 
     def to_dict(self) -> dict[str, bool]:
         return asdict(self)
+
+
+@runtime_checkable
+class ImageGenerator(Protocol):
+    """有独立内置生图工具的适配器。只返回真实图片，不接受模型自报的路径。"""
+    def image_problem(self) -> str: ...
+
+    async def generate_image(self, prompt: str, size: str, images: list[bytes]) -> bytes: ...
 
 
 @dataclass
@@ -94,6 +105,8 @@ class TextRequest:
     timeout: float = 300.0
     model: str = ""
     reasoning_effort: str = ""
+    #: 显式一次性请求不要由外部 CLI 在本机另建会话。
+    persist: bool = True
 
 
 @dataclass
@@ -145,6 +158,8 @@ class TaskRequest:
     goal_mode: bool = False
     model: str = ""
     reasoning_effort: str = ""
+    #: 显式一次性请求不要由外部 CLI 在本机另建会话。
+    persist: bool = True
 
 
 @dataclass
@@ -177,6 +192,12 @@ class ChatRequest:
     goal_mode: bool = False
     model: str = ""
     reasoning_effort: str = ""
+    # 只传本轮用户明确选择的技能，由适配器经共享层核验并加载。
+    skill: str = ""
+    use_tools: bool = True
+    persist: bool = True
+    retrieval: bool = True
+    local_summary_only: bool = False
 
 
 #: chat() 吐出的事件，各家翻译成这几种（kind 字段）：

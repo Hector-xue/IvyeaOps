@@ -27,10 +27,10 @@ from __future__ import annotations
 import os
 import logging
 import shutil
-import sys
 from pathlib import Path
 
 from app.core.config import settings
+from app.core.version import runtime_root
 
 logger = logging.getLogger("ivyea.core.skill_paths")
 
@@ -73,10 +73,7 @@ AUDIT_LOG_FILE: Path = STUDIO_ROOT / "audit.log"
 # audit / listing skills the boards depend on, even without a pre-existing
 # Hermes skill library).
 #
-# Source layout: server/app/core/skill_paths.py → parents[3] = repo root.
-# Frozen exe (Windows x64 / PyInstaller --onefile): __file__ lives inside the
-# temp _MEIPASS extraction dir, so parents[3] is wrong — the skills are shipped
-# next to IvyeaOpsServer.exe instead. Resolve relative to the exe when frozen.
+# Use the same packaged resources as the UI and manuals.
 def _bundled_skills_root() -> Path:
     # 可用 IVYEA_OPS_BUNDLED_SKILLS 指向别处：打包方想换一套自带技能时用得上，
     # 测试则指向一个空目录，让"播种"变成 no-op —— 否则每个用 tmp 目录当
@@ -86,9 +83,7 @@ def _bundled_skills_root() -> Path:
     override = os.getenv("IVYEA_OPS_BUNDLED_SKILLS")
     if override:
         return Path(override)
-    if getattr(sys, "frozen", False):
-        return (Path(sys.executable).resolve().parent / "skills")
-    return (Path(__file__).resolve().parents[3] / "skills")
+    return runtime_root() / "skills"
 
 
 BUNDLED_SKILLS: Path = _bundled_skills_root().resolve()

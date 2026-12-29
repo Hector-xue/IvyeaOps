@@ -331,7 +331,8 @@ export function botsMock(full: string, method: string, body: any): unknown {
       (doing[c.assignee] ||= []).push({ mission: m.id, mission_title: m.title, card: c.id, card_title: c.title, status: c.status,
         step: last ? `${last.label} ${last.target}` : m.live?.[c.id]?.step || "", since: c.started_at });
     }
-    return { bots: [...ROSTER, ...personaRows()].map((b) => ({ ...b, busy: busy[b.id] || 0, doing: doing[b.id] || [],
+    const primary=new URLSearchParams(location.search).get("mockPrimary");
+    return { bots: [...ROSTER, ...personaRows()].map((b) => ({ ...b, primary:primary?b.id===primary:b.primary, busy: busy[b.id] || 0, doing: doing[b.id] || [],
       memory: b.kind === "agent" ? memoryCount(b.id) : 0 })) };
   }
   if (parts[1] === "personas") {

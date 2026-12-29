@@ -3,10 +3,11 @@ import { api } from "./client";
 export type StepState = "normal" | "trial" | "off" | "stopped" | "error";
 export type Verdict = "act" | "ok" | "nodata" | "error";
 
-export type ReportAction =
-  | { type: "call"; label: string; name: string; args: Record<string, unknown>; detail?: string; done_at?: number }
-  | { type: "ticket"; label: string; intent: Record<string, unknown>; done_at?: number }
-  | { type: "link"; label: string; to: string; done_at?: number };
+type Receipt = { done_at?: number; receipt_id?: string; receipt_state?: string; receipt_hint?: string };
+export type ReportAction = Receipt & (
+  | { type: "call"; label: string; name: string; args: Record<string, unknown>; detail?: string }
+  | { type: "ticket"; label: string; intent: Record<string, unknown> }
+  | { type: "link"; label: string; to: string });
 
 export type ReportItem = {
   id: string; title: string; level: "high" | "mid" | "low"; why: string; group: string; image: string;
@@ -21,7 +22,7 @@ export type Report = {
 
 /** 一次运行的摘要；报告正文点开才取。 */
 export type AutoRun = {
-  id: string; at: number; status: "done" | "error" | "running" | "skipped" | "stopped"; trigger?: string; seconds?: number;
+  id: string; at: number; status: "done" | "error" | "running" | "skipped" | "stopped" | "timeout" | "partial" | "unknown" | "pending"; trigger?: string; seconds?: number;
   headline: string; verdict: Verdict; count: number; new: number; session_id?: string; live?: boolean; report?: Report | null;
 };
 export type AutoRunDetail = AutoRun & { report: Report | null; text: string; error: string };
@@ -40,6 +41,7 @@ export type AutoStep = {
   pending: number;
   last_at: number;
   last: AutoRun | null;
+  attention?: number;
   when: string;
   cron: string;
   link: string;
@@ -63,11 +65,18 @@ export type AutoStep = {
   trend?: { count: number; verdict: Verdict }[];
 };
 
+export type Reminder = {
+  key: string; title: string; why?: string; level: string; ignored: boolean; link?: string; at?: number;
+  actions?: number; streak?: number; is_new?: boolean;
+};
+export type ReminderGroup = { step: string; name: string; at: number; stopped: boolean; items: Reminder[] };
+
 export type AutoOverview = {
   lanes: { id: string; name: string }[];
   steps: AutoStep[];
   header: {
     running: { label: string; link: string; progress: string }[];
+    reminders?: ReminderGroup[];
     running_count: number; enabled: number; done_today: number; act: number;
     pending: number; pending_by: { approvals?: number; tickets?: number; mail?: number };
   };
@@ -78,6 +87,9 @@ const step = (id: string) => `/automation/steps/${encodeURIComponent(id)}`;
 
 export async function getAutomation(force = false) {
   return (await api.get<AutoOverview>("/automation/overview", { params: force ? { force: 1 } : {} })).data;
+}
+export async function setReminders(keys: string[], ignored: boolean) {
+  return (await api.post<AutoOverview>("/automation/reminders", { keys, ignored })).data;
 }
 export async function getStep(id: string) {
   return (await api.get<AutoStep>(step(id))).data;
@@ -107,9 +119,11 @@ export async function configStep(id: string, body: { at?: string; weekday?: numb
 export async function muteItem(id: string, itemId: string, title: string, off = false) {
   return (await api.post<{ ok: boolean }>(`${step(id)}/mute`, { item_id: itemId, title, off })).data;
 }
-export async function actOnRun(runId: string, itemId: string, index: number) {
-  return (await api.post<{ ok: boolean; message: string; link?: string; done_at: number }>(
-    `/automation/runs/${encodeURIComponent(runId)}/act`, { item_id: itemId, index }, { timeout: 120000 })).data;
+export async function actOnRun(runId: string, itemId: string, index: number, checkTask?: string) {
+  // 只查已有回执。旧服务不理解 check_task 时也会因无效索引拒绝，不会误触发作图。
+  const request = checkTask ? { item_id: itemId, index: -1, check_task: checkTask } : { item_id: itemId, index };
+  return (await api.post<Receipt & { ok: boolean; message: string; link?: string }>(
+    `/automation/runs/${encodeURIComponent(runId)}/act`, request, { timeout: 120000 })).data;
 }
 
 // ── 往深里看（automation_insight）────────────────────────────────────────────

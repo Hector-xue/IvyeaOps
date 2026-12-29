@@ -32,9 +32,11 @@ from typing import Any, Dict, List, Optional
 import httpx
 
 from app.core import hub_settings as _hs
+from app.core.db_migrations import checked_connect
 from app.core.config import settings
 from app.services import lingxing_openapi as _openapi
 from app.services import store_accounts as _accts
+from app.services.lingxing_switches import is_master_enabled, is_operate_active
 
 logger = logging.getLogger("ivyea.services.lingxing_service")
 
@@ -98,7 +100,7 @@ def _db_path() -> Path:
 
 def _connect() -> sqlite3.Connection:
     settings.data_dir.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(_db_path()), timeout=10)
+    conn = checked_connect(str(_db_path()), 0, timeout=10)
     conn.execute("PRAGMA journal_mode=WAL")
     return conn
 
@@ -285,32 +287,6 @@ def _url() -> str:
     return url
 
 
-def is_master_enabled() -> bool:
-    return bool(_hs.get("lingxing_enabled"))
-
-
-def is_operate_active() -> bool:
-    """Write switch is active only if master+operate are on and not expired."""
-    if not is_master_enabled():
-        return False
-    if not bool(_hs.get("lingxing_operate_enabled")):
-        return False
-    exp = (_hs.get("lingxing_operate_expires_at") or "").strip()
-    if exp:
-        try:
-            expired = datetime.now(timezone.utc) >= datetime.fromisoformat(exp)
-        except ValueError:
-            expired = True  # unparseable expiry => treat as expired (fail closed)
-        if expired:
-            # 到期了就把配置也改回关：以前只在判断时当成关，配置里一直写着「开」，看着像开着却被拦
-            try:
-                _hs.save({"lingxing_operate_enabled": False, "lingxing_operate_expires_at": ""})
-            except Exception:  # noqa: BLE001
-                logger.debug("写开关到期回写失败（判断仍按关闭）", exc_info=True)
-            return False
-    return True
-
-
 def _ticket_counts() -> Dict[str, int]:
     """Ticket status counts for the UI badge (awaiting_human / reviewing)."""
     out = {"awaiting_human": 0, "reviewing": 0, "executing": 0}
@@ -332,13 +308,14 @@ def _ticket_counts() -> Dict[str, int]:
 def status() -> Dict[str, Any]:
     """Config/health snapshot for the UI (no secrets)."""
     cfg = _cfg()
-    exp = (cfg.get("lingxing_operate_expires_at") or "").strip()
+    raw_exp = cfg.get("lingxing_operate_expires_at")
+    exp = raw_exp if isinstance(raw_exp, str) else ""
     remaining = 0
     if exp:
         try:
             remaining = max(0, int(
                 (datetime.fromisoformat(exp) - datetime.now(timezone.utc)).total_seconds()))
-        except ValueError:
+        except (ValueError, TypeError, OverflowError):
             remaining = 0
     return {
         "key_present": bool(_key()),
@@ -348,12 +325,12 @@ def status() -> Dict[str, Any]:
         # 最近一次真实换令牌的结果：ok=None 表示这次启动后还没试过。
         "connection": _openapi.connection_state(),
         "master_enabled": is_master_enabled(),
-        "operate_enabled": bool(cfg.get("lingxing_operate_enabled")),
+        "operate_enabled": cfg.get("lingxing_operate_enabled") is True,
         "operate_active": is_operate_active(),
         "operate_expires_at": exp,
         "operate_remaining_seconds": remaining,
         # 开着而且没有到期时间 = 选了「一直开着，直到手动关」
-        "operate_no_expiry": bool(cfg.get("lingxing_operate_enabled")) and not exp,
+        "operate_no_expiry": cfg.get("lingxing_operate_enabled") is True and raw_exp == "",
         "require_human": bool(cfg.get("lingxing_operate_require_human")),
         "circuit_reason": cfg.get("lingxing_circuit_reason") or "",
         "scope_stores": cfg.get("lingxing_scope_stores") or "",
@@ -402,6 +379,7 @@ class _McpSession:
     """
 
     def __init__(self, *, rate_limited: bool = True) -> None:
+        self._check_restore()
         url, key = _url(), _key()
         if not url:
             raise LingXingError("未配置领星 MCP 地址 (lingxing_mcp_url)")
@@ -442,11 +420,30 @@ class _McpSession:
             h["MCP-Protocol-Version"] = self._server_proto
         return h
 
+    @staticmethod
+    def _check_restore() -> None:
+        try:
+            _openapi._check_restore()
+        except _openapi.LingXingOpenAPIError as exc:
+            raise LingXingError(str(exc)) from exc
+
+    def _check_current(self, body: Dict[str, Any]) -> None:
+        self._check_restore()
+        if self._url != _url() or self._headers["X-Mcp-Key"] != _key():
+            raise LingXingError("领星 MCP 凭据已变化，结果不可用")
+        if body.get("method") == "tools/call":
+            kind = classify_tool(body["params"]["name"])
+            if not is_master_enabled() or (kind != "read" and not is_operate_active()):
+                raise LingXingError("领星 MCP 授权已变化，已发送的操作需另行核实")
+
     async def _post(self, body: Dict[str, Any]) -> httpx.Response:
         assert self._client is not None
+        self._check_current(body)
         try:
-            return await self._client.post(self._url, headers=self._req_headers(),
-                                           content=json.dumps(body, ensure_ascii=False))
+            result = await self._client.post(self._url, headers=self._req_headers(),
+                                             content=json.dumps(body, ensure_ascii=False))
+            self._check_current(body)
+            return result
         except httpx.HTTPError as e:
             raise LingXingError(f"领星 MCP 连接失败: {e}") from e
 
@@ -590,6 +587,30 @@ def _openapi_limiter_for(acct_id: str) -> "_RateLimiter":
 _openapi_limiters: Dict[str, "_RateLimiter"] = {}
 
 
+def _verify_report_account(route, payload, acct):
+    # 先验证供应商原始 sid 再做号段换算，否则超界或负值可能正好落到另一已授权账号。
+    endpoint = route.strip("/")
+    profit = endpoint == "bd/profit/statistics/open/asin/list"
+    if not profit and not endpoint.startswith("pb/openapi/newad/") and endpoint not in ("erp/sc/routing/fba/fbaStock/fbaList", "bd/productPerformance/openApi/asinList"):
+        return
+    stack = [payload]
+    while stack:
+        value = stack.pop()
+        if isinstance(value, list):
+            stack.extend(value)
+        elif isinstance(value, dict):
+            if "sid" in value:
+                raw = str(value["sid"]).strip()
+                if not raw.isascii() or not raw.isdigit() or len(raw) > 8 or not 0 < int(raw) < _accts.SID_SPAN:
+                    raise LingXingError("报表原始店铺编号超出账号范围")
+            if value.get("erp_account", acct.id) != acct.id:
+                raise LingXingError("报表账号与本次请求冲突")
+            if profit and "sid" not in value and value.get("storeName"):
+                # 名称无法表达号段。保留实际调用账号，后续必须与名册唯一匹配。
+                value["erp_account"] = acct.id
+            stack.extend(v for v in value.values() if isinstance(v, (list, dict)))
+
+
 async def _call_one(route: str, params: Dict[str, Any], method: str, caller: str, kind: str,
                     acct: "_accts.Account") -> Any:
     try:
@@ -599,17 +620,40 @@ async def _call_one(route: str, params: Dict[str, Any], method: str, caller: str
         logger.debug("读 lingxing_openapi_min_interval_ms 失败，沿用当前节流间隔", exc_info=True)
     lim = _openapi_limiter_for(acct.id)
     lim._min = interval
+    version = _openapi.access_version(acct)
     await lim.acquire()
+    if (not is_master_enabled() or (kind != "read" and not is_operate_active())
+            or acct != _accts.by_id(acct.id) or version != _openapi.access_version(acct)):
+        raise LingXingError("排队期间领星授权已变更，本次请求未发送")
     who = caller if acct.primary else f"{caller}@{acct.id}"
     t0 = time.monotonic()
     try:
-        result = await _openapi.call(route, params, method=method, acct=acct)
+        # 小时报表上游只接受活动和日期。sid 留在本地用于账号路由、缓存与回包检查。
+        wire = params
+        if route.strip("/") == "pb/openapi/newad/spCampaignHourData":
+            wire = {k: v for k, v in params.items() if k != "sid"}
+        result = await _openapi.call(route, wire, method=method, acct=acct)
     except _openapi.LingXingOpenAPIError as e:
         _audit(who, route, kind, params, False, "error", str(e),
                int((time.monotonic() - t0) * 1000))
         raise LingXingError(str(e) if acct.primary or not _accts.is_multi() else f"[{acct.name}] {e}") from e
-    _audit(who, route, kind, params, True, "ok", "",
-           int((time.monotonic() - t0) * 1000))
+    try:
+        _verify_report_account(route, result, acct)
+    except LingXingError as exc:
+        _audit(who, route, kind, params, False, "error", str(exc), int((time.monotonic() - t0) * 1000))
+        raise
+    if route.strip("/").endswith("seller/lists") and isinstance(result, dict):
+        # 验证真实编号再进行号段换算，避免负值或溢出伪装成其他账号的店铺。
+        for row in result.get("data") or []:
+            raw = str(row.get("sid") if isinstance(row, dict) else "").strip()
+            if not raw.isascii() or not raw.isdigit() or len(raw) > 8 or not 0 < int(raw) < _accts.SID_SPAN:
+                raise LingXingError("领星源店铺编号超出账号范围")
+            if row.get("erp_account", acct.id) != acct.id:
+                raise LingXingError("领星店铺所属账号与本次请求冲突")
+    # Only the operation ticket verifies a write result against its target.
+    read = kind == "read"
+    _audit(who, route, kind, params, read, "ok" if read else "received",
+           "" if read else "接口已返回，执行结果以工单核账为准", int((time.monotonic() - t0) * 1000))
     return result
 
 
@@ -635,6 +679,11 @@ async def call_openapi(route: str, params: Optional[Dict[str, Any]] = None, *,
                    "write blocked (operate switch off / not authorised)")
             raise LingXingError(f"写操作被拦截：{route}（操作开关未开启或未授权）")
     if not _accts.is_multi():
+        # 最后一个额外账号停用后，带该号段的读请求不能再发给主账号。
+        if kind == "read":
+            for key in ("sid", "sids"):
+                if key in params and any(_accts.split_sid(s)[0] for s in _accts._sid_items(params[key])[1]):
+                    raise LingXingError("这些店铺所属的领星账号已停用或删除")
         return await _call_one(route, params, method, caller, kind, _accts.primary())
 
     targets = _accts.plan(params, _accts.active())
@@ -646,8 +695,11 @@ async def call_openapi(route: str, params: Optional[Dict[str, Any]] = None, *,
     is_sellers = route.strip("/").endswith("seller/lists")
     results: List[tuple] = []
     errors: List[str] = []
+    grants = {a.id: _openapi.access_version(a) for a, _ in targets}
     for acct, p in targets:
         try:
+            if grants[acct.id] != _openapi.access_version(acct):
+                raise LingXingError("领星授权在查询期间变化，请刷新后重试")
             res = await _call_one(route, p, method, caller, kind, acct)
         except LingXingError as e:
             if len(targets) == 1:
@@ -662,7 +714,32 @@ async def call_openapi(route: str, params: Optional[Dict[str, Any]] = None, *,
         results.append((acct, res))
     if not results:
         raise LingXingError("；".join(errors) or "所有领星账号都调用失败")
-    merged = _accts.merge(results)
+    if not is_master_enabled() or any(
+        acct != _accts.by_id(acct.id) or grants[acct.id] != _openapi.access_version(acct)
+        for acct, _ in results
+    ):
+        raise LingXingError("合并前领星授权已变更，本次结果不可用")
+    if len(results) > 1 and route.strip("/").startswith(("basicOpen/promotionalActivities/", "basicOpen/promotion/")):
+        # 通用合并遇到异形数据会回退第一份。先确认各账号都有可合并的同形列表。
+        from app.services.report_currency import promotion_shape
+        try:
+            if not all(isinstance(response, dict) for _, response in results):
+                raise ValueError("无效的促销信封")
+            shapes = {promotion_shape(response) for _, response in results}
+        except ValueError as exc:
+            raise LingXingError("部分账号促销列表无法核实") from exc
+        if len(shapes) != 1:
+            raise LingXingError("账号间促销列表格式不一致")
+    if len(results) > 1 and route.strip("/") in {
+            "bd/profit/statistics/open/asin/list", "erp/sc/routing/fba/fbaStock/fbaList",
+            "bd/productPerformance/openApi/asinList"}:
+        from app.services.report_currency import merge_reports
+        try:
+            merged = merge_reports([payload for _, payload in results])
+        except ValueError as exc:
+            raise LingXingError(str(exc)) from exc
+    else:
+        merged = _accts.merge(results)
     if errors and isinstance(merged, dict):
         merged = {**merged, "_account_errors": errors}
     return merged

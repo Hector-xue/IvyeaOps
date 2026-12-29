@@ -193,7 +193,12 @@ class _Events:
 
     def raise_if_failed(self, run: CliRun) -> None:
         if self.ok:
+            if run.returncode not in (0, None):
+                raise AgentError("grok", f"Grok 回执与退出码 {run.returncode} 不一致，请先核对任务记录",
+                                 kind="unconfirmed")
             return
+        if run.returncode == 0 and not _clean(self.error) and not run.stderr.strip():
+            raise AgentError("grok", "Grok 缺少完整的任务回执，请先核对任务记录", kind="unconfirmed")
         detail = self.detail(run)
         if self.burst(run):
             raise limits.limit_error(AGENT_ID, "Grok", "免费档一两分钟内只放一两次调用，和「AI 额度」里的周额度是两回事",
@@ -254,9 +259,12 @@ class GrokBackend:
         deadline = time.monotonic() + timeout
         for wait in (*BURST_WAITS, None):
             left = deadline - time.monotonic()
-            run, ev = await self._run_once(prompt, cwd=cwd, timeout=max(30.0, left), extra=extra, rules=rules,
+            if left <= 0:
+                raise AgentError(self.id, "Grok 任务已超时，未发起新的调用", kind="timeout")
+            run, ev = await self._run_once(prompt, cwd=cwd, timeout=left, extra=extra, rules=rules,
                                            on_progress=on_progress)
             if ev.ok:
+                ev.raise_if_failed(run)
                 limits.clear_hit(AGENT_ID)
                 return ev
             if (wait is None or not ev.burst(run) or not (rerun_ok or ev.untouched())

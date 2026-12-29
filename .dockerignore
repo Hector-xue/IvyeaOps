@@ -1,6 +1,8 @@
 data/
 .git
 *.md
+!docs/*.md
+!skills/**/*.md
 deploy/systemd
 deploy/nginx
 deploy/cron.d
@@ -10,3 +12,13 @@ __pycache__
 *.pyc
 .env
 server/.env
+client/dist
+server/.venv
+server/vendor/wheels
+
+# Keep non-runtime fixtures and caches out of the image and the build context.
+server/tests
+server/app/tests
+server/conftest.py
+**/.pytest_cache
+**/.ruff_cache

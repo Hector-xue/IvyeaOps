@@ -15,12 +15,13 @@ import type { IvyeaStepEvent, ResultCardData } from "../api/ivyeaAgent";
 import type { OpsToolInfo } from "../api/ivyeaAgentAdmin";
 
 /** blocked = 被前置护栏拦下（流程纠偏），不是工具出错 —— 别画成红叉。 */
-export type StepStatus = "running" | "ok" | "error" | "blocked";
+export type StepStatus = IvyeaStepEvent["status"];
 export type StepPhase =
   | "skill" | "board" | "mcp" | "tool" | "subagent" | "knowledge" | "plan" | "note";
 
 /** 时间线上的一行。结构化事件和自由文本兜底都归一到这个形状。 */
 export type ConsoleStep = {
+  receiptChecked?: boolean;
   key: string;
   seq: number;
   phase: StepPhase;
@@ -34,6 +35,7 @@ export type ConsoleStep = {
   /** MCP 服务器名（phase === "mcp" 时有）。 */
   server?: string;
   status: StepStatus;
+  reason?: string;
   ms?: number;
   destructive?: boolean;
   /**
@@ -180,12 +182,12 @@ export function summarizeArgs(args?: Record<string, any>, skip: string[] = []): 
  */
 export function stepFromEvent(ev: IvyeaStepEvent): ConsoleStep {
   const args = ev.args || {};
-  const status: StepStatus = ev.status || "running";
+  const status: StepStatus = ev.outcome === "cancelled" ? "cancelled" : ev.status === "ok" && !ev.receipt_checked && (ev.name === "ivyea_ops_call_tool" || ev.name === "ivyea_ops_read_result" || ev.name === "mcp_call_tool" || ev.name?.startsWith("mcp__")) ? "unknown" : ev.status || "running";
   const ms = typeof ev.ms === "number" ? ev.ms : undefined;
   // at 取**收到这条事件的本地时刻**。agent 的 step 事件不带时间戳，而展开的日志
   // 需要一列时刻（"卡在哪一步、卡了多久"靠它读）。用本地时钟是诚实的：它标的就是
   // "浏览器在这一刻看到了这一步"，不冒充服务端时间。
-  const base = { key: ev.id || `${ev.seq}`, seq: ev.seq ?? 0, status, ms, args, name: ev.name,
+  const base = { receiptChecked: ev.receipt_checked, key: ev.id || `${ev.seq}`, seq: ev.seq ?? 0, status, ms, args, name: ev.name,
                  at: Date.now(), ...(ev.cards?.length ? { cards: ev.cards } : {}) };
 
   // 板块能力：serve 已把真实工具名提到 ev.tool；老事件里退回读 args.name。
@@ -206,6 +208,25 @@ export function stepFromEvent(ev: IvyeaStepEvent): ConsoleStep {
   if (ev.name === "mcp_call_tool" || ev.phase === "mcp") {
     const server = ev.server || String(args.server || "");
     const toolName = ev.tool || String(args.tool || "");
+    // 活动栏的第一列只容纳四个汉字。服务名固定，用户需要先看到查了什么、查哪一段。
+    if (/^ivyea-ops(?:-task\d*)?$/.test(server) && toolName) {
+      const labels: Record<string, string> = {
+        bi_query: "经营查询", bi_margin_diagnosis: "毛利诊断", bi_status: "数据状态",
+        store_profit: "利润查询", store_inventory: "库存查询", keyword_strategy: "关键词策略",
+        lingxing_read: "领星取数", lingxing_datasets: "数据目录", lingxing_dashboard: "领星看板",
+        ivyea_ops_read_result: "读取结果", ivyea_ops_task: "领取任务",
+        ivyea_datasource_call: "来源查询", ivyea_datasource_tools: "来源工具",
+      };
+      const fields = (args.arguments || args) as Record<string, unknown>;
+      const range = [fields.start, fields.end].filter(v => typeof v === "string" && v).join(" 至 ");
+      const info = opsToolIndex[toolName];
+      const label = Object.prototype.hasOwnProperty.call(labels, toolName) ? labels[toolName] : undefined;
+      return {
+        ...base, phase: "mcp", icon: PHASE_ICONS.mcp, server,
+        title: label || info?.title || "共享工具",
+        detail: [toolName, range, summarizeArgs(fields, ["server"]), server].filter(Boolean).join(" · "),
+      };
+    }
     return {
       ...base,
       phase: "mcp",
@@ -310,4 +331,54 @@ export function mergeStep(list: ConsoleStep[], next: ConsoleStep): ConsoleStep[]
   const out = [...list];
   out[idx] = merged;
   return out;
+}
+
+// 1.17.1 的派发成功只表示函数返回了文本。仅在工具消息通道解包，
+// 不把正文、知识库或工具参数中的字段当作状态。
+export const issues = {
+  error: "执行失败", partial: "部分完成，请核对缺项", timeout: "等待超时，请先查回执",
+  unknown: "结果未确认，请先查回执", cancelled: "已取消", pending: "仍在处理",
+  submitted: "已提交，等待回执", permission_denied: "权限不足，请检查授权",
+  bad_arguments: "参数无效，请修改输入", rate_limited: "调用受限，请稍后再查",
+};
+
+export function withReceipt(s: ConsoleStep, content?: string): ConsoleStep {
+  if (s.status !== "ok" && s.status !== "unknown") return s;
+  const board = s.name === "ivyea_ops_call_tool" || s.name === "ivyea_ops_read_result";
+  const mcp = s.name === "mcp_call_tool" || s.name.startsWith("mcp__");
+  if (!board && !mcp) return s;
+  const text = String(content ?? "").trim();
+  if (/^(用户终止|已取消：|用户已终止)/.test(text)) return { ...s, status: "cancelled" };
+  if (/^(已拦截：|已跳过：|计划模式（只读）|用户刚刚拒绝)/.test(text)) return { ...s, status: "blocked" };
+  if (mcp && /^(未配置 MCP 服务器|MCP 错误（|MCP 调用出错（|需要 server 和 tool|arguments 不是合法|\S+ (缺必填参数|不认识参数|没有工具))/.test(text)) return { ...s, status: "error" };
+  const marked = mcp && text.startsWith("[工具返回错误]");
+  let data;
+  try { data = JSON.parse(text.replace(/^\[工具返回错误\]\s*/, "")); }
+  catch { /* 普通 MCP 可以返回文本。工具桥结果过长时可能截断。 */ }
+  if (!text) return s.receiptChecked ? s : { ...s, status: "unknown" };
+  const state = data?.state || data?.error;
+  const failed = marked || data?.isError === true || (board && data?.ok === false);
+  if (failed || board && data?.state && data.state !== "ok") {
+    const status: StepStatus = Object.prototype.hasOwnProperty.call(issues, state) ? state : "error";
+    return { ...s, status, reason: data?.error === "not_found" ? "未找到指定目标，请核对名称" : issues[status as keyof typeof issues] };
+  }
+  if (board && data?.pending) return { ...s, status: "pending" };
+  if (board && data?.ok !== true) return { ...s, status: "unknown" };
+  return { ...s, status: "ok" };
+}
+
+/** 实时 final 只有末 30 条，不带调用 ID。仅完整本轮且数量对齐时按派发顺序使用。 */
+export function finalSteps(steps: ConsoleStep[], messages: unknown): ConsoleStep[] {
+  const rows = Array.isArray(messages) ? messages : [];
+  const start = rows.map(r => r?.role).lastIndexOf("user");
+  const receipts = start < 0 ? [] : rows.slice(start + 1).filter(r => r?.role === "tool");
+  const byId = new Map(receipts.filter(r => r.tool_call_id).map(r => [r.tool_call_id, r]));
+  const aligned = receipts.length === steps.filter(s => s.phase !== "note").length;
+  let index = 0;
+  return steps.map(s => {
+    if (s.phase === "note") return s;
+    const row = byId.size ? byId.get(s.key) : aligned ? receipts[index++] : undefined;
+    if (s.status === "running") return { ...s, status: "unknown" };
+    return withReceipt(s, row?.content);
+  });
 }

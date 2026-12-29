@@ -11,7 +11,14 @@ logger = logging.getLogger("ivyea.core.version")
 
 def runtime_root() -> Path:
     if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent
+        binary = Path(sys.executable).resolve().parent
+        # The .app has its executable in MacOS but ships the UI, guides,
+        # skills, embedded browser and VERSION together under Resources.
+        if sys.platform == "darwin" and binary.name == "MacOS":
+            resources = binary.parent / "Resources"
+            if (resources / "client").is_dir():
+                return resources
+        return binary
     return Path(__file__).resolve().parents[3]
 
 
@@ -35,11 +42,8 @@ def _git_tag(root: Path) -> str:
 def app_version() -> str:
     """Reported version.
 
-    On a git checkout, the latest *tag* is the source of truth — the release
-    workflow overwrites the VERSION file at build time but never commits it back,
-    so a stale VERSION file used to make a freshly-pulled server think it was
-    behind. Frozen bundles have no .git, so they fall back to the baked VERSION
-    file (which the release jobs DO set to the tag).
+    Git checkouts use the latest reachable tag. Frozen bundles and containers
+    read the VERSION file verified by the release workflow.
 
     Git checkout: **不缓存**——每次读 git tag。开发机在本机 commit+tag 发版后，运行中的
     服务下次检测就能反映最新 tag，无需重启（否则 _CACHED 停在启动时的旧版本，明明是最新代码

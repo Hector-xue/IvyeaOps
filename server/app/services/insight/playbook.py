@@ -312,6 +312,7 @@ def build(p: Dict[str, Any], kw: str, site: str, cur: str, detail: Any, trend: A
 
     secs: List[Dict[str, Any]] = []
     secs.append(D.section("结论", [
+        D.note(f"类目商品样本 {len(products)} 条。对标范围限所取样本，定价与出价按下列成本、转化率假设计算。"),
         D.stats([
             D.stat("广告前利润", C.money(econ["pre_ad_profit"], cur), f"占售价 {C.p1(econ['margin_pre_ad'])}"),
             D.stat("盈亏平衡 ACoS", C.p1(econ["breakeven_acos"]), "广告花到这条线就白干"),

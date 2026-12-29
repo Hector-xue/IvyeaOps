@@ -1,4 +1,5 @@
 /** 右侧：一个环节的开关、运行、设置，和它最近一次（或你选的那一次）的报告。 */
+import { RUN_LABEL } from "../../../api/schedules";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
@@ -108,6 +109,12 @@ export default function StepPane({ base, isAdmin, reload, onBack }: {
   const [live, setLive] = useState<Report | null>(null);
   const [loading, setLoading] = useState(true);
   const wasRunning = useRef(base.running);
+  const request = useRef(0);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; request.current++; };
+  }, []);
   const liveKind = s.kind === "watch" || (s.kind === "flag" && s.id !== "lx_advisory");
 
   const refresh = useCallback(async () => {
@@ -118,9 +125,16 @@ export default function StepPane({ base, isAdmin, reload, onBack }: {
 
   /** 打开哪一次：没指定就最近一次**跑完的**。 */
   const show = useCallback(async (id: string) => {
-    if (!id) { setRun(null); return; }
+    const seq = ++request.current;
     setRunId(id);
-    try { setRun(await getRun(id)); } catch (e) { setRun(null); notify("error", errText(e, "读不到这次的结论")); }
+    setRun(null);
+    if (!id) return;
+    try {
+      const next = await getRun(id);
+      if (seq === request.current) setRun(next);
+    } catch (e) {
+      if (seq === request.current) notify("error", errText(e, "读不到这次的结论"));
+    }
   }, [notify]);
 
   useEffect(() => {
@@ -136,7 +150,7 @@ export default function StepPane({ base, isAdmin, reload, onBack }: {
           if (alive) setLive(r);
         } else {
           const first = d.runs.find((r) => r.status !== "running");
-          if (first && alive) await show(first.id);
+          if (first && alive && !d.running) await show(first.id);
         }
       } catch (e) { if (alive) notify("error", errText(e, "读不到这个环节")); }
       if (alive) setLoading(false);
@@ -174,11 +188,31 @@ export default function StepPane({ base, isAdmin, reload, onBack }: {
 
   const act = async (name: string, fn: () => Promise<AutoStep | unknown>, ok?: string) => {
     setBusy(name);
+    const track = name === "run" && !liveKind;
+    const previous = s.runs[0]?.id;
+    if (track) {
+      setView("report");
+      setInsight(null);
+      await show("");
+    }
     try {
       await fn();
-      const d = await refresh();
+      if (!mounted.current) return;
+      let d = await refresh();
+      // 异步启动可能晚于首次读取，也可能第一次读取时已结束。只翻到新记录。
+      if (track) {
+        for (let i = 0; i < 10 && (!d.runs[0] || d.runs[0].id === previous); i++) {
+          await new Promise((resolve) => window.setTimeout(resolve, 500));
+          if (!mounted.current) return;
+          d = await refresh();
+        }
+        const latest = d.runs[0];
+        if (!latest || latest.id === previous) {
+          notify("warn", "尚未确认新的运行记录，请先核对历史，避免重复触发");
+        } else if (latest.status !== "running") await show(latest.id);
+      }
       if (d.running) wasRunning.current = true;
-      if (ok) notify("success", ok);
+      if (ok) notify(name === "stop" ? "info" : "success", ok);
       await reload();
     } catch (e) { notify("error", errText(e, "操作失败")); } finally { setBusy(""); }
   };
@@ -213,8 +247,8 @@ export default function StepPane({ base, isAdmin, reload, onBack }: {
 
       <div className="auto-bar">
         {isAdmin && (s.running && s.stoppable
-          ? <Button icon="stop" disabled={busy === "stop"} onClick={() => void act("stop", () => stopStep(s.id), "已停止")}>停止</Button>
-          : s.runnable && <Button kind="primary" disabled={!!busy || s.running} onClick={() => void act("run", () => runStep(s.id))}>
+          ? <Button icon="stop" disabled={busy === "stop"} onClick={() => void act("stop", () => stopStep(s.id), "已请求停止，请查看运行记录确认结果")}>停止</Button>
+          : s.runnable && <Button kind="primary" disabled={loading || !!busy || s.running} onClick={() => void act("run", () => runStep(s.id))}>
               {s.running ? "正在跑…" : busy === "run" ? "启动中…" : enabled ? "立即跑一次" : "先试跑一次"}</Button>)}
         {canSet && <Button icon="settings" onClick={() => setSetting((v) => !v)}>时间和参数</Button>}
         {s.kind === "custom" && <Button kind="ghost" onClick={() => navigate("/automation?new=1")}>编辑 / 删除</Button>}
@@ -265,13 +299,13 @@ export default function StepPane({ base, isAdmin, reload, onBack }: {
           : !insight.has_runs ? null
           : view === "trend" ? <TrendView trend={insight.trend} health={insight.health} />
           : <LedgerView ledger={insight.ledger} onOpen={openRun} />
-      ) : loading ? <Skeleton rows={5} height={20} /> : rep ? (
+      ) : loading || busy === "run" ? <Skeleton rows={5} height={20} /> : rep ? (
         <ReportView rep={rep} text={run?.text} runId={liveKind ? "" : runId} stepId={s.id} stepName={s.name} sessionId={run?.session_id}
                     live={liveKind} isAdmin={isAdmin} onChanged={patch} />
       ) : run ? (
         <div className="rp">
-          <div className={"rp-hero is-" + (run.status === "error" ? "error" : "ok")}>
-            <h3>{run.headline || (run.status === "stopped" ? "你停掉了这次运行" : "跑完了")}</h3>
+          <div className={"rp-hero is-" + (run.status === "done" ? "ok" : "error")}>
+            <h3>{run.headline || RUN_LABEL[run.status] || "结果未确认"}</h3>
             {run.error && run.error !== run.headline && <p className="rp-fix">{run.error}</p>}
           </div>
           {run.text && <details className="rp-body" open><summary>全文</summary><MarkdownReport text={run.text} /></details>}

@@ -84,11 +84,26 @@ function assembleSkillMd(detail: SkillDetail, body: string): string {
   return lines.join("\n") + body;
 }
 
-export default function SkillEditor({ name, onClose, onDeleted }: SkillEditorProps) {
+export default function SkillEditor(props: SkillEditorProps) {
+  const [revision, setRevision] = useState(0);
+  return <EditorSession key={JSON.stringify([props.name, revision])} {...props}
+    reload={() => setRevision((n) => n + 1)} />;
+}
+
+function EditorSession({ name, onClose, onDeleted, reload }: SkillEditorProps & { reload: () => void }) {
   const [params, setParams] = useSearchParams();
   const activePath = params.get("file") ?? "SKILL.md";
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [mode, setMode] = useState<"edit" | "snapshots">("edit");
+
+  const [restoring, setRestoring] = useState(false);
+  const restored = useRef(false);
+  // Keep the undo action available. After a restore, discard all stale editor buffers on exit.
+  const returnToEditor = () => {
+    if (restoring) return;
+    if (restored.current) reload();
+    else setMode("edit");
+  };
 
   const [detail, setDetail] = useState<SkillDetail | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(true);
@@ -251,13 +266,13 @@ export default function SkillEditor({ name, onClose, onDeleted }: SkillEditorPro
           {mode === "edit" ? (
             <button
               className="tbtn"
-              onClick={async () => { await autoSave.flush(); setMode("snapshots"); }}
+              onClick={async () => { if (await autoSave.flush()) setMode("snapshots"); }}
               title="查看和恢复历史快照"
             >
               快照
             </button>
           ) : (
-            <button className="tbtn" onClick={() => setMode("edit")} title="返回编辑">编辑</button>
+            <button className="tbtn" onClick={returnToEditor} disabled={restoring} title="返回编辑">编辑</button>
           )}
           {mode === "edit" && (
             <>
@@ -305,22 +320,12 @@ export default function SkillEditor({ name, onClose, onDeleted }: SkillEditorPro
         <Suspense fallback={<div className="sks-loading">快照加载中…</div>}>
           <SnapshotPanel
             name={name}
-            onBack={() => setMode("edit")}
+            onBack={returnToEditor}
+            restoring={restoring}
+            setRestoring={setRestoring}
             onRestored={() => {
-              // Force a reload of the current skill detail + file by bumping a key.
-              // Simpler path: just reload the page from the server-state we already
-              // have — re-fetch detail by nuking it and re-requesting.
-              setDetail(null);
-              setLoadingDetail(true);
-              setDetailErr(null);
-              getSkill(name)
-                .then((d) => setDetail(d))
-                .catch((e) => setDetailErr(errText(e, "加载失败")))
-                .finally(() => setLoadingDetail(false));
-              // Reset dirty tracking — buffers are now stale vs disk.
+              restored.current = true;
               dirtySet.clear();
-              forceRender({});
-              setMode("edit");
             }}
           />
         </Suspense>

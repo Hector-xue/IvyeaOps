@@ -1,3 +1,5 @@
+import { api } from "./client";
+
 /**
  * 把一张附图换成 `ivyea-ref://` 短句柄。
  *
@@ -30,4 +32,23 @@ export function imageRefUrl(ref: string): string {
   const id = String(ref || "").trim();
   if (!id.startsWith("ivyea-ref://")) return id;
   return "/api/assistant/image/ref/" + encodeURIComponent(id.slice("ivyea-ref://".length));
+}
+
+export type ImageSource = "agent"|"api";
+export type ImageAvailability = {
+  image_source:ImageSource; image_label:string; image_ready:boolean;
+  agent_supported?:boolean; agent_label:string; agent_problem:string; api_ready:boolean;
+};
+export type ImageResult = {status:string;images:string[];error?:string};
+export async function imageAvailability(){
+  const {data}=await api.get<ImageAvailability>("/assistant/status");
+  return data;
+}
+export async function drawImage(prompt:string,size:string,refs:string[],expected_source:ImageSource){
+  const {data}=await api.post<{task_id:string}>("/assistant/image",{prompt,size,n:1,image_urls:refs,expected_source},{timeout:220000});
+  return data.task_id;
+}
+export async function imageResult(task_id:string){
+  const {data}=await api.get<ImageResult>("/assistant/image/status",{params:{task_id}});
+  return data;
 }

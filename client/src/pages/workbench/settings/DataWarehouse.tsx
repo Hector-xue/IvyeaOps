@@ -48,7 +48,7 @@ export default function DataWarehouse({onChange}: {onChange:()=>void}) {
   };
   const clear = async () => {
     if (!await confirm({ title:"清空本机数据仓？", danger:true, confirmText:"清空全部缓存",
-      message:"将移除所有来源的缓存与每日观测。已生成的报告、店铺商品和本月统计保留。重新取数可能产生费用。" })) return;
+      message:"将移除所有账号的网页经营日表、库存、结算、广告、促销快照、查询缓存与每日观测。已生成的报告、API 经营库和本月统计保留。清理前请先备份，重新取数可能产生费用。" })) return;
     setBusy(true); setMsg("");
     try { const n = await warehouseClear(); setMsg(`已清空 ${n} 条`); await load(); onChange(); }
     catch (e) { setMsg(errText(e, "清空失败")); }

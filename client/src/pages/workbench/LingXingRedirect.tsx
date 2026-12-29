@@ -16,14 +16,14 @@ const TAB_MAP: Record<string, string> = {
   // ── 合并前的 6 个 tab ──
   dashboard: "?tab=ads",              // 大盘撤掉，广告看板是它的超集
   suggest: "?tab=suggest",
-  tickets: "?tab=tickets",
+  tickets: "?tab=tickets&source=api",
   browse: "?tab=ads&panel=browse",    // 三个工具性入口进齿轮对话框；tab 给一个合理的
   audit: "?tab=ads&panel=audit",      // 落点，免得把对话框关掉之后背后是一片空白
   config: "?tab=ads&panel=config",
   // ── 更早的 8-tab 布局（这层映射原本在 LingXing.tsx 里，不能跟着它一起删） ──
   optimizer: "?tab=suggest",
   auto: "?tab=suggest",
-  operate: "?tab=tickets",
+  operate: "?tab=tickets&source=api",
   help: "?tab=ads&panel=config",
 };
 

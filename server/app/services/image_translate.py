@@ -240,6 +240,19 @@ async def _translate_one(data_uri: str, size: str, code: str, parent_id: str, fo
     meta = TARGET_LANGS.get(code)
     if not meta:
         return {"code": code, "error": f"不支持的语言: {code}"}
+    agent = await asyncio.to_thread(_im.generator)
+    if agent:
+        prompt = _translate_prompt(meta["lang"], meta["locale"])
+        try:
+            import base64
+            raw = await _im.draw(agent, prompt, size, [base64.b64decode(data_uri.split(",", 1)[1])])
+        except ServiceError as exc:
+            if exc.status_code in (409, 429):
+                raise
+            return {"code": code, "error": exc.detail}
+        return {"code": code, **save_bytes_to_workspace(
+            raw, source="translation", lang=code, parent_id=parent_id, folder_id=folder_id,
+        )}
     body = {
         "model": _img_model(),
         "prompt": _translate_prompt(meta["lang"], meta["locale"]),
@@ -289,6 +302,7 @@ class MoveReq(BaseModel):
 
 
 class TranslateReq(BaseModel):
+    expected_source: str = ""
     image_id: str
     target_langs: list[str]
 
@@ -299,7 +313,8 @@ def list_workspace():
     conn = _db()
     rows = conn.execute("SELECT * FROM workspace_images ORDER BY created_at DESC").fetchall()
     conn.close()
-    return {"images": [_row_to_item(r) for r in rows]}
+    from app.services import resource_links
+    return {"images": resource_links.active([_row_to_item(r) for r in rows])}
 
 
 def delete_workspace_image(image_id: str):
@@ -384,9 +399,12 @@ def move_image(image_id: str, body: MoveReq):
     return {"ok": True}
 
 
+@_im.fixed_source
 async def translate_image(body: TranslateReq):
-    if not _img_key():
-        raise ServiceError(400, "还没配生图模型：到 系统配置 → 生图模型 填接口地址和密钥")
+    _im.check_expected(body.expected_source)
+    native = await asyncio.to_thread(_im.generator)
+    if native is None:
+        _im.require()
     if not body.target_langs:
         raise ServiceError(400, "请至少选择一个目标语言/站点")
 
@@ -404,9 +422,11 @@ async def translate_image(body: TranslateReq):
     size = _nearest_size(raw)
     folder_id = (row["folder_id"] if "folder_id" in row.keys() else "") or ""
 
-    # Translate every requested language concurrently. (Batch over multiple source
-    # images is orchestrated by the frontend calling this once per image, so each
-    # request stays well under the nginx 300s proxy timeout.)
+    if native:
+        # 内置生图逐张运行，避免为每个语言并发开一个 CLI。旧客户端仍可一次传多种语言。
+        return {"results": [await _translate_one(data_uri, size, code, body.image_id, folder_id)
+                            for code in dict.fromkeys(body.target_langs)]}
+    # 显式选择的独立图片 API 保留原有并发。
     results = await asyncio.gather(
         *[_translate_one(data_uri, size, code, body.image_id, folder_id) for code in body.target_langs]
     )

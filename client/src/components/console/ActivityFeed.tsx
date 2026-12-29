@@ -25,7 +25,7 @@ import { useMemo, useState, useSyncExternalStore } from "react";
 import Icon from "../Icon";
 import StepsMark from "./StepsMark";
 import ThinkingDots from "./ThinkingDots";
-import { formatMs, type ConsoleStep } from "../../lib/stepLabels";
+import { issues, formatMs, type ConsoleStep } from "../../lib/stepLabels";
 import { ivyeaMemoryIrrelevant } from "../../api/ivyeaMemory";
 import { isFeedCollapsed, subscribeFeedCollapse, toggleFeed } from "../../lib/feedCollapse";
 
@@ -85,12 +85,14 @@ function StatusMark({ status }: { status: ConsoleStep["status"] }) {
   if (status === "blocked") {
     return <span className="af-mark af-blocked" aria-label="已拦截"><Icon name="step-blocked" size={12} strokeWidth={2.2} /></span>;
   }
+  if (status !== "ok") return <span className="af-mark af-blocked" aria-label={issues[status] || "结果未确认"}><Icon name="step-blocked" size={12} /></span>;
   return <span className="af-mark af-ok" aria-label="完成"><Icon name="step-ok" size={13} strokeWidth={2.8} /></span>;
 }
 
 /** 一步 = 一行。有参数时点开在下面摊一块原始参数。 */
 function StepLine({ step }: { step: ConsoleStep }) {
   const [open, setOpen] = useState(false);
+  const reason = step.reason || (step.status === "blocked" ? "已拦截" : step.status === "running" || step.status === "ok" ? "" : issues[step.status] || "结果未确认");
   const hasArgs = !!step.args && Object.keys(step.args).length > 0;
   return (
     <div className={"af-item af-" + step.phase}>
@@ -101,7 +103,7 @@ function StepLine({ step }: { step: ConsoleStep }) {
         <StatusMark status={step.status} />
         <i className="af-icon"><Icon name={step.icon} size={14} /></i>
         <span className="af-kind">{step.title}</span>
-        <span className="af-text">{step.detail ? `· ${oneLine(step.detail)}` : ""}</span>
+        <span className="af-text">{reason || (step.detail ? `· ${oneLine(step.detail)}` : "")}</span>
         {step.destructive && <span className="af-badge">写操作</span>}
         {/* 计划/汇报类不显示耗时：todo_write 就几毫秒，那个数说明不了任何事。 */}
         {step.phase !== "plan" && step.ms !== undefined && (
@@ -205,6 +207,7 @@ export default function ActivityFeed({
            */}
           {[realSteps > 0 ? `${realSteps} 步` : (running ? (stage || "正在准备") : ""),
             running && realSteps > 0 && nowDoing ? `正在 ${nowDoing}` : "",
+            steps.some(s => s.status !== "ok" && s.status !== "running") ? "有步骤未完成" : "",
             elapsedMs !== undefined ? formatMs(elapsedMs) : ""].filter(Boolean).join(" · ")}
         </span>
         <span className="af-head-toggle">

@@ -15,10 +15,8 @@ router = APIRouter(dependencies=[Depends(require_admin)])
 
 
 def _sids(raw: Optional[str]) -> Optional[List[int]]:
-    if not raw:
-        return None
-    out = [s.strip() for s in raw.replace("，", ",").split(",") if s.strip()]
-    return [int(s) for s in out if s.lstrip("-").isdigit()] or None
+    from app.services.bi.query import parse_sids
+    return parse_sids(raw)
 
 
 @router.get("/inventory")

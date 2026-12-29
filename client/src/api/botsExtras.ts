@@ -44,12 +44,13 @@ export const botHomeUrl = (sessionId: string) => `/console?session=${enc(session
 
 // ── 巡视 ─────────────────────────────────────────────────────────────────────
 
-export type PatrolSettings = { enabled: boolean; cron: string; bot: string; focus: string; sensors: string[] };
+export type PatrolSettings = { source?:""|"api"|"web"; enabled: boolean; cron: string; bot: string; focus: string; sensors: string[] };
 export type PatrolSuggestion = {
   id: string; title: string; why: string; goal: string; priority: "high" | "mid" | "low";
   status: "new" | "done" | "dismissed"; mission: string;
 };
 export type PatrolRun = {
+  source?:"web"|"api";
   id: string; at: number; bot: string; summary: string; error: string; suggestions: PatrolSuggestion[];
   sensors: { tool: string; title: string; ok: boolean; note: string }[];
 };
@@ -91,15 +92,21 @@ export async function dismissPatrol(sid: string) {
 
 export type SourceField = { key: string; label: string; default: string; required: boolean; hint: string };
 export type SourceKind = { kind: string; label: string; fields: SourceField[] };
+export type OperationRule = {key:string; label:string; title:string; description:string; threshold:string; default:number; unit:string};
+export type RulePreview = {count:number; note:string; examples:{title:string;detail:string}[]};
+export async function previewRule(cfg: Record<string,string>) {
+  const { data } = await api.post<RulePreview>("/bots/sources/preview", {kind:"operation",cfg}, {timeout:120_000});
+  return data;
+}
 export type SourceLedgerRow = { ref: string; mission: string; title: string; at: number; state: string; url?: string; error?: string };
 export type TaskSource = {
   id: string; kind: string; kind_label: string; name: string; cfg: Record<string, string>; cron: string;
   auto_start: boolean; enabled: boolean; workspace: string; created_at: number; last_poll: number | null;
-  last_error: string; taken: number; recent: SourceLedgerRow[]; next_at: number | null; task_id: string;
+  last_error: string; last_note?:string; taken: number; recent: SourceLedgerRow[]; next_at: number | null; task_id: string;
 };
 
 export async function listSources() {
-  const { data } = await api.get<{ items: TaskSource[]; kinds: SourceKind[] }>("/bots/sources");
+  const { data } = await api.get<{ items: TaskSource[]; kinds: SourceKind[]; rules:OperationRule[] }>("/bots/sources");
   return data;
 }
 

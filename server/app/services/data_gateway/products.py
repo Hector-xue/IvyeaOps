@@ -13,7 +13,7 @@ from app.core.errors import ServiceError
 from app.services import lingxing_openapi, lingxing_service, warehouse
 from app.services.warehouse import policy, store
 
-from . import cache, member, routing, shop, site_browser, web_tables
+from . import cache, member, routing, shop, site_browser, store_grid, web_tables
 
 logger = logging.getLogger(__name__)
 LX = routing.LX
@@ -41,15 +41,19 @@ def snapshot():
     """不通过通用的「最近 12 条」筛选，防止市场查询把店铺商品挤走。"""
     account = member.shop_status()
     rev = account["rev"]
-    days = cache.schedule()[ITEM]
+    retained = cache.history_view(account) and not account["enabled"]
+    days = routing.CATALOG[ITEM].days if retained else cache.schedule()[ITEM]
     now = time.time()
     enabled = warehouse.enabled()
     rows = []
-    if enabled and account["enabled"]:
-        ttl = days * policy.DAY
-        for key, args, payload, stamp in store.gateway_rows(LX+"#gateway", ITEM, now-ttl):
+    if enabled and (account["enabled"] or account.get("history_only")):
+        if retained:
+            days, records = cache.saved_lingxing(rev, ITEM)
+        else:
+            records = store.gateway_rows(LX+"#gateway", ITEM, now-days*policy.DAY)
+        for key, args, payload, stamp in records:
             try:
-                if args["revision"] != rev or not policy.fresh(stamp, ttl, now):
+                if args["revision"] != rev or (not retained and not policy.fresh(stamp, days * policy.DAY, now)):
                     continue
                 group = payload["data"]
                 items_in_group = group.get("skus", [group])
@@ -63,7 +67,9 @@ def snapshot():
                         rows.append({**_validate(item), "fetched_at": datetime.fromtimestamp(stamp, timezone.utc).isoformat()})
             except (KeyError, ValueError, TypeError, AttributeError, ServiceError):
                 continue
-        _current(rev)
+        live = member.history_permission()
+        if not warehouse.enabled() or live["rev"] != rev or live["changed"] != account["changed"]:
+            raise ServiceError(409, "本机数据仓或领星账号已变化，请刷新后再试")
     return {"account": account, "enabled": enabled, "days": days, "rows": rows, "sites": sorted(member.SITES),
             "api_ready": lingxing_service.is_master_enabled() and lingxing_openapi.is_configured()}
 
@@ -139,7 +145,9 @@ def read_listing(session, check):
                 # 不同店铺可跨站点，全页不猜当前站点，下面逐行核对站点列。
                 browser.guard(page, "lingxing", "", verify_site=False)
                 current = mapping.page_path("lingxing", page.url)
-            except browser.Halt:
+            except browser.Halt as exc:
+                store_grid.check_login(page)
+                site_browser.check_warning(exc)
                 raise ServiceError(409, "领星需要登录或安全验证，请重新登录后再试") from None
             except Exception as e:
                 if not site_browser.transient_error(e) or page.is_closed() or time.monotonic() >= end:
@@ -190,7 +198,9 @@ def read_listing(session, check):
             if rows and rows == previous and _same_page(mapping.page_path("lingxing", page.url), current):
                 try:
                     browser.guard(page, "lingxing", "", verify_site=False)
-                except browser.Halt:
+                except browser.Halt as exc:
+                    store_grid.check_login(page)
+                    site_browser.check_warning(exc)
                     raise ServiceError(409, "领星需要登录或安全验证，请重新登录后再试") from None
                 break
             if time.monotonic() >= end:
@@ -246,8 +256,11 @@ async def sync(revision, actor):
         value = group[0] if len(group) == 1 else {"asin": asin, "site": site, "shop": name, "skus": group}
         batch.append((*addr, {"data": value, "channel": "visible-grid", "revision": 1, "warnings": []}))
     try:
-        store.put_many(batch, 90*policy.DAY, fetched_at=stamp,
-                       archive_day=datetime.fromtimestamp(stamp, timezone.utc).date().isoformat())
+        with member.report_write(revision, grant):
+            store.put_many(batch, 90*policy.DAY, fetched_at=stamp,
+                           archive_day=datetime.fromtimestamp(stamp, timezone.utc).date().isoformat())
+    except ServiceError:
+        raise
     except Exception:
         raise ServiceError(503, "已读取领星，未能写入本机数据仓。请检查磁盘空间") from None
     try:

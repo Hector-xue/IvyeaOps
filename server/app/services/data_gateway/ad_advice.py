@@ -21,18 +21,21 @@ def digest(value):
 
 
 def suggest(scope, r, goal, cfg):
-    spend = r.get("ads_cost", 0)
-    if spend <= 0 or r.get("state") == "已归档":
+    spend = r.get("ads_cost")
+    if not r.get("currency") or spend is None or spend <= 0 or r.get("state") == "已归档":
         return
     clicks = r.get("clicks", 0)
     orders = r.get("ads_orders")
-    acos = r.get("acos")
+    sales = r.get("ads_sales")
+    if orders is None or sales is None or (orders == 0) != (sales == 0) or clicks is None:
+        return
+    acos = spend / sales if sales and sales > 0 else None
     days = WINDOWS[scope]
     terms = scope.startswith(("terms_", "queries_"))
     keyword = scope.startswith(("keywords_", "targets_"))
     threshold = int(cfg.get("lingxing_neg_min_clicks" if terms else "lingxing_bid_min_clicks") or 15)
     scale = int(cfg.get("lingxing_harvest_min_orders" if terms else "lingxing_scale_min_orders") or 3)
-    zero = orders == 0 or (orders is None and r.get("ads_sales") == 0)
+    zero = orders == 0
     high = acos is not None and acos > goal / 100
     good = acos is not None and acos <= 0.8 * goal / 100 and (orders or 0) >= scale
     loss = scope == "settlement" and r.get("profit", 0) < 0
@@ -133,8 +136,9 @@ def suggest(scope, r, goal, cfg):
         action = action.replace("关键词", "商品投放")
         if plan:
             plan["op"] = "target_bid"
-    if plan and plan["after"] > plan["before"] and (r.get("fba_available") == 0 or r.get("profit", 0) < 0):
-        action, basis, plan = "先核查库存和毛利", "关联商品 FBA 可售为零或结算亏损，暂缓加价。", {}
+    if plan and plan["after"] > plan["before"] and (not r.get("fba_available") or r.get("profit") is None
+                                                     or r["profit"] < 0):
+        action, basis, plan = "先核查库存和毛利", "请先确认关联商品库存充足、毛利已核实且无亏损，暂缓加价。", {}
     reason = (
         "结算亏损"
         if loss
@@ -167,7 +171,24 @@ def review_results(rev, scope, fp, goal):
 def build(rev, scope, goal):
     if scope not in WINDOWS or scope.startswith("products_") or not (0 < goal <= 1000):
         raise ServiceError(422, "请选择报表和有效的目标 ACOS")
+    # 历史快照只用于展示。即便报表为空或过期也不进入建议、AI 或工单路径。
+    shop_reports.check_grant(rev)
     snap = shop_reports.snapshot(rev, scope)
+    from .store_boards import _provisional
+    provisional = _provisional(snap)
+    if provisional or not snap.get("period") or snap.get("stale") or snap.get("skipped") or snap.get("incomplete"):
+        note = snap.get("note") or "报表过期或有跳过的行，已暂停建议及工单。"
+        if provisional or not snap.get("period"):
+            note = "报表日期未知或尚未日结，已暂停建议及工单。"
+        # 不展示无法复核的建议，也不复用此前已经通过的评审。
+        return {"scope": scope, "fingerprint": "", "period": snap.get("period"),
+                "fetched": snap["fetched"], "stale": True, "count": len(snap["rows"]),
+                "waiting": 0, "items": [], "note": note, "quality": "provisional" if provisional else snap.get("quality", "stale")}
+    if scope in shop_reports.AD_WINDOWS and snap["rows"] and not shop_reports.attribution_window(snap["rows"]):
+        # 必须在调用建议规则、访问关联资料或复用 AI 评审之前截断。旧缓存同样受限。
+        return {"scope": scope, "fingerprint": "", "period": snap["period"], "fetched": snap["fetched"],
+                "stale": False, "count": len(snap["rows"]), "waiting": len(snap["rows"]), "items": [],
+                "note": shop_reports.ATTRIBUTION_NOTE, "quality": "unverified_attribution"}
     cfg = hub_settings.load()
     catalog = (
         ad_catalog.Catalog(rev, scope.split("_")[1], snap.get("period"))

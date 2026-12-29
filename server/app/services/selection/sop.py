@@ -438,6 +438,8 @@ def profit_model(*, profile: Dict[str, Any], band: Optional[Dict[str, Any]], all
     costs = [referral, fba, purchase, freight, ads, returns]
     required = [referral, fba, purchase, freight]
     ok = price is not None and all(c is not None for c in required)
+    # 独立从未舍入的必需行计算，避免从已舍入的含广告利润倒推。
+    pre_ad = price - sum(required) if ok else None
     unit_profit = price - sum(c for c in costs if c is not None) if ok else None
     margin = round(unit_profit / price * 100.0, 1) if ok and price else None
     landed = purchase + freight if purchase is not None and freight is not None else None
@@ -478,6 +480,8 @@ def profit_model(*, profile: Dict[str, Any], band: Optional[Dict[str, Any]], all
 
     return {
         "ok": ok, "missing": missing, "price": price, "lines": lines,
+        "pre_ad_contribution": None if pre_ad is None else round(pre_ad, 2),
+        "pre_ad_rate_pct": round(pre_ad / price * 100, 2) if ok and price else None,
         "unit_profit": None if unit_profit is None else round(unit_profit, 2),
         "margin": margin, "landed_cost": None if landed is None else round(landed, 2),
         "scenarios": scenarios, "first_batch_capital": capital, "payback_months": payback,

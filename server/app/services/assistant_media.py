@@ -8,19 +8,23 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import itertools
 import json
 import logging
+import re
 import time
 import uuid
 from pathlib import Path
 from typing import List
+from urllib.parse import quote
 
 import httpx
 
 from app.core.errors import ServiceError
 from app.core.skill_paths import STUDIO_ROOT
 from app.services import image_model as _im
+from app.services.agent_context import current_principal
 
 logger = logging.getLogger("ivyea.services.assistant_media")
 
@@ -39,11 +43,70 @@ _EDIT_JOBS: dict[str, dict] = {}
 _JOBS_DIR: Path = STUDIO_ROOT.parent / "imagegen-jobs"
 
 
+_UNCONFIRMED = "作图结果尚未确认，请核对服务商回执或历史记录，不要重复提交"
+
+
+def _owner() -> str:
+    principal = current_principal()
+    if not principal.get("id"):
+        raise ServiceError(403, "无法核实作图账号")
+    return str(principal["id"])
+
+
+def _require_owner(record: dict | None) -> None:
+    # 历史文件没有可验证的归属，不能按首次查询者认领。
+    if not isinstance(record, dict) or record.get("owner") != _owner():
+        raise ServiceError(404, "当前账号没有可读取的作图回执，请核对历史记录")
+
+
+def _provider(config: dict) -> str:
+    return hashlib.sha256((config["base_url"] + "\0" + config["api_key"]).encode()).hexdigest()
+
+
+def _receipt(task_id: str) -> Path:
+    # 对外保留服务商原任务号，内部不允许用外部 ID 构造文件路径。
+    return _job_file("remote_" + hashlib.sha256(task_id.encode()).hexdigest())
+
+
+def _bind_remote(task_id: str, config: dict, count: int) -> None:
+    if task_id in (".", "..") or not task_id.strip() or task_id.startswith(("draw_", "edit_", "sync_")):
+        raise ServiceError(502, _UNCONFIRMED)
+    proof = {"owner": _owner(), "provider": _provider(config), "count": count}
+    path = _receipt(task_id)
+    try:
+        _JOBS_DIR.mkdir(parents=True, exist_ok=True)
+        # 重复编号不能把之前的任务转给后提交的账号。
+        with path.open("x", encoding="utf-8") as output:
+            json.dump(proof, output)
+        _prune_job_files()
+    except FileExistsError:
+        try:
+            if json.loads(path.read_text(encoding="utf-8")) == proof:
+                return
+            # 两次回执指向不同主体时不再允许任一方查询。
+            path.write_text("{}", encoding="utf-8")
+        except (OSError, ValueError):
+            pass
+        raise ServiceError(502, _UNCONFIRMED) from None
+    except OSError:
+        raise ServiceError(502, _UNCONFIRMED) from None
+
+
+def _remote_proof(task_id: str) -> dict:
+    try:
+        record = json.loads(_receipt(task_id).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        record = None
+    _require_owner(record)
+    return record
+
+
 def _prune_edit_jobs() -> None:
     if len(_EDIT_JOBS) <= 60:
         return
     for k in sorted(_EDIT_JOBS, key=lambda j: _EDIT_JOBS[j].get("ts", 0.0))[: len(_EDIT_JOBS) - 60]:
-        _EDIT_JOBS.pop(k, None)
+        if _EDIT_JOBS[k].get("status") != "running":
+            _EDIT_JOBS.pop(k, None)
 
 
 def _job_file(job_id: str) -> Path:
@@ -67,6 +130,8 @@ def _persist_job(job_id: str) -> None:
 
 
 def _load_job(job_id: str) -> dict | None:
+    if not re.fullmatch(r"(edit|sync|draw)_[0-9a-f]{16}", job_id):
+        return None
     try:
         return json.loads(_job_file(job_id).read_text(encoding="utf-8"))
     except Exception:
@@ -85,8 +150,7 @@ def _prune_job_files() -> None:
 def _sweep_orphaned_jobs() -> None:
     """On startup, in-memory jobs are empty, so any persisted "running" job is
     orphaned by a previous process (the background asyncio task cannot resume
-    across a restart). Mark those failed so their poll returns a clear message
-    instead of hanging on "running" forever."""
+    across a restart). The upstream may still have accepted the request."""
     try:
         for p in _JOBS_DIR.glob("*.json"):
             try:
@@ -94,8 +158,8 @@ def _sweep_orphaned_jobs() -> None:
             except Exception:
                 continue
             if j.get("status") == "running":
-                j["status"] = "failed"
-                j["error"] = "服务重启导致任务中断，请重试"
+                j["status"] = "unknown"
+                j["error"] = "服务重启中断本机等待，" + _UNCONFIRMED
                 p.write_text(json.dumps(j, ensure_ascii=False), encoding="utf-8")
     except Exception:
         logger.debug("try 失败（旁路，已忽略）", exc_info=True)
@@ -160,6 +224,9 @@ def _prune_refs() -> None:
 async def _source_to_bytes(url: str) -> tuple[bytes, str]:
     """Return (image_bytes, mime) from an ivyea-ref:// handle, a base64 data URL,
     or an http(s) URL."""
+    if url.startswith("/api/assistant/session-image/"):
+        file, mime = session_image(url.rsplit("/", 1)[-1])
+        return file.read_bytes(), mime
     if url.startswith(_REF_SCHEME):
         path = _ref_file(url[len(_REF_SCHEME):])
         if path is None or not path.exists():
@@ -171,110 +238,175 @@ async def _source_to_bytes(url: str) -> tuple[bytes, str]:
         head, _, b64 = url.partition(",")
         mime = head[5:].split(";")[0] or "image/png"
         return base64.b64decode(b64), mime
-    async with httpx.AsyncClient(timeout=httpx.Timeout(60, connect=30)) as c:
-        r = await c.get(url)
-        r.raise_for_status()
-        return r.content, (r.headers.get("content-type") or "image/png").split(";")[0]
+    from app.services import web_snapshot
+    remote = httpx.URL(url)
+    if remote.scheme not in ("http", "https") or not remote.host or remote.userinfo:
+        raise ValueError("请上传原图或提供公开图片链接")
+    # 固定到已检查的公网 IP，保持原 Host 和 TLS 域名校验。
+    addresses = await asyncio.to_thread(web_snapshot._require_public, remote.host)
+    async with httpx.AsyncClient(timeout=httpx.Timeout(60, connect=20), trust_env=False) as c:
+        async with c.stream("GET", remote.copy_with(host=addresses[0]), headers={"Host": remote.netloc.decode()},
+                            extensions={"sni_hostname": remote.host}) as r:
+            r.raise_for_status()
+            raw = bytearray()
+            async for chunk in r.aiter_bytes():
+                raw.extend(chunk)
+                if len(raw) > _MAX_SHOT_BYTES:
+                    raise ValueError("参考图超过 12 MB")
+            return bytes(raw), (r.headers.get("content-type") or "image/png").split(";")[0]
 
 
-_BACKPRESSURE = ("try again", "please wait", "rate limit", "too many", "overload", "busy")
-
-
-def _upstream_message(body: str) -> str:
-    """Pull the human-readable message out of an upstream error body; '' for HTML pages."""
-    body = (body or "").strip()
-    if body[:1] == "<" or "<html" in body[:200].lower():
-        return ""  # Cloudflare/HTML gateway page — useless to the user.
+async def source_image(url: str) -> bytes:
     try:
-        j = json.loads(body)
-        if isinstance(j, dict):
-            err = j.get("error")
-            if isinstance(err, dict) and err.get("message"):
-                return str(err["message"])
-            if isinstance(err, str) and err:
-                return err
-            if j.get("message"):
-                return str(j["message"])
-    except Exception:
-        logger.debug("json.loads 失败（旁路，已忽略）", exc_info=True)
-    return body
+        return (await _source_to_bytes(url))[0]
+    except ServiceError:
+        raise
+    except Exception as exc:
+        raise ServiceError(422, "读取参考图失败，请检查图片链接或重新上传") from exc
 
 
-def _edit_error_text(status: int, body: str) -> str:
-    msg = _upstream_message(body)
-    tail = ("：" + msg[:180]) if msg else ""
-    # 502/503/504 = gateway timeout; 429 or an explicit "please wait" = provider overload.
-    if status in (429, 502, 503, 504) or any(s in msg.lower() for s in _BACKPRESSURE):
-        return f"编辑失败：生图上游（Apimart）繁忙或超时，请稍后再试{tail}"
-    return f"编辑失败 HTTP {status}{tail}"
+def _declined(code: int) -> str:
+    if code in (401, 403):
+        return "作图授权失效，请检查模型配置与账号权限"
+    if code == 429:
+        return "作图请求达到服务商限额，请稍后核对额度"
+    return f"服务商拒绝了作图请求（HTTP {code}），请检查参数"
+
+
+def _submission_data(response) -> list[dict]:
+    if 400 <= response.status_code < 500 and response.status_code != 408:
+        # 401 是上游认证拒绝，不能让工作台前端误判用户自己的登录已失效。
+        code = 403 if response.status_code == 401 else response.status_code
+        raise ServiceError(code, _declined(code))
+    if not 200 <= response.status_code < 300:
+        raise ServiceError(502, _UNCONFIRMED)
+    try:
+        payload = response.json()
+    except ValueError:
+        raise ServiceError(502, _UNCONFIRMED) from None
+    if not isinstance(payload, dict) or payload.get("error") or payload.get("ok") is False:
+        raise ServiceError(502, _UNCONFIRMED)
+    data = payload.get("data")
+    if not isinstance(data, list) or not data or not all(isinstance(item, dict) for item in data):
+        raise ServiceError(502, _UNCONFIRMED)
+    return data
+
+
+def _image_link(value) -> bool:
+    if not isinstance(value, str) or not value.strip():
+        return False
+    if re.fullmatch(r"/api/assistant/session-image/[\w.-]+", value):
+        return True
+    if re.match(r"^data:image/(png|jpeg|webp);base64,", value):
+        try:
+            return bool(base64.b64decode(value.split(",", 1)[1], validate=True))
+        except ValueError:
+            return False
+    try:
+        url = httpx.URL(value)
+        return url.scheme in ("https", "http") and bool(url.host) and not url.userinfo and "%" not in url.host
+    except (httpx.InvalidURL, ValueError):
+        return False
+
+
+def _images(data: list[dict]) -> list[str]:
+    images = []
+    for item in data:
+        if not isinstance(item, dict):
+            continue
+        url = item.get("url")
+        b64 = item.get("b64_json")
+        if isinstance(b64, str) and b64.strip():
+            url = "data:image/png;base64," + b64
+        images.extend(x for x in (url if isinstance(url, list) else [url]) if _image_link(x))
+    return images
 
 
 async def _run_edit_job(job_id: str, model: str, prompt: str, size: str, key: str, base: str, image_url: str) -> None:
-    ts = _EDIT_JOBS.get(job_id, {}).get("ts", time.time())
+    job = _EDIT_JOBS[job_id]
+    submitted = False
     try:
         img, mime = await _source_to_bytes(image_url)
         ext = "jpg" if ("jpe" in mime or "jpg" in mime) else ("webp" if "webp" in mime else "png")
         files = {"image": (f"source.{ext}", img, mime or "image/png")}
         data = {"model": model, "prompt": prompt, "size": size, "n": "1"}
-        # /images/edits is slow and its gateway intermittently returns 5xx/504; retry transient failures.
-        r = None
-        last = ""
-        for attempt in range(3):
-            try:
-                async with httpx.AsyncClient(timeout=httpx.Timeout(280, connect=30)) as c:
-                    r = await c.post(f"{base}/images/edits", data=data, files=files,
-                                     headers={"Authorization": f"Bearer {key}"})
-                if r.status_code < 500:
-                    break  # success or 4xx (won't get better by retrying)
-                # Explicit provider backpressure ("please wait / try again later"): an
-                # immediate retry won't help and just hammers an overloaded upstream — stop.
-                if any(s in (r.text or "").lower() for s in _BACKPRESSURE):
-                    break
-                last = f"HTTP {r.status_code}"
-            except (httpx.TimeoutException, httpx.TransportError) as e:
-                r = None
-                last = str(e) or e.__class__.__name__
-            if attempt < 2:
-                await asyncio.sleep(2 * (attempt + 1))
-        if r is None:
-            _EDIT_JOBS[job_id] = {"status": "failed", "images": [], "error": f"编辑失败：连接生图上游超时（{last}），请稍后重试", "ts": ts}
-            return
-        if r.status_code >= 400:
-            _EDIT_JOBS[job_id] = {"status": "failed", "images": [], "error": _edit_error_text(r.status_code, r.text), "ts": ts}
-            return
-        images: list[str] = []
-        for item in (r.json().get("data") or []):
-            u = item.get("url")
-            if isinstance(u, list):
-                images.extend(x for x in u if isinstance(x, str))
-            elif isinstance(u, str):
-                images.append(u)
-            elif item.get("b64_json"):
-                images.append("data:image/png;base64," + item["b64_json"])
-        _EDIT_JOBS[job_id] = {"status": "completed" if images else "failed", "images": images,
-                              "error": None if images else "编辑未返回图片", "ts": ts}
-    except Exception as e:  # noqa: BLE001
-        _EDIT_JOBS[job_id] = {"status": "failed", "images": [], "error": f"编辑失败：{e}", "ts": ts}
+        # 服务商没有可核验的幂等约定。请求发送后即使网关超时也不能自动重发。
+        async with httpx.AsyncClient(timeout=httpx.Timeout(280, connect=30)) as c:
+            submitted = True
+            response = await c.post(f"{base}/images/edits", data=data, files=files,
+                                    headers={"Authorization": f"Bearer {key}"})
+        images = _images(_submission_data(response))
+        if not images:
+            raise ServiceError(502, _UNCONFIRMED)
+        job.update(status="completed", images=images, error=None)
+    except asyncio.CancelledError:
+        job.update(status="unknown" if submitted else "cancelled", error=_UNCONFIRMED if submitted else "已取消")
+        raise
+    except ServiceError as exc:
+        if submitted and exc.status_code >= 500:
+            job.update(status="unknown", error=_UNCONFIRMED)
+        else:
+            job.update(status="failed", error=exc.detail if submitted else "读取参考图失败，请重新检查图片")
+    except Exception:
+        job.update(status="unknown" if submitted else "failed",
+                   error=_UNCONFIRMED if submitted else "读取参考图失败，请重新检查图片")
     finally:
-        # Write-through the terminal state (completed/failed) once, whichever path we took.
+        _persist_job(job_id)
+
+
+async def _draw_job(job_id, agent, prompt, size, refs, count):
+    job = _EDIT_JOBS[job_id]
+    try:
+        inputs = [await source_image(url) for url in refs]
+        for _ in range(count):
+            raw = await _im.draw(agent, prompt, size, inputs)
+            url, _ = await asyncio.to_thread(store_session_image, raw)
+            job["images"].append(url)
+            _persist_job(job_id)
+        job.update(status="completed")
+    except ServiceError as exc:
+        if exc.status_code >= 500:
+            job.update(status="unknown", error=_UNCONFIRMED)
+        else:
+            job.update(status="partial" if job["images"] else "failed", error=_declined(exc.status_code))
+    except asyncio.CancelledError:
+        job.update(status="unknown", error=_UNCONFIRMED)
+        raise
+    except Exception as exc:
+        logger.warning("内置生图未完成 %s", type(exc).__name__)
+        job.update(status="unknown", error=_UNCONFIRMED)
+    finally:
         _persist_job(job_id)
 
 
 async def submit_image(prompt: str, size: str = "1024x1024", n: int = 1,
-                       image_urls: List[str] | None = None) -> dict:
+                       image_urls: List[str] | None = None, *, expected_source: str = "") -> dict:
     """Submit an image job (async). Returns a task_id the client polls via
     /image/status. With a source image -> true editing (/images/edits, run as a
     background job); otherwise text-to-image (/images/generations)."""
-    ic = _im.require()
-    key = ic["api_key"]
     if not prompt.strip():
         raise ServiceError(400, "提示词不能为空")
 
+    owner = _owner()
     refs = [u for u in (image_urls or []) if isinstance(u, str) and u.strip()]
+    agent = await asyncio.to_thread(_im.generator)
+    if expected_source and expected_source != ("agent" if agent else "api"):
+        raise ServiceError(409, "作图来源已变更，请刷新后重新确认")
+    if agent:
+        if len(refs) > 4:
+            raise ServiceError(422, "一次最多传 4 张参考图")
+        job_id = "draw_" + uuid.uuid4().hex[:16]
+        _EDIT_JOBS[job_id] = {"owner": owner, "status": "running", "images": [], "error": None, "ts": time.time()}
+        _prune_edit_jobs()
+        _persist_job(job_id)
+        asyncio.create_task(_draw_job(job_id, agent, prompt, size, refs, min(4, max(n, 1))))
+        return {"task_id": job_id}
+    ic = _im.require()
+    key = ic["api_key"]
     if refs:
         # Image-to-image: edit the (first) source image so its content is kept.
         job_id = "edit_" + uuid.uuid4().hex[:16]
-        _EDIT_JOBS[job_id] = {"status": "running", "images": [], "error": None, "ts": time.time()}
+        _EDIT_JOBS[job_id] = {"owner": owner, "status": "running", "images": [], "error": None, "ts": time.time()}
         _prune_edit_jobs()
         _persist_job(job_id)  # if the backend restarts mid-edit, the startup sweep flags it
         asyncio.create_task(_run_edit_job(job_id, ic["model"], prompt, size, key, ic["base_url"], refs[0]))
@@ -287,28 +419,23 @@ async def submit_image(prompt: str, size: str = "1024x1024", n: int = 1,
         async with httpx.AsyncClient(timeout=httpx.Timeout(180, connect=30)) as c:
             r = await c.post(f"{ic['base_url']}/images/generations", json=payload,
                              headers={"Authorization": f"Bearer {key}"})
-    except Exception as e:
-        raise ServiceError(502, f"生图请求失败：{e}")
-    if r.status_code >= 400:
-        raise ServiceError(502, f"生图失败 HTTP {r.status_code}：{_upstream_message(r.text) or r.text[:200]}")
-    data = r.json().get("data") or []
-    first = data[0] if data else {}
-    tid = first.get("task_id")
+    except Exception:
+        raise ServiceError(502, _UNCONFIRMED) from None
+    data = _submission_data(r)
+    tid = data[0].get("task_id")
     if tid:
-        return {"task_id": tid}   # 异步：前端轮询 /image/status
+        if not isinstance(tid, (str, int)) or isinstance(tid, bool):
+            raise ServiceError(502, _UNCONFIRMED)
+        _bind_remote(str(tid), ic, payload["n"])
+        return {"task_id": str(tid)}
 
-    # Synchronous (OpenAI-compatible): the image(s) are already here — stash them
-    # in the same in-memory job map so /image/status serves them on the first poll.
-    images: List[str] = []
-    for it in data:
-        if it.get("b64_json"):
-            images.append("data:image/png;base64," + it["b64_json"])
-        elif isinstance(it.get("url"), str):
-            images.append(it["url"])
+    images = _images(data)
     if not images:
-        raise ServiceError(502, "生图未返回 task_id 也没有图片，请检查生图接口是否兼容 /images/generations")
+        raise ServiceError(502, _UNCONFIRMED)
+    partial = len(images) < payload["n"]
     job_id = "sync_" + uuid.uuid4().hex[:16]
-    _EDIT_JOBS[job_id] = {"status": "completed", "images": images, "error": None, "ts": time.time()}
+    _EDIT_JOBS[job_id] = {"owner": owner, "status": "partial" if partial else "completed", "images": images,
+                          "error": "只收到部分图片，请核对回执" if partial else None, "ts": time.time()}
     _prune_edit_jobs()
     _persist_job(job_id)
     return {"task_id": job_id}
@@ -522,35 +649,54 @@ async def image_status(task_id: str) -> dict:
     # Local image jobs (image-to-image edit + synchronous text-to-image) are
     # tracked in-process, with a disk fallback so a completed result survives a
     # backend restart and an interrupted job reports a clear message.
-    if task_id.startswith(("edit_", "sync_")) or task_id in _EDIT_JOBS:
+    if task_id.startswith(("edit_", "sync_", "draw_")) or task_id in _EDIT_JOBS:
         j = _EDIT_JOBS.get(task_id) or _load_job(task_id)
         if not j:
-            return {"status": "failed", "progress": 0, "images": [], "error": "任务不存在或已过期，请重试"}
+            # 回执过期、写盘失败与未提交无法区分，不建议重发可能计费的请求。
+            if re.fullmatch(r"(edit|sync|draw)_[0-9a-f]{16}", task_id):
+                return {"status": "unknown", "progress": 0, "images": [], "error": _UNCONFIRMED}
+            return {"status": "failed", "progress": 0, "images": [], "error": "作图任务编号无效，请核对原编号"}
+        _require_owner(j)
         running = j["status"] == "running"
         return {"status": "processing" if running else j["status"],
                 "progress": 50 if running else 100, "images": j["images"], "error": j["error"]}
+    proof = _remote_proof(task_id)
     ic = _im.require()
-    key = ic["api_key"]
+    if _provider(ic) != proof.get("provider"):
+        raise ServiceError(409, "作图账号或来源已切换，请先核对原账号的任务回执")
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(30, connect=30)) as c:
-            r = await c.get(f"{ic['base_url']}/tasks/{task_id}", headers={"Authorization": f"Bearer {key}"})
-    except Exception as e:
-        raise ServiceError(502, f"查询失败：{e}")
-    if r.status_code >= 400:
-        raise ServiceError(502, f"查询失败 HTTP {r.status_code}")
-    d = r.json().get("data", {}) or {}
-    st = d.get("status", "")
-    out = {"status": st, "progress": d.get("progress", 0), "images": [], "error": None}
-    if st == "completed":
-        for im in (d.get("result", {}) or {}).get("images", []) or []:
-            u = im.get("url") if isinstance(im, dict) else None
-            if isinstance(u, list):
-                out["images"].extend(u)
-            elif isinstance(u, str):
-                out["images"].append(u)
-    elif st in ("failed", "error"):
-        out["error"] = str(d.get("error") or "生图失败")
-    return out
+            r = await c.get(f"{ic['base_url']}/tasks/{quote(task_id, safe='')}",
+                            headers={"Authorization": f"Bearer {ic['api_key']}"})
+        if not 200 <= r.status_code < 300:
+            if r.status_code < 400:
+                raise ServiceError(502, _UNCONFIRMED)
+            code = 403 if r.status_code == 401 else r.status_code
+            raise ServiceError(code, f"查询作图回执失败（HTTP {r.status_code}），请核对原任务")
+        payload = r.json()
+        if payload.get("error") or payload.get("ok") is False:
+            raise ServiceError(502, _UNCONFIRMED)
+        data = payload.get("data", {}) or {}
+        status = str(data.get("status") or "").lower()
+        if data.get("error") and status == "completed":
+            status = "partial"
+        progress = data.get("progress", 0)
+        images = _images((data.get("result") or {}).get("images") or [])
+    except ServiceError:
+        raise
+    except Exception:
+        raise ServiceError(502, _UNCONFIRMED) from None
+    if proof != _remote_proof(task_id):
+        raise ServiceError(409, _UNCONFIRMED)
+    err = None
+    if status == "completed" and images:
+        if len(images) < proof.get("count", 1):
+            status, err = "partial", "只收到部分图片，请核对回执"
+    elif status in ("failed", "error", "cancelled", "canceled", "partial"):
+        err = "服务商未完成作图，请核对原任务"
+    elif status not in ("queued", "processing", "pending", "running", "in_progress", "submitted", "waiting"):
+        status, err = "unknown", _UNCONFIRMED
+    return {"status": status, "progress": progress, "images": images, "error": err}
 
 
 def image_ready() -> bool:

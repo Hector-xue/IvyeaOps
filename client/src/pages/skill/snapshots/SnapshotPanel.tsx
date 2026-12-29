@@ -17,6 +17,8 @@ export type SnapshotPanelProps = {
   onRestored?: (preRestoreId: string | null) => void;
   /** Switch back to edit mode. */
   onBack: () => void;
+  restoring: boolean;
+  setRestoring: (busy: boolean) => void;
 };
 
 function fmtBytes(n: number): string {
@@ -40,7 +42,7 @@ type Confirming =
 
 type Toast = { text: string; undoId?: string | null } | null;
 
-export default function SnapshotPanel({ name, onRestored, onBack }: SnapshotPanelProps) {
+export default function SnapshotPanel({ name, onRestored, onBack, restoring, setRestoring }: SnapshotPanelProps) {
   const [items, setItems] = useState<SnapshotMeta[]>([]);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -49,6 +51,12 @@ export default function SnapshotPanel({ name, onRestored, onBack }: SnapshotPane
   const [confirming, setConfirming] = useState<Confirming>(null);
   const [diffing, setDiffing] = useState<SnapshotMeta | null>(null);
   const [toast, setToast] = useState<Toast>(null);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), toast.undoId ? 8000 : 3000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -72,7 +80,6 @@ export default function SnapshotPanel({ name, onRestored, onBack }: SnapshotPane
       setItems((cur) => [snap, ...cur]);
       setLabel("");
       setToast({ text: `已创建快照 ${snap.id.slice(0, 8)}` });
-      window.setTimeout(() => setToast(null), 3000);
     } catch (e: any) {
       setErr(errText(e, "创建快照失败"));
     } finally {
@@ -80,33 +87,38 @@ export default function SnapshotPanel({ name, onRestored, onBack }: SnapshotPane
     }
   };
 
+  const applySnapshot = async (id: string) => {
+    setRestoring(true);
+    setToast(null);
+    try {
+      const res = await restoreSnapshot(name, id);
+      onRestored?.(res.pre_restore_snapshot_id);
+      await load();
+      return res;
+    } finally {
+      setRestoring(false);
+    }
+  };
+
   const doRestore = async (snap: SnapshotMeta) => {
-    const res = await restoreSnapshot(name, snap.id);
-    await load();
-    onRestored?.(res.pre_restore_snapshot_id);
+    const res = await applySnapshot(snap.id);
     setToast({
       text: `已恢复到 ${snap.id.slice(0, 8)}（原状态已自动存为 ${res.pre_restore_snapshot_id?.slice(0, 8) ?? "—"}）`,
       undoId: res.pre_restore_snapshot_id,
     });
-    window.setTimeout(() => setToast(null), 8000);
   };
 
   const doDelete = async (snap: SnapshotMeta) => {
     await deleteSnapshot(name, snap.id);
     setItems((cur) => cur.filter((s) => s.id !== snap.id));
     setToast({ text: `已删除快照 ${snap.id.slice(0, 8)}` });
-    window.setTimeout(() => setToast(null), 3000);
   };
 
   const undoRestore = async (undoId: string) => {
     // Undo = restore the pre-restore snapshot we captured above.
-    setToast(null);
     try {
-      await restoreSnapshot(name, undoId);
-      await load();
-      onRestored?.(null);
+      await applySnapshot(undoId);
       setToast({ text: "已撤销恢复" });
-      window.setTimeout(() => setToast(null), 3000);
     } catch (e: any) {
       setErr(errText(e, "撤销失败"));
     }
@@ -116,10 +128,10 @@ export default function SnapshotPanel({ name, onRestored, onBack }: SnapshotPane
     <div className="sks-snap">
       <header className="sks-snap-head">
         <div className="left">
-          <button className="tbtn" onClick={onBack} title="返回编辑">← 返回</button>
+          <button className="tbtn" onClick={onBack} disabled={restoring} title="返回编辑">← 返回</button>
           <span className="title">快照 · {name}</span>
         </div>
-        <button className="tbtn" onClick={() => void load()} disabled={loading}>
+        <button className="tbtn" onClick={() => void load()} disabled={loading || restoring}>
           {loading ? "刷新中…" : "刷新"}
         </button>
       </header>
@@ -131,9 +143,9 @@ export default function SnapshotPanel({ name, onRestored, onBack }: SnapshotPane
           value={label}
           onChange={(e) => setLabel(e.target.value)}
           maxLength={80}
-          disabled={creating}
+          disabled={creating || restoring}
         />
-        <button className="tbtn primary" onClick={doCreate} disabled={creating}>
+        <button className="tbtn primary" onClick={doCreate} disabled={creating || restoring}>
           {creating ? "创建中…" : "+ 建快照"}
         </button>
       </div>
@@ -161,8 +173,8 @@ export default function SnapshotPanel({ name, onRestored, onBack }: SnapshotPane
               </div>
               <div className="actions">
                 <button className="tbtn" onClick={() => setDiffing(s)}>Diff</button>
-                <button className="tbtn primary" onClick={() => setConfirming({ kind: "restore", snap: s })}>恢复</button>
-                <button className="tbtn danger" onClick={() => setConfirming({ kind: "delete", snap: s })}>删除</button>
+                <button className="tbtn primary" disabled={restoring || creating} onClick={() => setConfirming({ kind: "restore", snap: s })}>恢复</button>
+                <button className="tbtn danger" disabled={restoring || creating} onClick={() => setConfirming({ kind: "delete", snap: s })}>删除</button>
               </div>
             </div>
           ))
@@ -207,6 +219,7 @@ export default function SnapshotPanel({ name, onRestored, onBack }: SnapshotPane
             <button
               className="tbtn"
               style={{ marginLeft: 10 }}
+              disabled={creating || restoring}
               onClick={() => undoRestore(toast.undoId as string)}
             >
               撤销

@@ -6,7 +6,8 @@
  * 要一个个点开才拼得出来。
  */
 import { useEffect, useState } from "react";
-import { getDigest, type Digest } from "../../../api/automation";
+import { Link } from "react-router-dom";
+import { getDigest, type Digest, type ReminderGroup } from "../../../api/automation";
 import { Button, Notice, Skeleton } from "../../../components/ds";
 import Icon from "../../../components/Icon";
 import { errText } from "../../../lib/errText";
@@ -22,10 +23,67 @@ function dayLabel(ts: number): string {
   return diff === 0 ? `今天 · ${base}` : diff === 1 ? `明天 · ${base}` : base;
 }
 
-/** 「12/1 」—— 旧结论标日期用 */
 function stamp(ts: number): string {
-  const d = new Date(ts * 1000);
-  return `${d.getMonth() + 1}/${d.getDate()} `;
+  return ts ? new Date(ts * 1000).toLocaleDateString("zh-CN") : "";
+}
+
+type Props = {
+  groups: ReminderGroup[];
+  update: (keys: string[], ignored: boolean) => Promise<void>;
+  open: (id: string) => void;
+};
+
+function Reminders({groups, update, open}: Props) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const save = async (keys: string[], ignored: boolean) => {
+    setError(""); setSaving(true);
+    try { await update(keys, ignored); }
+    catch (e) { setError(errText(e, "未能保存提醒状态，请重试")); }
+    finally { setSaving(false); }
+  };
+  const list = (ignored: boolean) => groups.map(g => {
+    const rows = g.items.filter(r => r.ignored === ignored);
+    if (!rows.length) return null;
+    return <div key={g.step} className="ao-group">
+      <div className="ao-group-hd">
+        <button type="button" onClick={() => open(g.step)}>
+          <strong>{g.name} · {rows.length} 条 ›</strong>
+          <span>{[stamp(g.at), g.stopped ? "已停用 · 历史提醒" : "查看报告"].filter(Boolean).join(" · ")}</span>
+        </button>
+        {rows.length > 1 && <button type="button" className="ao-change" disabled={saving}
+          onClick={() => void save(rows.map(r => r.key), !ignored)}>{ignored ? "整组恢复" : "整组忽略"}</button>}
+      </div>
+      <ul className="ao-todo">
+        {rows.map(r => {
+          const text = <>
+            <i className={"ai-lv is-" + r.level}>{r.level === "high" ? "高" : "中"}</i>
+            <span className="ao-todo-main">
+              <b>{r.title}</b>
+              {r.why && <span>{r.why}</span>}
+              <span>{r.link ? stamp(r.at || 0) + " · 查看商品" : "查看报告"}{(r.streak || 0) > 1 ? ` · 连续 ${r.streak} 次` : ""}{r.actions ? " · 有处理建议" : ""} ›</span>
+            </span>
+          </>;
+          return <li key={r.key}>
+            {r.link ? <Link to={r.link}>{text}</Link> : <button type="button" onClick={() => open(g.step)}>{text}</button>}
+            <button type="button" className="ao-change" disabled={saving} onClick={() => void save([r.key], !ignored)}>
+              {ignored ? "恢复" : "忽略本次"}
+            </button>
+          </li>;
+        })}
+      </ul>
+    </div>;
+  });
+  const all = groups.flatMap(g => g.items);
+  const hidden = all.filter(r => r.ignored).length;
+  return <section id="auto-reminders" className="ao-sec" tabIndex={-1}>
+    <h3 aria-live="polite">待处理提醒<em>{all.length - hidden}</em></h3>
+    {error && <Notice tone="bad">{error}</Notice>}
+    {all.length === hidden && <p className="ao-empty">暂无待处理提醒</p>}
+    {list(false)}
+    {!!hidden && <details className="ao-hidden"><summary>已忽略 {hidden} 条 · 查看或恢复</summary>{list(true)}</details>}
+    {!!all.length && <p className="ao-help">忽略只对你这一次生效。原报告和后续提醒会保留。</p>}
+  </section>;
 }
 
 function hm(ts: number): string {
@@ -33,7 +91,18 @@ function hm(ts: number): string {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
-export default function Overview({ open, refreshKey, onBack }: { open: (step: string) => void; refreshKey: number; onBack: () => void }) {
+export default function Overview({ open, refreshKey, onBack, groups, update }: Props & {refreshKey: number; onBack: () => void}) {
+  return <div className="auto-pane ao">
+    <header className="auto-pane-hd">
+      <button type="button" className="auto-back" onClick={onBack} aria-label="返回清单"><Icon name="chev-down" size={16} /></button>
+      <div className="auto-pane-t"><h2>总览</h2></div>
+    </header>
+    <Reminders open={open} groups={groups} update={update}/>
+    <ScheduleSummary open={open} refreshKey={refreshKey}/>
+  </div>;
+}
+
+function ScheduleSummary({open, refreshKey}: {open: (step: string) => void; refreshKey: number}) {
   const [d, setD] = useState<Digest | null>(null);
   const [err, setErr] = useState("");
 
@@ -53,49 +122,8 @@ export default function Overview({ open, refreshKey, onBack }: { open: (step: st
     const last = days[days.length - 1];
     if (last && last[0] === k) last[1].push(u); else days.push([k, [u]]);
   }
-  const todoCount = d.todo.length + d.live.length;
-
   return (
-    <div className="auto-pane ao">
-      <header className="auto-pane-hd">
-        <button type="button" className="auto-back" onClick={onBack} aria-label="返回清单"><Icon name="chev-down" size={16} /></button>
-        <div className="auto-pane-t">
-          <h2>总览</h2>
-          <p>各环节最近一次的结论里要你处理的、接下来一周谁什么时候跑、跑得稳不稳，和还没开的。</p>
-        </div>
-      </header>
-
-      <section className="ao-sec">
-        <h3>现在要处理<em>{todoCount || ""}</em></h3>
-        {todoCount === 0 ? <p className="ao-empty">各环节最近一次都没有要你处理的。</p> : (
-          <ul className="ao-todo">
-            {d.todo.map((t) => (
-              <li key={t.step + t.id}>
-                <button type="button" onClick={() => open(t.step)}>
-                  <i className={"ai-lv is-" + t.level}>{t.level === "high" ? "高" : "中"}</i>
-                  <span className="ao-todo-main">
-                    <b>{t.title}</b>
-                    <span>{t.step_name}{t.streak > 1 ? ` · 连着 ${t.streak} 次` : ""}{t.is_new ? " · 新出现" : ""}{t.actions ? " · 可一键处理" : ""}
-                      {(t.stale || Date.now() / 1000 - t.at > 36 * 3600) && t.at ? <em className="ao-stale"> · {stamp(t.at)}的结论{t.stale ? "，这个环节已停用" : ""}</em> : null}</span>
-                  </span>
-                  {t.streak >= 3 && <em className="ai-old">老问题</em>}
-                  <Icon name="chev-right" size={14} />
-                </button>
-              </li>
-            ))}
-            {d.live.map((l) => (
-              <li key={"live-" + l.step}>
-                <button type="button" onClick={() => open(l.step)}>
-                  <i className="ai-lv is-mid">{l.count}</i>
-                  <span className="ao-todo-main"><b>{l.headline}</b><span>{l.step_name}</span></span>
-                  <Icon name="chev-right" size={14} />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
+    <>
       <div className="ao-grid">
         <section className="ao-sec">
           <h3>接下来一周</h3>
@@ -162,6 +190,6 @@ export default function Overview({ open, refreshKey, onBack }: { open: (step: st
           </ul>
         </section>
       )}
-    </div>
+    </>
   );
 }

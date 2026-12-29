@@ -50,6 +50,7 @@ HARVESTED = (
     "IVYEA_AGENT_TOKEN",
     "HERMES_API_KEY",
     "ADMIN_PASSWORD",
+    "IVYEA_OPS_ADMIN_PASSWORD",
 )
 
 _STORE: Dict[str, str] = {}

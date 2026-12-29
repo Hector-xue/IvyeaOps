@@ -93,7 +93,8 @@ export async function getRun(skillName: string, runId: string): Promise<SkillRun
 }
 
 export async function deleteRun(skillName: string, runId: string): Promise<void> {
-  await api.delete(`/skill-tools/runs/${runId}`, { params: { skill_name: skillName } });
+  const { data } = await api.delete<{ ok: boolean }>(`/skill-tools/runs/${runId}`, { params: { skill_name: skillName } });
+  if (data?.ok !== true) throw new Error("未确认删除，请刷新历史记录核对");
 }
 
 export async function repairTool(skillName: string, error: string): Promise<RepairResult> {
