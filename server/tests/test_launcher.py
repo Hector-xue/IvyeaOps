@@ -114,25 +114,17 @@ if sys.platform == "win32":
             assert user.SendMessageW(window.hwnd, 0x7F, kind, 0) == handle  # WM_GETICON
 
     def test_windows_shortcut_in_redirected_folder(tmp_path, monkeypatch):
-        import os
-        import subprocess
         from launcher import windows
         desktop = tmp_path / "我的桌面"
         desktop.mkdir()
-        monkeypatch.setenv("TEST_SHORTCUT_DESKTOP", str(desktop))
-        shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
-        lookup = "[Environment]::GetFolderPath([Environment+SpecialFolder]::DesktopDirectory)"
-        assert windows._LINK.count(lookup) == 1
-        script = windows._LINK.replace(lookup, "$env:TEST_SHORTCUT_DESKTOP")
+        monkeypatch.setattr(windows, "_desktop", lambda: desktop)
         home = tmp_path / "试用 folder"
         home.mkdir()
 
         def install(directory):
             target = directory / "IvyeaOpsServer.exe"
             target.touch()
-            subprocess.run([str(shell), "-NoProfile", "-NonInteractive", "-Command", script],
-                           env=dict(os.environ, IVYEA_SHORTCUT_TARGET=str(target), IVYEA_SHORTCUT_HOME=str(home)),
-                           check=True, timeout=15)
+            windows._ensure_shortcut(home, target)
 
         install(home)
         first = desktop / "IvyeaOps.lnk"

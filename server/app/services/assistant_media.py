@@ -675,9 +675,11 @@ def _summary(path: Path, modified: int, length: int) -> dict | None:
     stamp = float(j.get("ts") or modified / 1e9)
     if not 0 < stamp < 253402300800:
         return None
-    return dict(owner=j["owner"], task_id=task, ts=stamp, status=str(j.get("status") or "unknown")[:30],
-                size=str(j.get("size") or "")[:30], prompt=str(j.get("prompt") or "")[:240],
-                count=len(images), preview=preview, remote=remote)
+    return {
+        "owner": j["owner"], "task_id": task, "ts": stamp, "status": str(j.get("status") or "unknown")[:30],
+        "size": str(j.get("size") or "")[:30], "prompt": str(j.get("prompt") or "")[:240],
+        "count": len(images), "preview": preview, "remote": remote,
+    }
 
 
 def image_history(owner: str, offset: int = 0, limit: int = 8) -> dict:
