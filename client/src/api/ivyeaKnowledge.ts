@@ -1,5 +1,6 @@
 // ivyea-agent 知识库：检索状态、知识卡 / 文件、治理（变更、评审、发布、证据）、上传与导入。
 import { api } from "./client";
+import { uploadFile } from "./fileTransfer";
 
 export type RetrievalStatus = {
   ok: boolean;
@@ -494,28 +495,20 @@ export async function ivyeaKnowledgeApplyText(params: {
   return data;
 }
 
-/** 这一轮带下去的会话附件（只这次对话用，**不进知识库**）。 */
-export type SessionFile = { name: string; text: string; chars: number;
-                            truncated: boolean;
-                            /** 原件的站内下载地址；存不下时是空串（不影响这一轮能用）。 */
-                            url: string };
+/** 任务台先保存原件。只有明确请求读取正文的工作单才要求解析成功。 */
+export type SessionFile = {
+  name: string; text: string; chars: number; truncated: boolean; url: string;
+  path?: string; size?: number; original_only?: boolean; warnings?: string[];
+};
 
-/**
- * 上传一份文档，只抽正文、不进知识库。
- *
- * 和 `ivyeaKnowledgeUpload` 是两条完全不同的路，别混：那条会把文件存进知识库、
- * 建索引、永久留着；这条什么都不留，抽完正文就把字交回来，随下一条消息作为
- * attachment 带给 agent，下次对话就没有了。用户的原话是「有些文件只是会话的时候
- * 用，并不需要纳入知识库」。
- */
-export async function ivyeaSessionFile(file: File): Promise<SessionFile> {
-  const form = new FormData();
-  form.append("file", file);
-  const { data } = await api.post<{ ok: boolean } & SessionFile>(
-    "/ivyea-agent/session-files", form,
-    { headers: { "Content-Type": "multipart/form-data" } });
-  return { name: data.name, text: data.text, chars: data.chars,
-           truncated: !!data.truncated, url: data.url || "" };
+export async function ivyeaSessionFile(file: File, progress?: (pct: number) => void,
+                                        mode: "auto" | "original" | "extract" = "auto"): Promise<SessionFile> {
+  const data = await uploadFile<SessionFile & { ok: boolean }>("/ivyea-agent/session-files", file, progress,
+    mode === "extract" ? { extract_only: "true" } : mode === "original" ? { original_only: "true" } : {});
+  if (!data.ok || (mode !== "extract" && (!data.url || !data.path || data.size !== file.size))) {
+    throw new Error("未能确认原件完整上传，请重试");
+  }
+  return data;
 }
 
 export async function ivyeaKnowledgeUpload(params: {

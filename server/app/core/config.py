@@ -9,7 +9,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from app.core.version import runtime_root
+from app.core.version import runtime_root, storage_root
 
 
 def _detect_root() -> Path:
@@ -21,6 +21,7 @@ def _detect_root() -> Path:
 
 
 _ROOT = _detect_root()
+_STORAGE = storage_root(_ROOT)
 if os.getenv("IVYEA_OPS_MANAGED_ENV") == "1":
     # An unavailable managed secret must not silently create a new signing identity.
     _directory = Path(os.environ["CREDENTIALS_DIRECTORY"])
@@ -30,7 +31,7 @@ if os.getenv("IVYEA_OPS_MANAGED_ENV") == "1":
     if not load_dotenv(_credential) or not os.getenv("IVYEA_OPS_SECRET", "").strip():
         raise RuntimeError("受管配置未提供会话签名密钥")
 else:
-    load_dotenv(_ROOT / "server" / ".env")
+    load_dotenv(_STORAGE / "server" / ".env")
 
 # load_dotenv 把 .env 灌进了 os.environ —— 也就是说**每个子进程都能读到**
 # 会话签名密钥和管理员密码哈希（终端里一条 env 命令就全看见了）。这里立刻把
@@ -160,7 +161,7 @@ class Settings:
     ]
 
     # --- Data ---
-    data_dir: Path = Path(os.getenv("IVYEA_OPS_DATA_DIR", str(_ROOT / "data")))
+    data_dir: Path = Path(os.getenv("IVYEA_OPS_DATA_DIR", str(_STORAGE / "data")))
 
 
 settings = Settings()

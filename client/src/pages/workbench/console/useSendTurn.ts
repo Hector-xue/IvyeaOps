@@ -49,6 +49,7 @@ export function useSendTurn(d: SendDeps) {
   const send = useCallback(async (raw?: string) => {
     const text = (raw ?? composer.text).trim();
     if (!text || busy) return;
+    if (docs.some(d => d.uploading !== undefined)) return notify("warn", "请等附件上传完成再发送");
     // 视频还在看：现在发出去它就只是一个空附件（智能体会以为你给了材料）。等它看完。
     if (docs.some((d) => d.video && d.video.status !== "done")) {
       notify("warn", "视频还在处理，看完了再发（胶囊上有进度）");

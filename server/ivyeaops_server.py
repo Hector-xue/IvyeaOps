@@ -71,6 +71,12 @@ from app.core.version import runtime_root as _runtime_root
 
 
 # 桌面包在构建时备好独立浏览器。正常使用仍优先取已更新的系统 Edge 或 Chrome。
+if sys.platform == "win32" and getattr(sys, "frozen", False):
+    from app.core import windows_update as _updates
+    _exit = _updates.dispatch(_runtime_root(), sys.argv[1:])
+    if _exit is not None:
+        raise SystemExit(_exit)
+
 if getattr(sys, "frozen", False):
     _web_root = _runtime_root() / ("_internal" if sys.platform == "win32" else ".") / "warehouse-browser"
     if _web_root.is_dir():
@@ -94,7 +100,9 @@ if sys.argv[1:] == ["check-warehouse-browser"]:
 def _create_desktop_shortcut(root: Path) -> None:
     if not sys.platform.startswith("win") or not getattr(sys, "frozen", False):
         return
-    exe = Path(sys.executable).resolve()
+    exe = root / "IvyeaOpsServer.exe"
+    if not exe.is_file():
+        exe = _runtime_root() / "IvyeaOpsServer.exe"
     ps = r"""
 $ErrorActionPreference = 'SilentlyContinue'
 $Target = $env:IVYEA_SHORTCUT_TARGET
@@ -134,10 +142,9 @@ foreach ($Desktop in $Candidates) {
         logger.debug("kwargs = {} 失败（旁路，已忽略）", exc_info=True)
 
 
-def _already_running(host: str, port: int) -> bool:
-    health_host = "127.0.0.1" if host in {"0.0.0.0", "::"} else host
+def _already_running(url: str) -> bool:
     try:
-        with urllib.request.urlopen(f"http://{health_host}:{port}/api/health", timeout=1) as resp:
+        with urllib.request.urlopen(f"{url}/api/health", timeout=1) as resp:
             return resp.status == 200
     except Exception:
         return False
@@ -146,7 +153,7 @@ def _already_running(host: str, port: int) -> bool:
 def _control_window_enabled() -> bool:
     return (
         getattr(sys, "frozen", False)
-        and sys.platform.startswith("win")
+        and sys.platform in ("win32", "darwin")
         and os.getenv("IVYEA_OPS_CONTROL_WINDOW", "1").lower() not in {"0", "false", "no"}
     )
 
@@ -206,6 +213,8 @@ def _bootstrap_frozen_env():
         if old_path.exists() and any(old_path.iterdir()):
             raise RuntimeError("发现旧版数据目录，请先核对并隔离升级")
         os.environ.setdefault("IVYEA_OPS_ROOT", str(root))
+    if sys.platform == "win32":
+        root = _updates.owner(root)
     configured = os.environ.get("IVYEA_OPS_ROOT", "").strip()
     if configured:
         root = Path(configured).expanduser().resolve()
@@ -234,7 +243,7 @@ from app.core.config import settings
 from app.core.version import app_version
 from ivyeaops_asgi import app
 
-if _desktop_root is not None:
+if _desktop_root is not None and (sys.argv[1:] != ["--ivyea-trial"] or not (_desktop_root / "IvyeaOpsServer.exe").exists()):
     _create_desktop_shortcut(_desktop_root)
 _ensure_ivyea_launcher()
 
@@ -256,246 +265,32 @@ def _open_browser_when_ready(server) -> None:
 
 def _run_with_control_window(server, listener) -> None:
     try:
-        import tkinter as tk
-        from tkinter import messagebox
-    except Exception:
+        from launcher.window import Window
+    except ImportError:
+        logger.exception("无法加载桌面窗口")
         server.run(sockets=[listener])
         return
 
-    browser_host = "127.0.0.1" if settings.host in {"0.0.0.0", "::"} else settings.host
-    url = f"http://{browser_host}:{settings.port}"
+    host = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(settings.host, settings.host)
+    address = f"[{host}]" if ":" in host and not host.startswith("[") else host
+    url = f"http://{address}:{listener.getsockname()[1]}"
     server_thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, name="ivyeaops-server", daemon=True)
-
-    # ── Polished native window: rounded cards / badges / buttons drawn on a
-    # Canvas (Tk widgets are square), inside a normal window so the taskbar entry
-    # and the native title bar (min/max/close) stay. Status goes in the title.
-    # Authored in 600x384 design coords; every primitive (rr/oval/line/rect/text)
-    # is scaled by S to crisp integer pixels at draw time. No post-hoc cv.scale —
-    # that put 1px borders on fractional pixels and blurred the text. Window ≈ 2/3.
-    W, H, S = 600, 388, 0.78
-    white = "#ffffff"
-    cbord = "#e5e7eb"      # card border
-    badge_bg = "#dcfce7"   # light-green icon badge
-    label_fg = "#4b5563"
-    val_fg = "#374151"
-    faint = "#9ca3af"
-    green = "#16a34a"
-    green_hi = "#15803d"
-    amber_bg = "#fffbeb"
-    amber_bd = "#fde68a"
-    amber_fg = "#b45309"
-    red = "#dc2626"
-    red_bd = "#fca5a5"
-    red_hi = "#fef2f2"
-    ui = "Microsoft YaHei UI"
-    mono = "Consolas"
-
-    # High-DPI fix: make the process DPI-aware BEFORE creating the window, so
-    # Windows stops bitmap-stretching the canvas (that stretch is what blurred the
-    # content while the DWM-drawn title bar stayed sharp). We then scale every
-    # coord & font to physical pixels ourselves via `dpi`.
-    try:
-        import ctypes
-        try:
-            ctypes.windll.shcore.SetProcessDpiAwareness(2)  # per-monitor v2
-        except Exception:
-            ctypes.windll.user32.SetProcessDPIAware()
-    except Exception:
-        logger.debug("try 失败（旁路，已忽略）", exc_info=True)
-
-    root = tk.Tk()
-    root.title("IvyeaOps")
-    root.resizable(False, False)
-
-    # Real DPI scale of the window's monitor (1.0 @ 96dpi, 1.5 @ 150%, …). All
-    # design coords/fonts below are multiplied by K = S * dpi → physical pixels.
-    dpi = 1.0
-    try:
-        root.update_idletasks()
-        import ctypes
-        d = ctypes.windll.user32.GetDpiForWindow(root.winfo_id())
-        if d:
-            dpi = d / 96.0
-    except Exception:
-        try:
-            dpi = root.winfo_fpixels("1i") / 96.0
-        except Exception:
-            dpi = 1.0
-    if dpi < 1.0:
-        dpi = 1.0
-    K = S * dpi
-
-    WS, HS = round(W * K), round(H * K)
-    sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
-    # Size is driven by the canvas (width=WS,height=HS) + resizable(False); set
-    # ONLY the position here. Forcing "WSxHS" via geometry can be read as the total
-    # size INCLUDING the title bar on some Windows/DPI combos → the client area
-    # ends up shorter than the canvas and the bottom button row gets clipped.
-    root.geometry(f"+{(sw - WS) // 2}+{(sh - HS) // 3}")
-    try:
-        root.iconbitmap(str(_runtime_root() / "client" / "public" / "favicon.ico"))
-    except Exception:
-        logger.debug("root.iconbitmap 失败（旁路，已忽略）", exc_info=True)
-    root.configure(bg=white)
-
-    cv = tk.Canvas(root, width=WS, height=HS, bg=white, highlightthickness=0, bd=0)
-    cv.pack(fill="both", expand=True)
-
-    def s(n):
-        return round(n * K)
-
-    # Fonts use NEGATIVE sizes = pixels, so Tk does NOT apply its own point→pixel
-    # DPI scaling on top of ours (that double-scaling overflowed boxes → clipped
-    # borders). max(...) keeps a readable floor on low-DPI displays.
-    def fui(n, *a):
-        return (ui, -max(round(8 * dpi), round(n * K)), *a)
-
-    def fmono(n):
-        return (mono, -max(round(8 * dpi), round(n * K)))
-
-    def _w(kw):
-        if "width" in kw:
-            kw["width"] = max(1, round(kw["width"] * K))
-        return kw
-
-    # Primitive wrappers: author in design coords, draw at scaled integer pixels.
-    def oval(x1, y1, x2, y2, **kw):
-        cv.create_oval(s(x1), s(y1), s(x2), s(y2), **_w(kw))
-
-    def line(x1, y1, x2, y2, **kw):
-        cv.create_line(s(x1), s(y1), s(x2), s(y2), **_w(kw))
-
-    def rect(x1, y1, x2, y2, **kw):
-        cv.create_rectangle(s(x1), s(y1), s(x2), s(y2), **_w(kw))
-
-    def text(x, y, **kw):
-        cv.create_text(s(x), s(y), **kw)
-
-    def rr(x1, y1, x2, y2, r, fill, tags=()):
-        x1, y1, x2, y2, r = s(x1), s(y1), s(x2), s(y2), s(r)
-        cv.create_rectangle(x1 + r, y1, x2 - r, y2, fill=fill, outline=fill, tags=tags)
-        cv.create_rectangle(x1, y1 + r, x2, y2 - r, fill=fill, outline=fill, tags=tags)
-        for ax, ay, st in ((x1, y1, 90), (x2 - 2 * r, y1, 0),
-                           (x1, y2 - 2 * r, 180), (x2 - 2 * r, y2 - 2 * r, 270)):
-            cv.create_arc(ax, ay, ax + 2 * r, ay + 2 * r, start=st, extent=90,
-                          style="pieslice", fill=fill, outline=fill, tags=tags)
-
-    def card(x1, y1, x2, y2, r, fill, border):
-        rr(x1, y1, x2, y2, r, border)
-        rr(x1 + 1, y1 + 1, x2 - 1, y2 - 1, r - 1, fill)
-
-    stopping = False
-
-    def open_browser() -> None:
-        if server.started and server_thread.is_alive() and not server.should_exit:
-            webbrowser.open(url)
-
-    def copy_url() -> None:
-        try:
-            root.clipboard_clear(); root.clipboard_append(url)
-        except Exception:
-            logger.debug("root.clipboard_clear 失败（旁路，已忽略）", exc_info=True)
-
-    def stop_server() -> None:
-        nonlocal stopping
-        if stopping:
-            return
-        stopping = True
-        root.title("IvyeaOps · 正在停止…")
-        server.should_exit = True
-
-        def finish() -> None:
-            server_thread.join(timeout=8)
-            root.after(0, root.destroy)
-
-        threading.Thread(target=finish, daemon=True).start()
-
-    # Main card (address + version rows)
-    card(24, 24, W - 24, 192, 14, white, cbord)
-    # address badge + globe icon
-    rr(44, 52, 84, 92, 10, badge_bg)
-    gx, gy = 64, 72
-    oval(gx - 12, gy - 12, gx + 12, gy + 12, outline=green, width=2)
-    oval(gx - 5, gy - 12, gx + 5, gy + 12, outline=green, width=1)
-    line(gx - 12, gy, gx + 12, gy, fill=green, width=1)
-    text(104, gy, text="地址", anchor="w", fill=label_fg, font=fui(12))
-    text(168, gy, text=url, anchor="w", fill=green, font=fmono(13),
-         tags=("link",))
-    # copy button
-    rr(468, 54, 560, 90, 9, cbord, ("copy", "copy_bg"))
-    rr(469, 55, 559, 89, 8, white, ("copy", "copy_bg"))
-    text(514, 72, text="⧉  复制", fill=val_fg, font=fui(11), tags=("copy",))
-    # divider
-    line(44, 122, W - 44, 122, fill=cbord)
-    # version badge + box icon
-    rr(44, 138, 84, 178, 10, badge_bg)
-    bx, by = 64, 158
-    rect(bx - 11, by - 9, bx + 11, by + 9, outline=green, width=2)
-    line(bx - 11, by - 2, bx + 11, by - 2, fill=green, width=1)
-    line(bx, by - 9, bx, by - 2, fill=green, width=1)
-    text(104, by, text="版本", anchor="w", fill=label_fg, font=fui(12))
-    text(168, by, text=app_version(), anchor="w", fill=val_fg, font=fmono(12))
-
-    # Warning bar
-    card(24, 212, W - 24, 256, 10, amber_bg, amber_bd)
-    text(46, 234, text="⚠", fill=amber_fg, font=fui(13), anchor="w")
-    text(72, 234, text="关闭窗口将停止后台服务", fill=amber_fg,
-         font=fui(10), anchor="w")
-
-    # Buttons
-    rr(24, 280, 292, 356, 13, green, ("open", "open_bg"))
-    text(158, 318, text=">_   打开控制台", fill=white,
-         font=fui(13, "bold"), tags=("open",))
-    rr(308, 280, W - 24, 356, 13, red_bd, ("stop", "stop_ring"))
-    rr(309, 281, W - 25, 355, 12, white, ("stop", "stop_bg"))
-    text(442, 318, text="⏻   停止并退出", fill=red,
-         font=fui(13, "bold"), tags=("stop",))
-
-    def _hover(tag_bg, normal, hi):
-        cv.tag_bind(tag_bg.replace("_bg", "").replace("_ring", ""), "<Enter>",
-                    lambda _e: (cv.itemconfigure(tag_bg, fill=hi, outline=hi),
-                                cv.config(cursor="hand2")))
-        cv.tag_bind(tag_bg.replace("_bg", "").replace("_ring", ""), "<Leave>",
-                    lambda _e: (cv.itemconfigure(tag_bg, fill=normal, outline=normal),
-                                cv.config(cursor="")))
-
-    cv.tag_bind("open", "<Button-1>", lambda _e: open_browser())
-    _hover("open_bg", green, green_hi)
-    cv.tag_bind("stop", "<Button-1>", lambda _e: stop_server())
-    _hover("stop_bg", white, red_hi)
-    cv.tag_bind("copy", "<Button-1>", lambda _e: copy_url())
-    _hover("copy_bg", white, "#f3f4f6")
-    cv.tag_bind("link", "<Button-1>", lambda _e: open_browser())
-    cv.tag_bind("link", "<Enter>", lambda _e: cv.config(cursor="hand2"))
-    cv.tag_bind("link", "<Leave>", lambda _e: cv.config(cursor=""))
-
-    root.protocol("WM_DELETE_WINDOW", stop_server)
+    window = Window(server, server_thread, url, app_version(), _runtime_root() / "client" / "public" / "favicon.ico")
     server_thread.start()
-    threading.Thread(target=_open_browser_when_ready, args=(server,), daemon=True).start()
-
-    def poll() -> None:
-        if stopping:
-            return
-        if server_thread.is_alive():
-            running = server.started and _already_running(settings.host, settings.port)
-            root.title("IvyeaOps · 运行中" if running else "IvyeaOps · 启动中…")
-            root.after(1000, poll)
-            return
-        root.title("IvyeaOps · 已停止")
-        messagebox.showwarning("IvyeaOps", "IvyeaOps 服务已停止。如需排错，请查看 logs\\ivyeaops.err.log。")
-        root.destroy()
-
-    root.after(1000, poll)
-    root.mainloop()
-    if server_thread.is_alive() and not server.should_exit:
-        server.should_exit = True
-        server_thread.join(timeout=8)
+    try:
+        window.run(lambda: _already_running(url), os.getenv("IVYEA_OPS_SERVER_OPEN_BROWSER", "1") != "0")
+    finally:
+        if server_thread.is_alive() and not server.should_exit:
+            server.should_exit = True
+            server_thread.join(timeout=8)
 
 
 if __name__ == "__main__":
     config = uvicorn.Config(app, host=settings.host, port=settings.port)
     with config.bind_socket() as listener:
         server = uvicorn.Server(config)
+        if sys.platform == "win32" and getattr(sys, "frozen", False):
+            _updates.STARTUP = server
         if _control_window_enabled():
             _run_with_control_window(server, listener)
         else:

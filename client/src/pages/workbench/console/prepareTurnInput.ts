@@ -34,7 +34,10 @@ export async function prepareTurnInput(opts: {
   // 会话附件（文档）。**放在图片那段之外** —— 只传文档不传图也要带下去。
   // agent 按 kind 分流成独立的一段，有自己的份数和字数上限，不跟图片挤同一个池子。
   for (const d of docs) {
-    if (d.text) attachments.push({ kind: "document", name: d.name, ref: d.url, text: d.text });
+    const text = d.original_only && d.path
+      ? "用户上传的原件（未提取正文，" + d.size + " 字节）。服务器文件路径 " + d.path
+      : d.text;
+    if (text) attachments.push({ kind: "document", name: d.name, ref: d.url, text });
   }
   return { refSystem, visionSystem, imageRefSystem, attachments };
 }

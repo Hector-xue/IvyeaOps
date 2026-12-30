@@ -1,4 +1,4 @@
-"""Terminal API — bash 历史、上传图片、实时多终端会话（含 WebSocket）。HTTP 一层，业务在 app.services.terminal_service。"""
+"""Terminal API — bash 历史、上传文件、实时多终端会话（含 WebSocket）。HTTP 一层，业务在 app.services.terminal_service。"""
 from __future__ import annotations
 
 import asyncio
@@ -31,10 +31,11 @@ async def get_bash_history(lines: int = Query(100, ge=1, le=2000)):
     return await _svc.get_bash_history(lines=lines)
 
 
-@router.post("/upload-image")
-async def upload_image(file: UploadFile = File(...)):
-    """Upload an image and return its server path."""
-    return _svc.save_upload_image(file.filename or "", await file.read())
+@router.post("/upload-image", include_in_schema=False)
+@router.post("/upload-file")
+def upload_file(file: UploadFile = File(...)):
+    """保留原图片入口。返回服务器路径，不向 shell 写入任何内容。"""
+    return _svc.save_upload_file(file.filename, file.file, file.size)
 
 
 @router.get("/live/sessions")

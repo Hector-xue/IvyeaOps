@@ -24,6 +24,7 @@ export function useBotHandoff(options: {
     if (!enabled) return notify("warn","你暂时没有 Bot 中控台权限");
     if (goal.length < 4 || goal.length > 6000) return notify("warn","请写一个 4 至 6000 字的工作单目标");
     if (attaching || docs.some(d=>d.video && d.video.status!=="done")) return notify("warn","请等附件处理完成再交给 Bot");
+    if (docs.some(d => d.original_only)) return notify("warn", "工作单需要可读取的正文，请移除仅上传原件的附件后再提交");
     lock.current = true;
     setOpening(true);
     try {

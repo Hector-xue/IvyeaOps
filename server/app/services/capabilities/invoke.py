@@ -63,13 +63,26 @@ def _origin() -> str:
 
 # ── 文件参数 ────────────────────────────────────────────────────────────────
 
-def _read_file(ref: str) -> tuple[str, bytes]:
+def _read_file(ref: str, principal: dict | None = None) -> tuple[str, bytes]:
     from app.services import agent_context
     ref = str(ref or "").strip()
     if not ref:
         raise InvokeError("文件参数为空")
     m = re.match(r"^/api/assistant/session-(image|file)/([\w.-]+)$", ref)
-    if m:
+    if m and m.group(1) == "file" and m.group(2).startswith("u-"):
+        from app.core.errors import ServiceError
+        from app.services import file_uploads
+
+        if not principal:
+            raise InvokeError("需要附件所属账号")
+        try:
+            target = file_uploads.original(resolve_user_id(principal), m.group(2))
+        except ServiceError as exc:
+            raise InvokeError("这个附件不存在或无权访问") from exc
+        if target.stat().st_size > _MAX_UPLOAD:
+            raise InvokeError("文件超过 50MB")
+        name, data = target.name, target.read_bytes()
+    elif m:
         from app.services import assistant_media
         base = assistant_media.media_dir(m.group(1))
         target = (base / m.group(2)).resolve()
@@ -104,7 +117,7 @@ def _form(v: Any) -> str:
     return str(v)
 
 
-def build_request(cap: Capability, args: dict[str, Any]) -> dict[str, Any]:
+def build_request(cap: Capability, args: dict[str, Any], *, principal: dict | None = None) -> dict[str, Any]:
     """拍平的参数 → httpx 请求。多余的参数**报错而不是丢掉** ——
     静默丢参正是「改预算的工单没带新值」那类错的来源。"""
     known = set(cap.parameters.get("properties") or {})
@@ -133,7 +146,7 @@ def build_request(cap: Capability, args: dict[str, Any]) -> dict[str, Any]:
         parts = []
         for f in cap.files:
             if args.get(f):
-                name, data = _read_file(args[f])
+                name, data = _read_file(args[f], principal)
                 parts.append((f, (name, data)))
         for f in cap.multi_files:
             refs = args.get(f) or []
@@ -141,7 +154,7 @@ def build_request(cap: Capability, args: dict[str, Any]) -> dict[str, Any]:
             if len(refs) > _MAX_UPLOAD_FILES:
                 raise InvokeError(f"一次最多 {_MAX_UPLOAD_FILES} 个文件")
             for ref in refs:
-                name, data = _read_file(ref)
+                name, data = _read_file(ref, principal)
                 parts.append((f, (name, data)))
         req["files"] = parts
         req["data"] = {k: _form(args[k]) for k in cap.form_fields if args.get(k) not in (None, "")}
@@ -219,7 +232,7 @@ async def invoke(cap: Capability, args: dict[str, Any], principal: dict[str, Any
     app = get_app()
     if app is None:
         raise InvokeError("能力注册表还没就绪", 503)
-    req = build_request(cap, args)
+    req = build_request(cap, args, principal=principal)
     name, token = _cookie(principal)
     # raise_app_exceptions=False：接口内部异常按 500 处理，别把这一轮对话也带崩
     transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)

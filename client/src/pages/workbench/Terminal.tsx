@@ -20,7 +20,7 @@ import {
   startLegacyTtyd,
   stopLegacyTtyd,
   updateTerminalSession,
-  uploadTerminalImage,
+  uploadTerminalFile,
 } from "../../api/terminalLive";
 import TerminalLivePane from "../../components/TerminalLivePane";
 import TerminalToolbar from "../../components/TerminalToolbar";
@@ -30,6 +30,7 @@ import { errText } from "../../lib/errText";
 import { TopbarActions } from "../../lib/uiSlots";
 import { useLocation } from "react-router-dom";
 import Icon from "../../components/Icon";
+import { copyFilePath, fileSize } from "../../api/fileTransfer";
 import { Button, Switch } from "../../components/ds";
 
 const LEGACY_SESSION_ID = "__legacy_ttyd__";
@@ -130,7 +131,10 @@ export default function Terminal() {
   const [creating, setCreating] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyLoadingMore, setHistoryLoadingMore] = useState(false);
-  const [uploadedPath, setUploadedPath] = useState<string | null>(null);
+  const [uploaded, setUploaded] = useState<{ name: string; path: string; size: number } | null>(null);
+  const [transfer, setTransfer] = useState<{ name: string; percent: number } | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [uploadError, setUploadError] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [ttydStatus, setTtydStatus] = useState<LegacyTtydStatus | null>(null);
   const [ttydBusy, setTtydBusy] = useState(false);
@@ -340,17 +344,23 @@ export default function Terminal() {
     return () => window.clearInterval(timer);
   }, [currentId, loadLegacyStatus, pollHistoryTail, syncSessions]);
 
-  async function handleUpload(e: any) {
+  async function handleUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const data = await uploadTerminalImage(file);
-      if (data.ok) setUploadedPath(data.path || "");
-      else alert(data.error || "上传失败");
-    } catch {
-      alert("上传请求失败");
-    }
     e.target.value = "";
+    if (!file || transfer) return;
+    setTransfer({ name: file.name, percent: 0 });
+    setUploaded(null);
+    setCopied(false);
+    setUploadError("");
+    try {
+      const result = await uploadTerminalFile(file, percent => setTransfer({ name: file.name, percent }));
+      if (!result.ok || !result.path || result.size !== file.size) throw new Error(result.error || "未能确认文件完整上传");
+      setUploaded(result);
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : "文件上传失败");
+    } finally {
+      setTransfer(null);
+    }
   }
 
   async function handleCreate() {
@@ -589,7 +599,7 @@ export default function Terminal() {
           >
             ⋯
           </button>
-          <input ref={fileRef} type="file" accept="image/*" style={{ display: "none" }} onChange={handleUpload} />
+          <input ref={fileRef} type="file" disabled={!!transfer} style={{ display: "none" }} onChange={handleUpload} />
         </div>
       ) : (
         /* 桌面：这一页的动作**挂进顶栏**（lib/uiSlots）。
@@ -637,9 +647,9 @@ export default function Terminal() {
             </label>
             <span className="tmx-sep" />
             <Button size="sm" kind="ghost" icon="regenerate" onClick={() => syncSessions(currentId).catch(() => void 0)}>刷新</Button>
-            <Button size="sm" kind="ghost" icon="attach" onClick={() => fileRef.current?.click()} title="上传一张图片到服务器，拿到路径贴进终端">上传图片</Button>
+            <Button size="sm" kind="ghost" icon="attach" onClick={() => fileRef.current?.click()} disabled={!!transfer} title="上传任意格式的文件并复制服务器路径，单个最大 300 MB">上传文件</Button>
             <Button size="sm" kind="primary" icon="plus" onClick={handleCreate} disabled={creating}>新终端</Button>
-            <input ref={fileRef} type="file" accept="image/*" style={{ display: "none" }} onChange={handleUpload} />
+            <input ref={fileRef} type="file" disabled={!!transfer} style={{ display: "none" }} onChange={handleUpload} />
           </span>
         </TopbarActions>
       )}
@@ -689,29 +699,33 @@ export default function Terminal() {
               <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} style={{ accentColor: "var(--acc)" }} />
               <span>显示已归档</span>
             </label>
-            <button className="tbtn" onClick={() => { fileRef.current?.click(); setShowMobileActionSheet(false); }}>
-              📷 上传图片
+            <button className="tbtn" disabled={!!transfer} onClick={() => { fileRef.current?.click(); setShowMobileActionSheet(false); }}>
+              上传文件
             </button>
           </div>
         </>
       )}
 
-      {uploadedPath && (
-        <div
-          className="th-upload-toast"
-          onClick={() => {
-            if (navigator.clipboard?.writeText) {
-              navigator.clipboard.writeText(uploadedPath).then(() => alert("已复制")).catch(() => window.prompt("复制以下路径：", uploadedPath));
-            } else {
-              window.prompt("复制以下路径：", uploadedPath);
-            }
-          }}
-          style={{ cursor: "pointer" }}
-        >
-          <span>✅ 已上传：</span>
-          <code>{uploadedPath}</code>
-          <span style={{ fontSize: "var(--fs-9)", color: "var(--t3)" }}>（点击复制）</span>
-          <button className="th-del" onClick={(e) => { e.stopPropagation(); setUploadedPath(null); }} aria-label="移除"><Icon name="x" size={13} /></button>
+      {transfer && (
+        <div className="th-upload-toast" role="status">
+          <span className="th-file-name">{transfer.name}</span>
+          <progress max={100} value={transfer.percent} aria-label="文件上传进度" />
+          <span>{transfer.percent < 100 ? transfer.percent + "%" : "正在保存"}</span>
+        </div>
+      )}
+      {uploadError && (
+        <div className="th-upload-toast" role="alert">
+          <span>{uploadError}</span>
+          <button className="th-del" onClick={() => setUploadError("")} aria-label="关闭"><Icon name="x" size={13} /></button>
+        </div>
+      )}
+      {uploaded && (
+        <div className="th-upload-toast" role="status">
+          <span className="th-file-name" title={uploaded.name}>已上传 {uploaded.name}</span>
+          <span>{fileSize(uploaded.size)}</span>
+          <code onClick={async () => setCopied(await copyFilePath(uploaded.path))}>{uploaded.path}</code>
+          <button className="cc-doc-keep" onClick={async () => setCopied(await copyFilePath(uploaded.path))}>{copied ? "已复制" : "复制路径"}</button>
+          <button className="th-del" onClick={() => setUploaded(null)} aria-label="关闭"><Icon name="x" size={13} /></button>
         </div>
       )}
 

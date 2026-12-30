@@ -6,6 +6,7 @@
 |---|---|
 | 首次安装 | 在独立空目录核对同一发行版的完整包和摘要，再按下文启动。 |
 | 已受管的 Linux 单实例 | 从当前权威代次接续。停写后核对新旧身份、存储卷、审计回执和封存状态。禁止重新执行首次登记。 |
+| Windows x64 同代独立服务端 | 仅限通过原用户、原数据目录、配置和历史协议核查的安装。已有「工作台更新」的版本从左下角更新，v1.14.2/3 从新包的一次性入口接入。见 [Windows 操作说明](windows-install.md)。 |
 | 其他已有安装 | 先按下文核实备份、恢复能力和写入隔离。Windows、macOS 和 Docker 不提供原地更新或降级保证。无法满足条件时保留旧实例，不挂接旧卷试启动。 |
 
 安装包构建成功只证明对应构建步骤。对生产实例还需检查服务入口、实际加载版本、静态资源、历史读取和可恢复性。
@@ -23,7 +24,7 @@
 
 ## 选择配套版本
 
-维护者在同一份 Ops 源码的 `.github/agent-release.json` 中核对 Agent 的正式标签和完整提交 SHA。IvyeaOps v1.14.3 配套 [IvyeaAgent v1.17.2](https://github.com/Hector-xue/ivyea-agent/releases/tag/v1.17.2)，对应 `c426d9b0f0006fc04b2313e86b99dde43c7bcfb5`。已安装的早期候选即使版本号相同，也须核对源码和安装记录。Linux 离线依赖包中包含 Pillow 13.0.0，受 [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) 影响。修复版本通过复核前，避免向 ImageMath 提供不可信图像。原生图像路径验证与容器限制仅覆盖受测场景。运行自定义插件、脚本和旧版离线环境时需另行核实依赖风险。
+维护者在同一份 Ops 源码的 `.github/agent-release.json` 中核对 Agent 的正式标签和完整提交 SHA。IvyeaOps v1.14.4 配套 [IvyeaAgent v1.17.2](https://github.com/Hector-xue/ivyea-agent/releases/tag/v1.17.2)，对应 `c426d9b0f0006fc04b2313e86b99dde43c7bcfb5`。已安装的早期候选即使版本号相同，也须核对源码和安装记录。Linux 离线依赖包中包含 Pillow 13.0.0，受 [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) 影响。修复版本通过复核前，避免向 ImageMath 提供不可信图像。原生图像路径验证与容器限制仅覆盖受测场景。运行自定义插件、脚本和旧版离线环境时需另行核实依赖风险。
 
 - 正式打包前必须有同名的已发布稳定 Release，轻量或附注标签最终指向锁定提交。仓库变量 `IVYEA_AGENT_REF` 如已设置，必须与锁定标签一致。正式流程检查通用包内 Agent 源码的 Git 提交、Windows 与 macOS 安装来源和版本。验证配套时检查安装来源、正式标签及锁定提交，工具和经营指标专项还需核对实际源码。
 - 如果合入 Agent 主线后实际发布的提交不同，先复核差异、更新锁、重新验证实际配套。需要现场专项时，可用 `python docs/qa-audit/checks/release.py "$OPS_TAG" "$AGENT_TAG" --plan` 在完整 Ops 源码树生成检查清单。只复用同版且适用的实测结果，未测项保持未测。
@@ -129,4 +130,4 @@ Compose 默认传入本版配套的标签和 SHA，构建前核对 `.github/agen
 1. 并排安装来自可信发行方的 CPython 3.12.16 或经过验证的更高 3.12 稳定补丁，不改系统 Python 或默认解释器。Linux 和 macOS 使用独立安装的绝对路径，Windows 使用 x64 的 python.exe 绝对路径。核对平台锁、离线 wheel 及从另一可信渠道取得的清单摘要。
 2. 用新解释器运行 `-IB scripts/stage_runtime.py --wheels WHEELS --manifest SHA256SUMS --manifest-sha256 PIN DEST`，文件与新目录均填绝对路径。确认成功回执。此步骤只装服务依赖。另验固定提交的 Agent 包、依赖与工具契约，核实实际加载路径。失败时保留现场并另起空目录。
 3. 原生安装试验在独立空树运行 Linux 或 macOS 的 `bash scripts/install.sh`、Windows 的 `.\scripts\install.ps1`。检查安装器实际选择的解释器、锁、包清单、端口、登录、停启与备份。准备工具不会自动切换安装器。桌面包须用独立账号验签和安装。Docker 另建固定配套镜像和新卷，不共用宿主虚拟环境，不挂历史卷。不得以更换基础镜像代替迁移。
-4. Linux 受管冷迁移仅在上文全部条件满足后演练。Windows、macOS 及 Docker 保留旧备份离线，独立身份恢复与防降级验收前只做空环境试验。启动失败时停写，保全两侧数据并前向核对。禁止把新数据目录交还旧进程或用旧备份覆盖。
+4. Linux 受管冷迁移仅在上文全部条件满足后演练。除上表兼容的同代独立更新外，Windows、macOS 及 Docker 保留旧备份离线，独立身份恢复与防降级验收前只做空环境试验。启动失败时停写，保全两侧数据并前向核对。禁止把新数据目录交还旧进程或用旧备份覆盖。

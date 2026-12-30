@@ -3,6 +3,12 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $Server = Join-Path $RepoRoot "IvyeaOpsServer.exe"
+$Selection = Join-Path $RepoRoot ".ivyea-active.json"
+if (Test-Path -LiteralPath $Selection) {
+    $Slot = (Get-Content -Raw -LiteralPath $Selection | ConvertFrom-Json).slot
+    if ($Slot -cnotmatch '^v[0-9]+[.][0-9]+[.][0-9]+-[a-z0-9_]{8,32}$') { throw "Invalid program slot" }
+    $Server = Join-Path (Join-Path (Join-Path $RepoRoot ".ivyea-programs") $Slot) "IvyeaOpsServer.exe"
+}
 $Python = Join-Path $RepoRoot "server\.venv\Scripts\python.exe"
 $PidFile = Join-Path $RepoRoot "data\ivyeaops.pid"
 $Targets = @(Get-Process -Name IvyeaOpsServer -ErrorAction SilentlyContinue |

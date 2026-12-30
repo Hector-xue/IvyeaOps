@@ -995,6 +995,18 @@ async def _daily_backup_tick() -> None:
 
     from app.core import backup, jobs
 
+    # The scheduler may restart during the same hour. Only a completed job for
+    # this date and a still-present local package can satisfy the daily tick.
+    folder = Path(settings.data_dir) / "backups"
+    for entry in jobs.list_jobs(kind="backup.daily", status=jobs.SUCCEEDED, limit=7):
+        payload, result = entry.get("payload"), entry.get("result")
+        if not isinstance(payload, dict) or payload.get("date") != today or not isinstance(result, dict):
+            continue
+        package = Path(result.get("path") or "")
+        if (package.parent == folder and not package.is_symlink() and package.is_file()
+                and package.stat().st_size == result.get("bytes")):
+            return
+
     job_id = jobs.create("backup.daily", {"date": today}, retriable=False)
 
     def _work(jid: str):

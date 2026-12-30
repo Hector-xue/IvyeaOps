@@ -8,6 +8,7 @@
  */
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
 import ImageAction from "../ImageAction";
+import { copyFilePath, fileSize } from "../../api/fileTransfer";
 import { fmtClock } from "../../api/media";
 import Icon from "../Icon";
 import { useToast } from "../toast";
@@ -35,6 +36,8 @@ import { openLightbox } from "../../lib/lightbox";
  */
 export type ComposerDoc = { name: string; text: string; chars: number;
                             truncated: boolean; url: string; file: File;
+                            path?: string; size?: number; original_only?: boolean; warnings?: string[];
+                            uploading?: number;
                             /** 视频附件：处理进度和关键帧（处理完 text 才是那份「视频档案」） */
                             video?: { id: string; status: string; step: string; duration: number;
                                       frames: { t: number; url: string }[]; transcriptChars: number; note: string };
@@ -135,7 +138,7 @@ export default function Composer({
   onStop?: () => void;
   /** 正在请求 agent 停这一轮 —— 按钮转成等待态，防连点。 */
   stopping?: boolean;
-  onAttach?: (file: File) => void;
+  onAttach?: (file: File, originalOnly?: boolean) => void;
   busy?: boolean;
   /** 已经说出去、但还没被这一轮读到的追加指令。 */
   queue?: { id: string; text: string; state: "sending" | "injected" | "queued" }[];
@@ -364,7 +367,7 @@ export default function Composer({
 
   const submit = () => {
     const text = value.text.trim();
-    if (!text || openingBot) return;
+    if (!text || openingBot || attaching) return;
     if (botMode) {
       if (!busy) onBot?.(text.slice(4).trim());
       return;
@@ -423,42 +426,39 @@ export default function Composer({
       r.onerror = rej;
       r.readAsDataURL(f);
     }))).then((uris) => onImagesChange([...images, ...uris.filter(Boolean)]))
-      .catch(() => void 0);
+      .catch(() => notify("error", "图片读取失败，请重新选择"));
+  };
+
+  const addFiles = (files: File[]) => {
+    if (!files.length) return;
+    const room = Math.max(0, 4 - images.length - docs.length);
+    if (files.length > room) notify("warn", "每轮最多 4 个附件，超出的文件未上传");
+    const pics: File[] = [];
+    for (const file of files.slice(0, room)) {
+      if (file.size > 0 && file.size <= 10 * 1024 * 1024 && /^image\/(png|jpe?g|webp|gif|bmp)$/i.test(file.type)) {
+        pics.push(file);
+      } else {
+        onAttach?.(file);
+      }
+    }
+    if (pics.length) addImageFiles(pics);
   };
 
   const onPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
-    const files = Array.from(e.clipboardData?.files || []);
-    if (files.some((f) => f.type.startsWith("image/"))) {
-      e.preventDefault();          // 别让图片同时以文件名形式插进文本
-      addImageFiles(files);
-    }
+    if (!e.clipboardData?.files.length) return;
+    e.preventDefault();
+    addFiles(Array.from(e.clipboardData.files));
   };
 
   const onDrop = (e: React.DragEvent) => {
-    const files = Array.from(e.dataTransfer?.files || []);
-    if (files.some((f) => f.type.startsWith("image/"))) {
-      e.preventDefault();
-      addImageFiles(files);
-    }
+    if (!e.dataTransfer?.files.length) return;
+    e.preventDefault();
+    addFiles(Array.from(e.dataTransfer.files));
   };
 
-  /**
-   * 「+」按钮选中的文件。**图片和文档走的是两条完全不同的路**：
-   *   · 图片 → 和粘贴/拖拽同一条视觉链路（读成 data URI 进本轮消息，模型真的看得见）
-   *   · 其余 → 知识库（落盘 + 索引，之后可以问它的内容）
-   *
-   * 此前这里不分流，一律塞知识库，于是"传张截图问这是什么"变成了：模型只拿到一个
-   * 文件名，然后拿着这个名字在磁盘上翻半天、翻不到，最后老实说"我看不见这张图"
-   * （真实会话 20260818-175009 就这么烧掉了 34 步）。选图和粘贴图是同一个意图，
-   * 不该因为走了哪个入口而拿到两种结果。
-   */
   const pickFile = (e: ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
-    const pics = files.filter((f) => f.type.startsWith("image/"));
-    const docs = files.filter((f) => !f.type.startsWith("image/"));
-    if (pics.length) addImageFiles(pics);
-    if (onAttach) for (const f of docs) onAttach(f);
-    if (fileRef.current) fileRef.current.value = "";
+    addFiles(Array.from(e.target.files || []));
+    e.target.value = "";
   };
 
   // **新建入口放进这个下拉里**。此前它只在左栏的「工作区 +」上 —— 而用户想切
@@ -519,7 +519,13 @@ export default function Composer({
         */}
       {docs.length > 0 && (
         <div className="cc-docs">
-          {docs.map((d, i) => d.video ? (
+          {docs.map((d, i) => d.uploading !== undefined ? (
+            <span className="cc-doc" role="status" key={i}>
+              <em className="cc-doc-name">{d.name}</em>
+              <progress max={100} value={d.uploading} aria-label="文件上传进度"/>
+              <span className="cc-doc-size">{d.uploading < 100 ? d.uploading + "%" : "正在处理"}</span>
+            </span>
+          ) : d.video ? (
             <span className={"cc-doc cc-video" + (d.video.status === "done" ? "" : " busy")} key={i}
                   title={d.video.status === "done" ? `${d.name}\n${d.video.note}` : d.video.step}>
               {d.video.frames.slice(0, 3).map((f) => <img key={f.url} className="cc-video-thumb" src={f.url} alt="" />)}
@@ -534,11 +540,19 @@ export default function Composer({
                       onClick={() => onDocsChange?.(docs.filter((_, j) => j !== i))}><Icon name="x" size={12} /></button>
             </span>
           ) : (
-            <span className="cc-doc" key={i} title={`${d.name} · ${d.chars} 字${d.truncated ? "（已截断）" : ""}`}>
+            <span className="cc-doc" key={i} title={d.name + (d.original_only ? " · " + (d.warnings?.[0] || "仅上传原件") : "")}>
               <Icon name="file" size={13} />
-              <em className="cc-doc-name">{d.name}</em>
-              <span className="cc-doc-size">{d.chars} 字{d.truncated ? "·截断" : ""}</span>
-              {onDocToKnowledge && (
+              {d.url ? (
+                <a className="cc-doc-name" href={d.url + "?filename=" + encodeURIComponent(d.name)}
+                   download={d.name} title={"下载原件 " + d.name}>{d.name}</a>
+              ) : <em className="cc-doc-name">{d.name}</em>}
+              <span className="cc-doc-size">{d.original_only ? "原件 · " + fileSize(d.size ?? d.file.size)
+                : d.chars + " 字" + (d.truncated ? "·截断" : "")}</span>
+              {d.path && (
+                <button type="button" className="cc-doc-keep" title={d.path}
+                        onClick={async () => { if (await copyFilePath(d.path!)) notify("success", "已复制服务器路径"); }}>复制路径</button>
+              )}
+              {onDocToKnowledge && !d.original_only && (
                 <button type="button" className="cc-doc-keep" title="这份要长期留着，收进知识库"
                         onClick={() => onDocToKnowledge(i)}>收进知识库</button>
               )}
@@ -546,7 +560,7 @@ export default function Composer({
                       onClick={() => onDocsChange?.(docs.filter((_, j) => j !== i))}><Icon name="x" size={12} /></button>
             </span>
           ))}
-          <span className="cc-img-note">只用于这次对话，没有进知识库；下次对话不会自动还在</span>
+          <span className="cc-img-note">仅用于这次对话，未加入知识库</span>
         </div>
       )}
 
@@ -607,7 +621,7 @@ export default function Composer({
             type="button"
             className="cc-chip cc-chip-icon"
             aria-label="添加附件"
-            title="选图片就直接给我看（和粘贴一样），选文档就带进这轮对话；想长期留着再点附件上的「收进知识库」"
+            title="上传任意文件，单个最大 300 MB。支持拖入或粘贴"
             onClick={() => fileRef.current?.click()}
             disabled={!onAttach || attaching}
           >
@@ -715,7 +729,7 @@ export default function Composer({
             type="button"
             className={"cc-send" + (canFollowUp ? " cc-send-followup" : "")}
             onClick={submit}
-            disabled={openingBot || (busy && (!canFollowUp || botMode)) || !value.text.trim() || (botMode && !value.text.trim().slice(4).trim())}
+            disabled={!!attaching || openingBot || (busy && (!canFollowUp || botMode)) || !value.text.trim() || (botMode && !value.text.trim().slice(4).trim())}
             title={botMode ? "建工作单并执行" : canFollowUp ? "追加给正在跑的这一轮（Enter）" : "发送（Enter）"}
           >
             <Icon name="send" size={17} strokeWidth={2.4} />

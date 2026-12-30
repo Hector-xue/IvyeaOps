@@ -190,7 +190,7 @@ export default function MissionComposer({ roster }: { roster: Bot[] }) {
             : drop(j.error, "无法分析视频"))
           .catch(e => drop(e, "视频上传失败"));
       } else {
-        ivyeaSessionFile(file).then(doc => {
+        ivyeaSessionFile(file, undefined, "extract").then(doc => {
           if (!doc.text.trim()) return drop(null, "文件中没有可读取的文字");
           update({ step: "", text: doc.text, chars: Array.from(doc.text.trim()).length, note: doc.chars + " 字" + (doc.truncated ? "（已截断）" : "") });
         }).catch(e => drop(e, "这份文件读不出文字"));

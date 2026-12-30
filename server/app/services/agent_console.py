@@ -1557,7 +1557,39 @@ def knowledge_upload(filename: str | None, data: bytes, *, title: str = "", card
     )
 
 
-def extract_session_file(filename: str | None, data: bytes) -> dict[str, Any]:
+def upload_session_file(filename: str | None, stream, size: int | None, uid: object,
+                        *, original_only: bool = False, extract_only: bool = False) -> dict[str, Any]:
+    """Keep the original independently of optional document extraction."""
+    from app.services import file_uploads
+
+    # The Bot material picker needs actual text and must never treat a receipt as content.
+    if extract_only:
+        return extract_session_file(filename, stream.read(_SESSION_FILE_MAX_BYTES + 1))
+    saved = file_uploads.store(stream, filename, file_uploads.folder(uid), size=size)
+    path = Path(saved["path"])
+    saved["url"] = f"/api/assistant/session-file/{path.name}"
+    note = "仅上传原件"
+    if not original_only and 0 < saved["size"] <= _SESSION_FILE_MAX_BYTES:
+        # Unknown text extensions are still useful. Never send archives or arbitrary
+        # binary buffers to the document extractor as text.
+        try:
+            with path.open("rb") as src:
+                head = src.read(8192)
+                office = path.suffix in {".docx", ".xlsx", ".pptx", ".pdf", ".xls", ".doc", ".odt", ".ods"}
+                binary = (b"\0" in head or head.startswith((b"PK\x03\x04", b"\x1f\x8b", b"Rar!", b"7z\xbc\xaf"))
+                          or path.suffix in {".zip", ".rar", ".7z", ".gz", ".xz", ".tar", ".bz2", ".exe", ".bin"})
+                if office or not binary:
+                    extracted = extract_session_file(saved["name"], head + src.read(), stored_url=saved["url"])
+                    return {**saved, **extracted, "original_only": False}
+        except (ServiceError, OSError, ValueError):
+            note = "未提取出文字，已保留原件"
+    elif saved["size"] > _SESSION_FILE_MAX_BYTES and not original_only:
+        note = "超过 10 MB，已保留原件"
+    return {**saved, "original_only": True, "chars": 0, "text": "", "truncated": False,
+            "warnings": [note]}
+
+
+def extract_session_file(filename: str | None, data: bytes, *, stored_url: str = "") -> dict[str, Any]:
     """把一份文档抽成正文，只给这一轮对话用、不进知识库（路由 /session-files 的业务部分）。
     ``data`` 是路由多读了 1 字节的原文：超过上限按 413 处理。"""
     if len(data) > _SESSION_FILE_MAX_BYTES:
@@ -1605,7 +1637,7 @@ def extract_session_file(filename: str | None, data: bytes) -> dict[str, Any]:
     # 文件名。存不下不算失败：正文已经拿到了，这一轮照样能用。
     from app.services import assistant_media
     try:
-        url = assistant_media.store_session_file(data, filename or "upload")
+        url = stored_url or assistant_media.store_session_file(data, filename or "upload")
     except Exception:  # noqa: BLE001
         logger.warning("会话附件原件没存下（不影响这一轮）", exc_info=True)
         url = ""

@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from app.core.security import require_user
+from app.core.security import require_user, require_user_info
 from app.services import assistant_media as media
 
 router = APIRouter()
@@ -56,13 +56,14 @@ def image_ref_file(ref_id: str, _user: str = Depends(require_user)) -> FileRespo
 
 @router.get("/session-file/{name}")
 def session_file_download(name: str, filename: str = "",
-                          _user: str = Depends(require_user)) -> FileResponse:
+                          info: dict = Depends(require_user_info)) -> FileResponse:
     """把当初传的那份原件下回来。
 
     **一律强制下载，绝不 inline 渲染**（理由见 assistant_media.session_file_download）。
     """
-    path, shown = media.session_file_download(name, filename)
-    return FileResponse(path, media_type="application/octet-stream", filename=shown)
+    path, shown = media.session_file_download(name, filename, uid=info["id"])
+    return FileResponse(path, media_type="application/octet-stream", filename=shown,
+                        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"})
 
 
 @router.get("/session-image/{name}")

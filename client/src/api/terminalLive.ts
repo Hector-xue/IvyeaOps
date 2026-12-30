@@ -1,4 +1,5 @@
 import { api } from "./client";
+import { uploadFile } from "./fileTransfer";
 
 export type TerminalSessionStatus = "idle" | "live" | "closed" | "archived";
 
@@ -137,10 +138,8 @@ export function terminalWebSocketUrl(sessionId: string): string {
   return `${proto}//${window.location.host}/api/terminal/live/${encodeURIComponent(sessionId)}/ws`;
 }
 
-/** 给终端里的命令行 Agent 上传一张图，返回服务器上的路径。 */
-export async function uploadTerminalImage(file: File): Promise<{ ok: boolean; path?: string; error?: string }> {
-  const form = new FormData();
-  form.append("file", file);
-  const { data } = await api.post("/terminal/upload-image", form);
-  return data;
+export function uploadTerminalFile(file: File, progress?: (pct: number) => void) {
+  return uploadFile<{ ok: boolean; name: string; path: string; size: number; error?: string }>(
+    "/terminal/upload-file", file, progress,
+  );
 }
