@@ -123,18 +123,26 @@ def eligible(program, data):
 def check_busy(home):
     from contextlib import closing
     import sqlite3
-    for name, query in (
-        ("jobs", "SELECT 1 FROM jobs WHERE status IN ('running','queued') LIMIT 1"),
-        ("lingxing_reports", "SELECT 1 FROM leases LIMIT 1"),
-        ("members", "SELECT 1 FROM dispatch WHERE status IN ('queued','running') LIMIT 1"),
+    import psutil
+
+    for name, table, query in (
+        ("jobs", "jobs", "SELECT 1 FROM jobs WHERE status IN ('running','queued') LIMIT 1"),
+        ("lingxing_reports", "leases", "SELECT owner FROM leases WHERE until_ts > ?"),
+        ("members", "dispatch", "SELECT 1 FROM dispatch WHERE status IN ('queued','running') LIMIT 1"),
     ):
         path = home / "data" / (name + ".sqlite3")
         if path.exists():
             check(path.resolve() == path, "任务记录路径异常")
             with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=2)) as conn:
-                table = query.split()[3]
-                if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
-                    check(not conn.execute(query).fetchone(), "有任务正在执行，请完成后再更新")
+                if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+                    continue
+                if table == "leases":
+                    # Match report_ledger.lease without modifying a stopped installation.
+                    owners = conn.execute(query, (time.time(),))
+                    busy = any(psutil.pid_exists(int(owner.split("/", 1)[0])) for (owner,) in owners)
+                else:
+                    busy = conn.execute(query).fetchone() is not None
+                check(not busy, "有任务正在执行，请完成后再更新")
     for path in (home / "data" / "missions").glob("*/mission.json"):
         data = json.loads(path.read_bytes())
         check(data.get("status") not in ("planning", "running", "reporting")

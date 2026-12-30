@@ -148,6 +148,28 @@ def test_health_and_program_only_recovery(installation, monkeypatch, failure):
     assert (home / "server/.env").read_text() == "example config"
 
 
+def test_update_only_blocks_live_report_leases(installation, monkeypatch):
+    import psutil
+    import time
+
+    home, _ = installation
+    now = time.time()
+    path = home / "data/lingxing_reports.sqlite3"
+    monkeypatch.setattr(psutil, "pid_exists", lambda pid: pid == 321)
+    with sqlite3.connect(path) as db:
+        db.execute("CREATE TABLE leases(rev TEXT PRIMARY KEY, owner TEXT, until_ts REAL)")
+        db.executemany("INSERT INTO leases VALUES(?,?,?)", [
+            ("expired", "321/old", now - 60),
+            ("crashed", "123/gone", now + 60),
+        ])
+    win.check_busy(home)
+    with sqlite3.connect(path) as db:
+        assert db.execute("SELECT COUNT(*) FROM leases").fetchone()[0] == 2
+        db.execute("INSERT INTO leases VALUES('live', '321/current', ?)", (now + 60,))
+    with pytest.raises(RuntimeError, match="正在执行"):
+        win.check_busy(home)
+
+
 def test_busy_or_invalid_identity(installation):
     home, _ = installation
     with sqlite3.connect(home / "data/jobs.sqlite3") as db:
