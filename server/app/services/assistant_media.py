@@ -611,7 +611,7 @@ def store_session_file(raw: bytes, filename: str) -> str:
     return f"/api/assistant/session-file/{name}"
 
 
-def session_file_download(name: str, filename: str = "") -> tuple[Path, str]:
+def session_file_download(name: str, filename: str = "", *, uid: object = None) -> tuple[Path, str]:
     """把当初传的那份原件下回来，返回 (路径, 下载时显示的文件名)。
 
     **一律强制下载，绝不 inline 渲染。** 这里存的是用户上传的任意文件，其中可能有
@@ -619,6 +619,10 @@ def session_file_download(name: str, filename: str = "") -> tuple[Path, str]:
     别人的内容。`application/octet-stream` + Content-Disposition: attachment 两道
     一起上，浏览器就只会存盘。
     """
+    if name.startswith("u-"):
+        from app.services import file_uploads
+
+        return file_uploads.original(uid, name), file_uploads.display_name(filename or name)
     path = _session_file(name)
     if path is None:
         raise ServiceError(404, "附件不存在或已过期")

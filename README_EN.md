@@ -8,7 +8,7 @@
 
 **Open source and self-hosted.** Review store performance on your own computer or server. Ask an agent to investigate a change, trace its tool calls back to the reports and decide which changes your team should make.
 
-[Windows x64](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.3/IvyeaOps-Windows-x64-v1.14.3.zip) · [macOS on Apple Silicon](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.3/IvyeaOps-macOS-v1.14.3.zip) · [Linux](#linux) · [v1.14.3 release notes](https://github.com/Hector-xue/IvyeaOps/releases/tag/v1.14.3) · [AGPL-3.0](LICENSE)
+[Windows x64](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.4/IvyeaOps-Windows-x64-v1.14.4.zip) · [macOS on Apple Silicon](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.4/IvyeaOps-macOS-v1.14.4.zip) · [Linux](#linux) · [v1.14.4 release notes](https://github.com/Hector-xue/IvyeaOps/releases/tag/v1.14.4) · [AGPL-3.0](LICENSE)
 
 <a href="https://ivyea.com/ivyea-v31/ops/a3c0ad0445146baeb79b/media/ops-demo.mp4"><picture><source media="(max-width: 540px)" srcset="docs/demo/ops-phone.webp"><img alt="30-day sales trends in the business dashboard" src="docs/demo/ops-bi.webp"></picture></a>
 
@@ -54,18 +54,18 @@ See the [mobile ads view](docs/demo/ops-phone-ads.webp). Invite at least two ava
 
 ## First run
 
-Download [v1.14.3](https://github.com/Hector-xue/IvyeaOps/releases/tag/v1.14.3), verify [SHA256SUMS.txt](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.3/SHA256SUMS.txt) and extract the entire archive. On Windows x64, launch `IvyeaOpsServer.exe` and leave the console open. On an Apple Silicon Mac, open `IvyeaOps.app` and check the source when prompted. The desktop bundles include the runtime.
+Download [v1.14.4](https://github.com/Hector-xue/IvyeaOps/releases/tag/v1.14.4), verify [SHA256SUMS.txt](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.4/SHA256SUMS.txt) and extract the entire archive. On Windows x64, launch `IvyeaOpsServer.exe` and minimize the window to keep the service running. Closing the window stops the service. On an Apple Silicon Mac, open `IvyeaOps.app` and check the source when prompted. Closing the window keeps the service running. Click the Dock icon to reopen it or press ⌘Q to quit. The desktop bundles include the runtime.
 
 ### Linux
 
 Start in an empty directory with Python 3.9+ (3.12 recommended), venv, curl, unzip and sha256sum. Installing dependencies requires internet access.
 
 ```bash
-base=https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.3
-curl -fL "$base/IvyeaOps-v1.14.3.zip" -o IvyeaOps-v1.14.3.zip &&
+base=https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.4
+curl -fL "$base/IvyeaOps-v1.14.4.zip" -o IvyeaOps-v1.14.4.zip &&
 curl -fL "$base/SHA256SUMS.txt" -o SHA256SUMS.txt &&
 grep '  IvyeaOps-v1\.14\.2\.zip$' SHA256SUMS.txt | sha256sum -c - &&
-unzip IvyeaOps-v1.14.3.zip &&
+unzip IvyeaOps-v1.14.4.zip &&
 cd IvyeaOps &&
 IVYEA_GH_PROXY=none bash scripts/install.sh &&
 bash scripts/start.sh
@@ -75,7 +75,7 @@ Set the admin password in the terminal, or press Enter to generate one and save 
 
 ### Sign in and run a query
 
-Open `http://127.0.0.1:8001` and sign in as `admin` with the installation password. For a new Windows x64 or macOS desktop setup, save the initial password shown once in the dialog and change it after signing in. Back up existing installations and read the [upgrade guide](docs/UPGRADE.md) first.
+Open `http://127.0.0.1:8001` and sign in as `admin` with the installation password. For a new Windows x64 or macOS desktop setup, save the initial password shown once in the dialog and change it after signing in. Back up existing installations and read the [upgrade guide](docs/UPGRADE.md) first. Compatible Windows x64 servers check for updates from the account menu. For v1.14.2 or v1.14.3, follow the [one-time setup instructions](docs/windows-install.md) in the new package.
 
 Try the demo under **Local warehouse → Query** to inspect data sources and collection times. Configure a model endpoint, model name and key when needed. The [Windows helper](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.1/Ivyea-Windows-Local.zip) and [warehouse guide](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.1/Ivyea-Warehouse-Guide.pdf) are for optional read-only queries across computers. You can authorize accounts directly in the workspace.
 

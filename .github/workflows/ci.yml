@@ -79,7 +79,7 @@ jobs:
         run: |
           set -euo pipefail
           python -m pytest -q --timeout=90 --timeout-method=thread --junitxml=../core.xml \
-            tests/test_version_resolution.py tests/test_frozen_agent_serve.py \
+            tests/test_version_resolution.py tests/test_frozen_agent_serve.py tests/test_launcher.py \
             tests/test_lingxing_scope.py tests/test_report_history.py \
             tests/test_module_permission_dependency.py tests/test_migration_audit.py
           python -IB -c 'import xml.etree.ElementTree as ET; r=ET.parse("../core.xml"); assert r.findall(".//testcase") and not r.findall(".//skipped")'

@@ -1,4 +1,4 @@
-"""终端子系统的业务层：bash 历史、上传图片落盘、实时会话的增删查、旧版 ttyd 的启停。
+"""终端子系统的业务层：bash 历史、上传文件落盘、实时会话的增删查、旧版 ttyd 的启停。
 
 原来写在 routers/terminal.py 里（含建表语句），2026-12-08 解耦整改拆出，见 ADR-0062。
 """
@@ -10,7 +10,7 @@ import re
 import sqlite3
 import subprocess
 import sys
-import tempfile
+from io import BytesIO
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
@@ -387,13 +387,12 @@ async def close_live_session(session_id: str):
     return {"ok": True}
 
 
+def save_upload_file(filename: str | None, stream, size: int | None) -> dict:
+    from app.services import file_uploads
+
+    return file_uploads.store(stream, filename, _UPLOAD_DIR, size=size, terminal=True)
+
+
 def save_upload_image(filename: str, content: bytes) -> dict:
-    """Save an uploaded image under ~/saved-images and return its server path."""
-    _UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    suffix = Path(filename or "img.png").suffix or ".png"
-    # A single paste may contain several images with the same extension.
-    # Reserve each destination exclusively, including across worker processes.
-    with tempfile.NamedTemporaryFile(dir=_UPLOAD_DIR, prefix=f"upload_{ts}_", suffix=suffix, delete=False) as image:
-        image.write(content)
-    return {"ok": True, "path": image.name, "size": len(content)}
+    """Compatibility for callers of the old image helper."""
+    return save_upload_file(filename if Path(filename).suffix else "img.png", BytesIO(content), len(content))

@@ -2908,6 +2908,19 @@ export function installMockApi(): void {
     const ms = delayFor((config.baseURL || "") + (config.url || ""));
     if (ms) await new Promise((r) => setTimeout(r, ms));
     const full = (config.baseURL || "/api").replace(/^\/api/, "") + (config.url || "");
+    if (location.search.includes("qaUpload=1") && ["/ivyea-agent/session-files", "/terminal/upload-file"].includes(full)) {
+      const w = window as any;
+      const file: File = (config as any).data.get("file");
+      w.__uploadRoute = full;
+      w.__uploadSignature = Array.from(new Uint8Array(await file.slice(0, 4).arrayBuffer()));
+      (config as any).onUploadProgress?.({ loaded: 46, total: 100 });
+      while (w.__holdUpload) await new Promise(resolve => setTimeout(resolve, 40));
+      const handle = "u-0123456789012345678901234567.zip";
+      const data = { ok: true, name: file.name, size: file.size, original_only: true, chars: 0, text: "",
+        truncated: false, path: "/home/example/.ivyea-uploads/012345678901234567890123/" + handle,
+        url: "/api/assistant/session-file/" + handle };
+      return { data, status: 200, statusText: "OK", headers: {}, config } as never;
+    }
     // 仅在专项夹具中控制回执，其它验证台样本仍走默认适配器。
     if (location.search.includes("qaAdPreview=") && (full === "/ad-audit/runners" || full === "/ad-audit/upload")) {
       const result: any = await reply(config);

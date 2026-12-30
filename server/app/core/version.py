@@ -9,6 +9,16 @@ from pathlib import Path
 logger = logging.getLogger("ivyea.core.version")
 
 
+WINDOWS_SLOTS = ".ivyea-programs"
+
+
+def storage_root(program: Path) -> Path:
+    """Only a frozen Windows program in a version slot shares the original settings and data."""
+    if sys.platform == "win32" and getattr(sys, "frozen", False) and program.parent.name == WINDOWS_SLOTS:
+        return program.parent.parent
+    return program
+
+
 def runtime_root() -> Path:
     if getattr(sys, "frozen", False):
         binary = Path(sys.executable).resolve().parent

@@ -1064,6 +1064,9 @@ body::after{
 /* --- Upload Toast --- */
 .th-upload-toast {
   display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
   align-items: center;
   gap: 6px;
   padding: 6px 12px;
@@ -1074,7 +1077,12 @@ body::after{
   color: var(--t);
   flex-shrink: 0;
 }
+.th-upload-toast .th-file-name { max-width: 40%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.th-upload-toast progress { flex: 1; min-width: 50px; accent-color: var(--acc); }
 .th-upload-toast code {
+  flex: 1 1 180px;
+  min-width: 0;
+  user-select: all;
   cursor: pointer;
   color: var(--blue);
   word-break: break-all;
@@ -4602,7 +4610,9 @@ html:is([data-skin="quiet"],[data-skin="lucent"],[data-skin="flat"]) .sb-workspa
   padding:3px 6px 3px 7px;border:1px solid var(--b2);border-radius:var(--r);
   background:var(--bg2);font-size:var(--fs-95);color:var(--t2)}
 /* 名字长了截断，别把「收进知识库」和 ✕ 挤出胶囊外面 */
-.cc-doc-name{max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-style:normal}
+.cc-doc progress{width:68px;max-width:30%;accent-color:var(--acc)}
+.cc-doc a.cc-doc-name{color:inherit;text-decoration:underline;text-underline-offset:2px}
+.cc-doc-name{min-width:0;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-style:normal}
 .cc-doc-size{color:var(--t3);font-size:var(--fs-9);flex-shrink:0}
 .cc-doc-keep{border:none;background:none;padding:0 2px;cursor:pointer;flex-shrink:0;
   color:var(--acc);font-size:var(--fs-9);text-decoration:underline}
@@ -4953,18 +4963,17 @@ html:is([data-skin="quiet"],[data-skin="lucent"],[data-skin="flat"]) .sb-workspa
 
 /* ── 弹出菜单 ─────────────────────────────────────────────────────────────
    向**上**弹（bottom:100%）：它钉在窗口最底，向下没有空间。 */
-/* 宽度**不跟着侧栏走**：侧栏可以被拖到 180px，而菜单里「版本 v1.1.116  有新版本 →」
-   这一行本身就要 220px 才放得下 —— 跟着缩的结果是版本号被截成"版本 v…"，
-   而这一项存在的全部意义就是让人看见版本号。 */
-.sb-menu{position:absolute;left:8px;bottom:calc(100% - 2px);z-index:600;
-  min-width:248px;width:max-content;max-width:min(320px,calc(100vw - 24px));
+/* 展开时菜单固定在侧栏内，版本号单独换行。收起时仍可从头像打开。 */
+.sb-menu{position:absolute;left:8px;right:8px;bottom:calc(100% - 2px);z-index:600;
+  min-width:0;width:auto;box-sizing:border-box;max-height:calc(100dvh - 84px);
+  overflow-y:auto;overscroll-behavior:contain;
   background:var(--bg1);border:1px solid var(--b2);border-radius:10px;padding:5px;
   display:flex;flex-direction:column;gap:1px;
   box-shadow:0 10px 34px rgba(0,0,0,.28);
   animation:sb-menu-in .14s var(--ease,ease)}
 @keyframes sb-menu-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 /* 收起态下菜单不能跟着缩到 52px —— 那样一行字都放不下。脱离侧栏宽度自己撑开。 */
-.sb.collapsed .sb-menu{left:6px}
+.sb.collapsed .sb-menu{left:6px;right:auto;width:min(248px,calc(100vw - 12px))}
 .sb-menu-item{display:flex;align-items:center;gap:8px;width:100%;padding:6px 9px;
   border:none;border-radius:7px;background:transparent;color:var(--t2);
   font-family:var(--font);font-size:var(--fs-11);line-height:1.6;cursor:pointer;text-align:left;
@@ -4984,22 +4993,11 @@ html:is([data-skin="quiet"],[data-skin="lucent"],[data-skin="flat"]) .sb-workspa
 .sb-menu-back{color:var(--t3)}
 /* 20 套主题：给它自己的高度上限，别把菜单顶穿屏幕。 */
 .sb-menu-themes{max-height:46vh;overflow-y:auto;display:flex;flex-direction:column;gap:1px}
-/* 抽屉会裁剪超出侧栏的菜单。左右各留 8px，横屏时菜单本身可以上下滚动。 */
-@media (max-width: 900px) {
-  .sb-menu {
-    right: 8px; min-width: 0; width: auto; max-height: calc(100dvh - 84px);
-    overflow-y: auto; overscroll-behavior: contain;
-  }
-  .sb-menu-item, .sb-menu-sep { flex-shrink: 0; }
-  .sb-menu-version {
-    display: grid; grid-template-columns: 17px minmax(0, 1fr) auto; row-gap: 1px;
-  }
-  .sb-menu-version .sb-menu-label { display: contents; }
-  .sb-version-id {
-    grid-column: 2 / -1; grid-row: 2; white-space: normal; overflow-wrap: anywhere;
-    text-transform: none; letter-spacing: normal; font-size: 12px; color: var(--t3);
-  }
-}
+.sb-menu-item,.sb-menu-sep{flex-shrink:0}
+.sb-menu-version{display:grid;grid-template-columns:17px minmax(0,1fr) auto;row-gap:1px}
+.sb-menu-version .sb-menu-label{display:contents}
+.sb-version-id{grid-column:2 / -1;grid-row:2;white-space:normal;overflow-wrap:anywhere;
+  text-transform:none;letter-spacing:normal;font-size:12px;color:var(--t3)}
 .sb-menu-cost{display:flex;align-items:center;gap:8px;padding:4px 9px;
   font-size:var(--fs-11);color:var(--t3)}
 

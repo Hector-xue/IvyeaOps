@@ -8,6 +8,18 @@
 
 ## [Unreleased]
 
+## [v1.14.4] - 2026-12-30
+
+**Windows x64 旧版首次升级**。使用 v1.14.2 或 v1.14.3 的用户，请先备份并停止原工作台。把新版 Windows x64 服务端解压到另一个空目录，从新目录双击「更新 IvyeaOps Windows x64.bat」，选择原安装目录。完成后可从左下角检查后续同代更新。详见[升级说明](https://github.com/Hector-xue/IvyeaOps/blob/v1.14.4/docs/windows-install.md)。
+
+Android 与 Workspace 客户端版本不变，[客户端下载](https://github.com/Hector-xue/IvyeaOps/releases/tag/v1.14.3)。本版服务端配套 IvyeaAgent v1.17.2。
+
+- Windows 和 macOS 启动窗口统一显示控制台地址、运行时长和版本。Windows 关窗停止服务，Mac 关窗后可点 Dock 图标恢复，按 ⌘Q 退出。
+- 任务台和服务器终端可直接上传 ZIP 等任意格式的原件，单个文件最大 300 MB。任务台能下载原件并复制服务器路径，文档未读出文字也能保留。
+- 左下角菜单随展开的侧栏宽度调整。手动检查更新会重新获取工作台版本，连接失败可重试。
+- Windows x64 独立服务端显示下载进度，完成校验后自动安装和重启，保留原配置、账号和数据。新版启动失败时回退到原程序。
+- 凌晨重启时会核实当天已完成的定时备份，避免重复生成相同日期的备份。
+
 ## [v1.14.3] - 2026-12-29
 
 已有工作台的用户可在[本版下载页](https://github.com/Hector-xue/IvyeaOps/releases/tag/v1.14.3)选择 Android 0.2.1 或名称带 Workspace 的桌面客户端。客户端用于连接正在运行的工作台。首次自托管请先安装服务端。Windows 工作区需要 WebView2，macOS 和 Linux 通过浏览器应用窗口运行。桌面客户端未做发行签名。Android 后台提醒受系统调度影响。

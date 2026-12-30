@@ -183,8 +183,8 @@ def test_account_settings_menu(page, width, height, theme):
           .map(el=>el.textContent)}
     })()""")
     print(width, theme, "menu", state)
+    assert state["right"] <= state["edge"] - 4 and state["over"] <= 1, state
     if mobile:
-        assert state["right"] <= state["edge"] - 4 and state["over"] <= 1, state
         assert page.js("getComputedStyle(document.querySelector('.sb-version-id')).textTransform==='none'")
     assert state["top"] >= 0 and state["bottom"] <= height and state["inner"] <= 1 and not state["clipped"], state
     if height >= 500:
@@ -201,6 +201,15 @@ def test_account_settings_menu(page, width, height, theme):
     assert page.js("document.querySelector('.sb-menu').scrollWidth<=document.querySelector('.sb-menu').clientWidth+1")
     page.click(".sb-menu-back")
     page.wait("document.querySelector('.sb-menu-version')")
+    if not mobile:
+        page.js("const panel=document.querySelector('.sb'); panel.style.minWidth=panel.style.width='200px'")
+        time.sleep(.3)
+        assert page.js("document.querySelector('.sb-menu').getBoundingClientRect().right <= 196")
+        # The initial badge response had no latest version. A manual check must go back to the server.
+        page.js("history.replaceState(null,'','?longVersion=1'); window.alerts=[]; window.alert=v=>window.alerts.push(v)")
+        page.click(".sb-menu-version")
+        page.wait("document.body.innerText.includes('未能取得有效的版本信息')")
+        assert not page.js("window.alerts.length")
 
 
 def test_floating_controls_leave_keys_accessible(page):

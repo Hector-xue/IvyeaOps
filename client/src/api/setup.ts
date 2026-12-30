@@ -50,13 +50,13 @@ export type UpdateProgress = {
 };
 
 export async function getUpdateInfo(timeout = 8000): Promise<UpdateInfo> {
-  const { data } = await api.get<UpdateInfo>("/setup/update-info", { timeout });
+  const { data } = await api.get<UpdateInfo>("/setup/update-info", { timeout, headers: { "Cache-Control": "no-cache" } });
   return data;
 }
 
 /** 开始下载新版；返回下载目标（版本号 / 文件名）。 */
-export async function startUpdateDownload(): Promise<{ target?: string }> {
-  const { data } = await api.post<{ target?: string }>("/setup/update/download");
+export async function startUpdateDownload(target: string): Promise<{ target?: string }> {
+  const { data } = await api.post<{ target?: string }>("/setup/update/download", null, { params: { target } });
   return data;
 }
 
@@ -66,8 +66,8 @@ export async function getUpdateProgress(): Promise<UpdateProgress> {
 }
 
 /** 安装并重启。成功时后端多半会被更新器杀掉，请求以网络错误结束 —— 调用方要分辨。 */
-export async function installUpdate(): Promise<void> {
-  await api.post("/setup/update/install");
+export async function installUpdate(target: string): Promise<void> {
+  await api.post("/setup/update/install", null, { params: { target } });
 }
 
 // ── 使用手册 ──────────────────────────────────────────────────────────────

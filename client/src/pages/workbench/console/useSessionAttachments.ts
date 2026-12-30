@@ -4,7 +4,8 @@
  * 把那份报告的 Markdown 当成一份附件挂上（同一条路）。
  * 从 Console.tsx 拆出（2026-12-09）。
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { uploadLimit } from "../../../api/fileTransfer";
 import { insightJob } from "../../../api/insight";
 import { ivyeaKnowledgeUpload, ivyeaSessionFile } from "../../../api/ivyeaKnowledge";
 import type { ComposerDoc } from "../../../components/console/Composer";
@@ -16,51 +17,54 @@ const MAX_DOCS = 4;
 
 export function useSessionAttachments(notify: Notify, insightJobId: string) {
   const [docs, setDocs] = useState<ComposerDoc[]>([]);
-  const [attaching, setAttaching] = useState(false);
+  const pending = useRef(0);
+  const sequence = useRef(0);
+  const attaching = docs.some(d => d.uploading !== undefined);
 
-  /** 视频：先挂一个「处理中」的胶囊，传完、看完再换成档案正文（几十秒到几分钟，期间可以接着打字）。 */
-  const attachVideo = useCallback(async (file: File) => {
-    const key = `${file.name}-${file.size}-${Date.now()}`;
-    const patch = (fn: (d: ComposerDoc) => ComposerDoc | null) =>
-      setDocs((prev) => prev.flatMap((d) => (d._key === key ? (fn(d) ? [fn(d) as ComposerDoc] : []) : [d])));
-    setDocs((prev) => (prev.length >= MAX_DOCS
-      ? (notify("warn", `一轮最多带 ${MAX_DOCS} 份附件，先去掉一份再加。`), prev)
-      : [...prev, { name: file.name, text: "", chars: 0, truncated: false, url: "", file, _key: key,
-                    video: { id: "", status: "queued", step: "上传中", duration: 0, frames: [], transcriptChars: 0, note: "" } }]));
+  const attach = useCallback(async (file: File, originalOnly = false) => {
+    if (file.size > uploadLimit) return notify("warn", "单个文件最大 300 MB");
+    if (docs.filter(d => !d._key).length + pending.current >= MAX_DOCS) {
+      return notify("warn", "一轮最多带 4 份附件，先移除一份再加。");
+    }
+    pending.current += 1;
+    const key = String(++sequence.current);
+    const initial: ComposerDoc = { name: file.name, file, text: "", chars: 0, url: "",
+      _key: key, truncated: false, uploading: 0 };
+    const patch = (change: Partial<ComposerDoc>) =>
+      setDocs(prev => prev.map(d => d._key === key ? { ...d, ...change } : d));
+    setDocs(prev => [...prev, initial]);
     try {
-      const job = await uploadVideo(file, (pct) =>
-        patch((d) => ({ ...d, video: { ...d.video!, step: pct < 100 ? `上传中 ${pct}%` : "上传完了，开始看" } })));
-      const done = await waitVideo(job.id, (j) => patch((d) => ({ ...d, url: j.source_url, video: {
-        id: j.id, status: j.status, step: j.step, duration: j.duration, frames: j.frames,
-        transcriptChars: j.transcript_chars, note: [j.look_error && `画面：${j.look_error}`, j.asr_note && `声音：${j.asr_note}`].filter(Boolean).join("\n"),
-      } })));
-      if (done.status === "failed") {
-        patch(() => null);
-        notify("error", done.error || "视频没看成");
-        return;
+      if (!originalOnly && isVideoFile(file)) {
+        try {
+          const job = await uploadVideo(file, pct => patch({ uploading: pct }));
+          const done = await waitVideo(job.id, j => patch({ uploading: undefined,
+            url: j.source_url, video: {
+              id: j.id, status: j.status, step: j.step, duration: j.duration, frames: j.frames,
+              transcriptChars: j.transcript_chars,
+              note: [j.look_error && "画面 " + j.look_error, j.asr_note && "声音 " + j.asr_note].filter(Boolean).join("\n"),
+            },
+          }));
+          if (done.status !== "failed" && done.dossier) {
+            patch({ _key: undefined, text: done.dossier, chars: done.dossier.length });
+            if (done.look_error) notify("warn", "画面没看成，" + done.look_error);
+            return;
+          }
+        } catch {
+          // Unsupported codecs and installations without video analysis still accept originals.
+        }
+        notify("warn", "视频未能解析，改为上传原件");
+        patch({ video: undefined, uploading: 0 });
+        originalOnly = true;
       }
-      patch((d) => ({ ...d, text: done.dossier, chars: done.dossier.length }));
-      if (done.look_error) notify("warn", `画面没看成：${done.look_error}`);
-    } catch (e: any) {
-      patch(() => null);
-      notify("error", errText(e, "视频没传上去"));
-    }
-  }, [notify]);
-
-  const attach = useCallback(async (file: File) => {
-    if (isVideoFile(file)) return attachVideo(file);
-    setAttaching(true);
-    try {
-      const got = await ivyeaSessionFile(file);
-      setDocs((prev) => (prev.length >= MAX_DOCS
-        ? (notify("warn", `一轮最多带 ${MAX_DOCS} 份附件，先去掉一份再加。`), prev)
-        : [...prev, { ...got, file }]));
-    } catch (e: any) {
-      notify("error", errText(e, "读取文件失败"));
+      const got = await ivyeaSessionFile(file, uploading => patch({ uploading }), originalOnly ? "original" : "auto");
+      patch({ ...got, uploading: undefined, _key: undefined });
+    } catch (error) {
+      setDocs(prev => prev.filter(d => d._key !== key));
+      notify("error", file.name + " · " + errText(error, "文件上传失败"));
     } finally {
-      setAttaching(false);
+      pending.current -= 1;
     }
-  }, [notify, attachVideo]);
+  }, [docs, notify]);
 
   const toKnowledge = useCallback(async (index: number) => {
     const d = docs[index];

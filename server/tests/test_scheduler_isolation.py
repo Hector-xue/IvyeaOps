@@ -60,3 +60,7 @@ def test_explicit_daily_tick_still_backs_up_once(at_three):
     assert schedules._LAST_BACKUP_DAY == "2026-01-12"
     package, = (at_three / "backups").glob("*.zip")
     assert backup.inspect(package)["ok"]
+    schedules._LAST_BACKUP_DAY = ""  # A fresh process at 03:15 uses the persisted result.
+    asyncio.run(schedules._daily_backup_tick())
+    assert list((at_three / "backups").glob("*.zip")) == [package]
+    assert len(jobs.list_jobs(kind="backup.daily")) == 1

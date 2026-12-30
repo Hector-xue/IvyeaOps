@@ -21,7 +21,7 @@ import BrandLogo from "./BrandLogo";
  *   · 版本号常驻在账户行的**副标题**里（顺眼扫到，不占独立控件位）；
  *   · 有新版本时头像挂**红点**，菜单里那一行也变红 —— 红点是"有事发生"的
  *     最低成本表达，用户不需要认识它就知道该点进去看看。
- * 点进去走的还是原来那条 startUpdate()，更新逻辑一行没改。
+ * 红点只作提示，点击后单独检查当前连接的工作台。
  *
  * ── 收起态 ───────────────────────────────────────────────────────────────
  * 侧栏收成 52px 时只剩头像和红点，菜单照常能开 —— 收起侧栏的人恰恰是最不想
@@ -136,7 +136,7 @@ export default function AccountMenu(props: AccountMenuProps) {
               <button className="sb-menu-item" onClick={run(() => navigate("/devices"))}>
                 <i className="sb-menu-ic"><MonitorSmartphone size={15} /></i>
                 <span className="sb-menu-label">设备中心</span>
-                <span className="sb-menu-tail">手机与电脑<Icon name="chev-right" size={14} /></span>
+                <span className="sb-menu-tail"><Icon name="chev-right" size={14} /></span>
               </button>
               {isAdmin && (
                 <button className="sb-menu-item" onClick={run(() => openSettings())}>

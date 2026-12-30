@@ -25,11 +25,13 @@ from app.core.errors import ServiceError
 from app.core.proc import no_window_kwargs
 import asyncio
 import logging
+import hashlib
+import http.client
+import re
 import json
 import os
 import shlex
 import shutil
-import subprocess
 import sys
 import tempfile
 import threading
@@ -38,6 +40,7 @@ import zipfile
 from pathlib import Path
 from typing import AsyncGenerator
 from app.core import hub_settings as _hs
+from app.core import windows_update as desktop
 from app.core.version import app_version, runtime_root
 
 logger = logging.getLogger("ivyea.services.setup_service")
@@ -52,22 +55,8 @@ _LATEST_RELEASE_API = "https://api.github.com/repos/Hector-xue/IvyeaOps/releases
 
 
 def _version_tuple(value: str) -> tuple[int, int, int] | None:
-    text = (value or "").strip().lstrip("vV")
-    parts = text.split(".")
-    if len(parts) < 3:
-        return None
-    nums: list[int] = []
-    for p in parts[:3]:
-        digits = ""
-        for ch in p:
-            if ch.isdigit():
-                digits += ch
-            else:
-                break
-        if not digits:
-            return None
-        nums.append(int(digits))
-    return nums[0], nums[1], nums[2]
+    match = re.fullmatch(r"[vV]?(\d{1,9})\.(\d{1,9})\.(\d{1,9})(?:\+[a-zA-Z0-9.-]+)?", (value or "").strip())
+    return tuple(map(int, match.groups())) if match else None
 
 
 # ---------------------------------------------------------------------------
@@ -168,27 +157,50 @@ def _ivyea_install_shell(root: Path) -> str:
 
 def _windows_update_supported(root: Path) -> bool:
     from app.core.config import settings
-    return (
-        not (settings.data_dir / ".ivyea-writer").exists()
-        and not (root / "server" / ".env").exists()
-        and sys.platform.startswith("win")
-        and (root / "IvyeaOpsServer.exe").is_file()
-        and (root / "scripts" / "windows-action-gui.ps1").is_file()
-    )
+    if sys.platform != "win32" or not getattr(sys, "frozen", False):
+        return False
+    try:
+        desktop.eligible(root, settings.data_dir)
+        return True
+    except (RuntimeError, OSError, ValueError, KeyError):
+        return False
 
-
-# ── In-app update with real progress (Windows x64) ───────────────────────────
-# Two-phase flow driven by an in-app modal instead of the external WinForms
-# window: (1) the backend downloads the zip itself, exposing live progress;
-# (2) "install" spawns the detached updater with the pre-downloaded zip — it
-# stops this backend, copies files, restarts. The frontend then polls
-# /api/health until the new version is up.
 
 _UPDATE_LOCK = threading.Lock()
 _UPDATE_STATE: dict = {"phase": "idle", "percent": 0, "downloaded": 0, "total": 0,
-                       "error": "", "zip_path": "", "target": ""}
-_UPDATE_ZIP_URL = ("https://github.com/Hector-xue/IvyeaOps/releases/latest/download/"
-                   "IvyeaOps-Windows-x64.zip")
+                       "error": "", "target": ""}
+_CANDIDATE: Path | None = None
+_CANDIDATE_PROOF = ""
+
+
+def _stable_release():
+    req = urllib.request.Request(_LATEST_RELEASE_API, headers={
+        "Accept": "application/vnd.github+json", "User-Agent": "IvyeaOps-update-check",
+        "Cache-Control": "no-cache",
+    })
+    with urllib.request.urlopen(req, timeout=6) as response:
+        data = json.load(response)
+    if not isinstance(data, dict) or data.get("draft") or data.get("prerelease"):
+        raise ValueError("没有可用的稳定版本")
+    desktop.number(data.get("tag_name") or "")
+    return data
+
+
+def _windows_asset(release):
+    tag = release["tag_name"]
+    desktop.number(tag)
+    name = f"IvyeaOps-Windows-x64-{tag}.zip"
+    url = f"https://github.com/Hector-xue/IvyeaOps/releases/download/{tag}/{name}"
+    assets = [a for a in release.get("assets", []) if a.get("name") == name]
+    if len(assets) != 1:
+        raise ValueError("Windows 发行包尚未就绪")
+    asset = assets[0]
+    digest = asset.get("digest") or ""
+    size = int(asset.get("size") or 0)
+    if (asset.get("browser_download_url") != url or not re.fullmatch("sha256:[a-f0-9]{64}", digest)
+            or not 0 < size <= 2 * 1024**3):
+        raise ValueError("无法验证 Windows 发行包")
+    return url, size, digest[7:]
 
 
 def _check_history_protocol(zf):
@@ -210,51 +222,46 @@ def _check_generation(zf):
         raise RuntimeError("更新包无法核实数据代次协议，请保留原版本")
 
 
-def _update_download_worker(url: str, dest: Path) -> None:
+def _update_download_worker(home, tag, url, size, digest):
+    global _CANDIDATE, _CANDIDATE_PROOF
+    slot = None
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "IvyeaOps-updater"})
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            total = int(resp.headers.get("Content-Length") or 0)
-            _UPDATE_STATE.update(total=total)
+        slots = home / desktop.SLOTS
+        slots.mkdir(mode=0o700, exist_ok=True)
+        desktop.check(slots.resolve() == slots and not desktop.link(slots), "程序目录异常")
+        desktop.check(shutil.disk_usage(slots).free > size + 128 * 1024**2, "程序盘空间不足")
+        with tempfile.TemporaryDirectory(dir=slots) as staging:
+            path = Path(staging) / "update.zip"
+            req = urllib.request.Request(url, headers={"User-Agent": "IvyeaOps-updater"})
+            value = hashlib.sha256()
             done = 0
-            with open(dest, "wb") as fh:
-                while True:
-                    chunk = resp.read(256 * 1024)
-                    if not chunk:
-                        break
-                    fh.write(chunk)
-                    done += len(chunk)
-                    _UPDATE_STATE.update(
-                        downloaded=done,
-                        percent=round(100 * done / total, 1) if total else 0)
-        # Integrity gate — a truncated/corrupt download must NEVER reach robocopy,
-        # or it installs a broken onefile exe whose python3xx.dll fails to load
-        # ("找不到指定的模块"). Three checks, cheap → definitive:
-        size = dest.stat().st_size
-        if size < 1024 * 1024:  # sanity: a real bundle is ~90MB
-            raise RuntimeError("下载文件异常偏小，可能不是有效安装包")
-        if total and size != total:  # byte count must match Content-Length exactly
-            raise RuntimeError(
-                f"下载不完整（{size}/{total} 字节），请重试更新")
-        # Full CRC scan of the archive — catches silent truncation/corruption that
-        # a size match alone can miss, and confirms the exe entry is present.
-        try:
-            with zipfile.ZipFile(dest) as zf:
-                bad = zf.testzip()
-                if bad is not None:
-                    raise RuntimeError(f"安装包损坏（{bad} 校验失败），请重试更新")
-                if not any(n.endswith("IvyeaOpsServer.exe") for n in zf.namelist()):
-                    raise RuntimeError("安装包内未找到 IvyeaOpsServer.exe，下载可能损坏")
+            with urllib.request.urlopen(req, timeout=30) as resp, path.open("xb") as output:
+                while block := resp.read(512 * 1024):
+                    done += len(block)
+                    desktop.check(done <= size, "安装包长度异常")
+                    value.update(block)
+                    output.write(block)
+                    _UPDATE_STATE.update(downloaded=done, percent=min(99, done * 100 // size))
+            desktop.check(done == size and value.hexdigest() == digest, "安装包长度或摘要不符")
+            slot = Path(tempfile.mkdtemp(prefix=tag + "-", dir=slots))
+            with zipfile.ZipFile(path) as zf:
                 _check_generation(zf)
-        except zipfile.BadZipFile:
-            raise RuntimeError("下载的文件不是有效的 zip 安装包，请重试更新")
-        _UPDATE_STATE.update(phase="downloaded", percent=100, zip_path=str(dest))
-    except Exception as exc:  # noqa: BLE001
-        _UPDATE_STATE.update(phase="error", error=f"下载失败：{exc}")
-        try:
-            dest.unlink(missing_ok=True)
-        except OSError:
-            logger.debug("dest.unlink 失败（旁路，已忽略）", exc_info=True)
+                desktop.extract(zf, slot, tag)
+        verified = desktop.file_proof(slot)
+        with _UPDATE_LOCK:
+            _CANDIDATE_PROOF = verified
+            _CANDIDATE = slot
+            _UPDATE_STATE.update(phase="downloaded", percent=100)
+    except Exception as exc:
+        logger.warning("工作台下载或校验失败 (%s)", type(exc).__name__)
+        if slot:
+            # A private extraction directory created by this invocation. Never an installed version.
+            try:
+                shutil.rmtree(slot)
+            except OSError:
+                logger.warning("未能回收本次未完成的程序包")
+        _UPDATE_STATE.update(phase="error", error=str(exc) if isinstance(exc, RuntimeError)
+                             else "下载或校验失败，请检查网络和磁盘空间后重试。")
 
 
 # GBrain 的安装脚本已移除。知识库现在由 IvyeaAgent 自带，GBrain 只剩尚未迁完的
@@ -440,185 +447,103 @@ def setup_status():
 
 def update_info():
     current = app_version()
-    root = _runtime_root()
-    supported = _windows_update_supported(root)
-    fallback_url = "https://github.com/Hector-xue/IvyeaOps/releases/latest"
+    supported = _windows_update_supported(_runtime_root())
     result = {
-        "current": current,
-        "latest": "",
-        "update_available": False,
-        "release_url": fallback_url,
+        "current": current, "latest": "", "update_available": False,
+        "release_url": "https://github.com/Hector-xue/IvyeaOps/releases/latest",
         "platform_update_supported": supported,
-        "detail": "已是最新版本",
+        "detail": "未能获取最新版本，请检查网络后重试。",
     }
-
     try:
-        req = urllib.request.Request(
-            _LATEST_RELEASE_API,
-            headers={
-                "Accept": "application/vnd.github+json",
-                "User-Agent": "IvyeaOps-update-check",
-            },
-        )
-        with urllib.request.urlopen(req, timeout=4) as resp:
-            data = json.loads(resp.read().decode("utf-8", errors="replace"))
-    except Exception as exc:
-        result["detail"] = f"暂时无法检测新版本：{exc}"
+        release = _stable_release()
+        latest = release["tag_name"]
+        current_v = _version_tuple(current)
+        latest_v = desktop.number(latest)
+    except (OSError, ValueError, RuntimeError, TypeError, KeyError, http.client.HTTPException):
         return result
-
-    latest = str(data.get("tag_name") or "")
-    release_url = str(data.get("html_url") or fallback_url)
     result["latest"] = latest
-    result["release_url"] = release_url
-
-    current_v = _version_tuple(current)
-    latest_v = _version_tuple(latest)
-    available = bool(current_v and latest_v and latest_v > current_v)
-    result["update_available"] = available
-    if available:
-        if supported:
-            result["detail"] = f"发现新版本 {latest}"
-        else:
-            result["detail"] = f"发现新版本 {latest}，请在独立目录按隔离升级指南核对，禁止覆盖更新"
+    if not current_v:
+        result["detail"] = "无法识别当前工作台版本。"
+    elif latest_v > current_v:
+        result["update_available"] = True
+        result["detail"] = (f"发现新版本 {latest}" if supported else
+                            f"发现新版本 {latest}，请在运行工作台的电脑上升级。")
+    elif current_v == latest_v and current.lstrip("vV") == latest[1:]:
+        result["detail"] = "工作台已是最新版本"
+    else:
+        result["detail"] = f"当前工作台 {current}，最新正式版 {latest}"
     return result
 
 
 def start_windows_update():
-    """Launch the Windows x64 updater GUI from inside the running app.
+    """Legacy separate wizard. Configured desktops use the verified in-app transaction."""
+    raise ServiceError(409, "请使用左下角的检查更新，已有安装不允许使用覆盖安装脚本。")
 
-    The updater stops this backend process, so this endpoint only starts the
-    detached updater and returns immediately.
-    """
+
+def update_download(target: str = ""):
+    global _CANDIDATE
     root = _runtime_root()
     if not _windows_update_supported(root):
-        raise ServiceError(400, "已有安装禁止原地更新，请查阅隔离升级指南。")
-
-    script = root / "scripts" / "windows-action-gui.ps1"
-    if not script.is_file():
-        raise ServiceError(404, f"更新窗口脚本不存在：{script}")
-
-    ps = _powershell_bin()
-    if not ps:
-        raise ServiceError(500, "PowerShell 不可用，无法启动更新窗口。")
-
-    # The updater is a *visible* WinForms window (it shows the progress bar) and
-    # it STOPS this backend mid-way. So it must be:
-    #   - visible: do NOT pass -WindowStyle Hidden / CREATE_NO_WINDOW, or the
-    #     progress window never appears.
-    #   - detached: DETACHED_PROCESS + CREATE_NEW_PROCESS_GROUP so killing this
-    #     backend doesn't kill the updater (previously CREATE_NO_WINDOW kept it as
-    #     a child, so stopping the service also stopped the updater — no progress,
-    #     service never actually stopped/updated).
-    cmd = [
-        ps,
-        "-NoProfile",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-File",
-        str(script),
-        "-Mode",
-        "update",
-    ]
-    creationflags = 0
-    if sys.platform == "win32":
-        creationflags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+        raise ServiceError(400, "请在原工作台上核实安装和数据身份。")
     try:
-        subprocess.Popen(
-            cmd,
-            cwd=str(root),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            close_fds=True,
-            creationflags=creationflags,
-        )
-    except Exception as exc:
-        raise ServiceError(500, f"启动更新失败：{exc}") from exc
-
-    return {"ok": True, "detail": "更新窗口已启动。"}
-
-
-def update_download():
-    """Start downloading the latest Windows x64 bundle in the background."""
-    root = _runtime_root()
-    if not _windows_update_supported(root):
-        raise ServiceError(400, "已有安装禁止原地更新，请查阅隔离升级指南。")
+        release = _stable_release()
+        tag = release["tag_name"]
+        current = _version_tuple(app_version())
+        if (target and target != tag) or not current or desktop.number(tag) <= current:
+            raise ServiceError(409, "版本已变化，请重新检查。")
+        url, size, digest = _windows_asset(release)
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError, http.client.HTTPException) as exc:
+        raise ServiceError(502, "无法验证最新 Windows 安装包，请稍后重试。") from exc
     with _UPDATE_LOCK:
-        if _UPDATE_STATE["phase"] == "downloading":
-            return {"ok": True, "detail": "已在下载中"}
-        target = ""
+        phase = _UPDATE_STATE["phase"]
+        if phase == "installing":
+            raise ServiceError(409, "正在安装，请等待工作台重启。")
+        if phase in ("downloading", "downloaded"):
+            if _UPDATE_STATE["target"] == tag:
+                return {"ok": True, "target": tag}
+            if phase == "downloading":
+                raise ServiceError(409, "已有下载任务。")
+        _CANDIDATE = None
+        _UPDATE_STATE.update(phase="downloading", percent=0, downloaded=0, total=size,
+                             error="", target=tag)
         try:
-            req = urllib.request.Request(_LATEST_RELEASE_API,
-                                         headers={"Accept": "application/vnd.github+json",
-                                                  "User-Agent": "IvyeaOps-updater"})
-            with urllib.request.urlopen(req, timeout=6) as resp:
-                target = str(json.loads(resp.read().decode("utf-8", "replace")).get("tag_name") or "")
-        except Exception:  # noqa: BLE001 — tag is cosmetic; download still proceeds
-            logger.debug("urllib.request.Request 失败（旁路，已忽略）", exc_info=True)
-        dest = Path(tempfile.gettempdir()) / "IvyeaOps-update.zip"
-        _UPDATE_STATE.update(phase="downloading", percent=0, downloaded=0, total=0,
-                             error="", zip_path="", target=target)
-        threading.Thread(target=_update_download_worker, args=(_UPDATE_ZIP_URL, dest),
-                         daemon=True, name="ivyea-update-download").start()
-    return {"ok": True, "target": target}
+            threading.Thread(target=_update_download_worker,
+                             args=(desktop.owner(root), tag, url, size, digest),
+                             daemon=True, name="ivyea-update-download").start()
+        except RuntimeError as exc:
+            _UPDATE_STATE.update(phase="error", error="下载未启动。")
+            raise ServiceError(500, "无法启动下载。") from exc
+    return {"ok": True, "target": tag}
 
 
-def update_install():
-    """Spawn the detached updater using the pre-downloaded zip. It stops this
-    backend, copies program files (keeping data/config), and restarts — the
-    frontend keeps polling /api/health until the new version answers."""
+def update_install(target: str = ""):
+    from app.core.config import settings
     root = _runtime_root()
     if not _windows_update_supported(root):
-        raise ServiceError(400, "已有安装禁止原地更新，请查阅隔离升级指南。")
-    # Guard against a double-install: two concurrent updaters race on
-    # IvyeaOpsServer.exe — the 2nd hits a sharing violation (robocopy exit 11) and
-    # reports a scary failure even though the 1st succeeded. Atomically flip to
-    # "installing" so a second call is a no-op.
+        raise ServiceError(400, "当前安装无法安全切换。")
     with _UPDATE_LOCK:
+        tag = _UPDATE_STATE["target"]
+        if target and target != tag:
+            raise ServiceError(409, "版本已变化，请重新检查。")
         if _UPDATE_STATE["phase"] == "installing":
             return {"ok": True, "detail": "已在安装中"}
-        if _UPDATE_STATE["phase"] != "downloaded" or not _UPDATE_STATE["zip_path"]:
+        if _UPDATE_STATE["phase"] != "downloaded" or not _CANDIDATE:
             raise ServiceError(400, "安装包尚未下载完成。")
         _UPDATE_STATE["phase"] = "installing"
-    script = root / "scripts" / "update-exe.ps1"
-    if not script.is_file():
-        raise ServiceError(404, f"更新脚本不存在：{script}")
-    ps = _powershell_bin()
-    if not ps:
-        raise ServiceError(500, "PowerShell 不可用。")
-
-    # Breadcrumb: record that install was triggered BEFORE spawning, so even if the
-    # updater process never starts there's evidence (the earlier "no update.log at
-    # all" meant the updater never ran — invisible/swallowed).
-    log_path = root / "logs" / "update.log"
-    try:
-        log_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(log_path, "a", encoding="utf-8") as fh:
-            fh.write(f"\n[update_install] triggered; ps={ps}; script={script}; "
-                     f"zip={_UPDATE_STATE['zip_path']}\n")
-    except Exception:
-        logger.debug("log_path.parent.mkdir 失败（旁路，已忽略）", exc_info=True)
-
-    # Launch via `cmd /c start` rather than a hidden detached Popen: `start` makes
-    # the updater a brand-new independent process (survives this backend being
-    # stopped mid-update — a hidden DETACHED child could be cascade-killed by a job
-    # object), and it runs in a VISIBLE window WITHOUT -NonInteractive, so on error
-    # it pauses on screen instead of vanishing silently. The in-app modal still
-    # polls /api/health for completion.
-    inner = (f'"{ps}" -NoProfile -ExecutionPolicy Bypass -File "{script}" '
-             f'-ZipPath "{_UPDATE_STATE["zip_path"]}"')
-    try:
-        if sys.platform == "win32":
-            # `start "<title>" /min <cmd>` — cmd's start launches powershell as an
-            # independent process in its own (minimized) window, then cmd exits.
-            subprocess.Popen(f'start "IvyeaOps 更新" /min {inner}', cwd=str(root), shell=True)
-        else:
-            subprocess.Popen([ps, "-File", str(script), "-ZipPath", _UPDATE_STATE["zip_path"]],
-                             cwd=str(root))
-    except Exception as exc:  # noqa: BLE001
-        _UPDATE_STATE["phase"] = "downloaded"  # let the user retry
-        raise ServiceError(500, f"启动安装失败：{exc}") from exc
-    return {"ok": True, "detail": "正在安装，服务即将重启。"}
+        try:
+            desktop.program_files(_CANDIDATE, tag)
+            if desktop.file_proof(_CANDIDATE) != _CANDIDATE_PROOF:
+                _UPDATE_STATE["phase"] = "error"
+                _UPDATE_STATE["error"] = "下载内容已改变，请重新下载。"
+                raise ServiceError(409, _UPDATE_STATE["error"])
+            desktop.launch(root, _CANDIDATE, settings.port)
+        except ServiceError:
+            raise
+        except Exception as exc:
+            _UPDATE_STATE["phase"] = "downloaded"
+            raise ServiceError(409, str(exc) if isinstance(exc, RuntimeError)
+                               else "暂时无法切换，请核对运行状态。") from exc
+    return {"ok": True, "detail": "正在安装并重启工作台。"}
 
 
 def setup_complete():
@@ -629,4 +554,10 @@ def setup_complete():
 
 def update_progress() -> dict:
     """下载 / 安装进度的快照（前端轮询）。"""
-    return dict(_UPDATE_STATE)
+    snapshot = dict(_UPDATE_STATE)
+    if snapshot["phase"] == "idle" and sys.platform == "win32" and getattr(sys, "frozen", False):
+        home = desktop.owner(_runtime_root())
+        state = desktop.record(home / desktop.STATUS)
+        if state and state.get("phase") in ("installing", "done", "error"):
+            snapshot.update({key: state.get(key, "") for key in ("phase", "target", "error")})
+    return snapshot

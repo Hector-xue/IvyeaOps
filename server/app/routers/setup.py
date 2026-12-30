@@ -44,18 +44,14 @@ def update_info(_u: str = Depends(require_user)):
 
 @router.post("/setup/update")
 def start_windows_update(_u: str = Depends(require_user)):
-    """Launch the Windows x64 updater GUI from inside the running app.
-
-    The updater stops this backend process, so this endpoint only starts the
-    detached updater and returns immediately.
-    """
+    """Deprecated external update wizard."""
     return _svc.start_windows_update()
 
 
 @router.post("/setup/update/download")
-def update_download(_u: str = Depends(require_user)):
+def update_download(target: str = "", _u: str = Depends(require_user)):
     """Start downloading the latest Windows x64 bundle in the background."""
-    return _svc.update_download()
+    return _svc.update_download(target)
 
 
 @router.get("/setup/update/progress")
@@ -64,11 +60,9 @@ def update_progress(_u: str = Depends(require_user)):
 
 
 @router.post("/setup/update/install")
-def update_install(_u: str = Depends(require_user)):
-    """Spawn the detached updater using the pre-downloaded zip. It stops this
-    backend, copies program files (keeping data/config), and restarts — the
-    frontend keeps polling /api/health until the new version answers."""
-    return _svc.update_install()
+def update_install(target: str = "", _u: str = Depends(require_user)):
+    """Hand a verified program slot to the Windows supervisor."""
+    return _svc.update_install(target)
 
 
 @router.get("/setup/install-stream")

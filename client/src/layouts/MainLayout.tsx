@@ -335,20 +335,9 @@ export default function MainLayout() {
     };
   }, [isAdmin]);
 
-  const startUpdate = async () => {
-    if (updating) return;
-    if (updateInfo && !updateInfo.update_available) {
-      alert("当前已经是最新版本。");
-      return;
-    }
-    if (updateInfo && !updateInfo.platform_update_supported) {
-      alert(updateInfo.detail || "当前平台暂不支持应用内自动更新，将打开 Release 页面。");
-      window.open(updateInfo.release_url || "https://github.com/Hector-xue/IvyeaOps/releases/latest", "_blank");
-      return;
-    }
-    // In-app modal drives the whole flow: download w/ progress → install → poll
-    // health until the new version answers. No external WinForms window.
-    setUpdating(true);
+  // 后台轮询只负责徽标。每次点击均由更新窗口重新检查。
+  const startUpdate = () => {
+    if (isAdmin && !updating) setUpdating(true);
   };
   const [manualOpen, setManualOpen] = useState(false);
   // 系统配置改成对话框（见 components/AppDialog）。用全局事件而不是层层传回调：
@@ -757,7 +746,7 @@ export default function MainLayout() {
       {settingsSection !== null && (
         <SettingsDialog section={settingsSection || undefined} onClose={() => setSettingsSection(null)} />
       )}
-      {updating && <UpdateModal currentVersion={appVersion} onClose={() => setUpdating(false)} />}
+      {updating && <UpdateModal onChecked={setUpdateInfo} onClose={() => setUpdating(false)} />}
       {release && <WhatsNew release={release} onClose={() => setRelease(null)} />}
       {tourOn && hasTour(location.pathname) && (
         <Tour steps={TOURS[location.pathname]} onClose={() => setTourOn(false)} />

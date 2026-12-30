@@ -64,7 +64,6 @@ from app.services.agent_console import (
     MemoryPruneBody,
     AuthActionBody,
     _checked_auth_provider,
-    _SESSION_FILE_MAX_BYTES,
     _bridge_ctx,
 )
 
@@ -910,21 +909,15 @@ async def knowledge_upload(
 
 
 @router.post("/session-files")
-async def session_file_extract(
+def session_file_upload(
     file: UploadFile = File(...),
-    _user: str = Depends(require_user),
+    original_only: bool = Form(False),
+    extract_only: bool = Form(False),
+    info: dict = Depends(require_user_info),
 ) -> dict[str, Any]:
-    """把一份文档抽成正文，**只给这一轮对话用，不进知识库**。
-
-    此前任务台上传任何文件都直接走 knowledge/upload 进了知识库并重建索引 ——
-    用户的原话是"有些文件只是会话的时候用，并不需要纳入知识库"。这条路就是那个
-    "只用一次"的出口：不落盘、不建索引、不留档，抽完正文就把字交给前端，随下一条
-    消息作为 attachment 带给 agent。
-
-    想长期留着的，仍然走 knowledge/upload（界面上是一个显式的勾选）。
-    """
-    data = await file.read(_SESSION_FILE_MAX_BYTES + 1)
-    return _svc.extract_session_file(file.filename, data)
+    """按账号保存原件，能读的文档另带正文。同步路由在线程池中分块写入。"""
+    return _svc.upload_session_file(file.filename, file.file, file.size, info["id"],
+                                    original_only=original_only, extract_only=extract_only)
 
 
 @router.post("/knowledge/uploads/apply")
