@@ -1,5 +1,5 @@
 /** Bot 中控台的状态文案、颜色、白板分列。页面和侧栏共用这一份。 */
-import type { CardStatus, MissionStatus } from "../../api/bots";
+import type { CardStatus, MissionStatus, MissionSummary, MissionEvent } from "../../api/bots";
 
 export type Tone = "neutral" | "good" | "warn" | "bad" | "info" | "brand";
 
@@ -24,6 +24,25 @@ export const MISSION_STATUS: Record<MissionStatus, { label: string; tone: Tone }
   failed: { label: "没拆成", tone: "bad" },
   cancelled: { label: "已取消", tone: "neutral" },
 };
+
+// 名册中的是当前默认配置。优先展示该单最近的真实调度记录，兼容未记录结构化字段的旧工作单。
+export function lastDispatch(events: MissionEvent[], stage: "讨论" | "拆解", leader?: string) {
+  for (let n = events.length - 1; n >= 0; n--) {
+    const e = events[n];
+    if (e.kind !== "note" || e.card || !e.bot || (leader && e.bot !== leader)) continue;
+    if (e.stage === stage) return { bot: e.bot, model: e.model, effort: e.effort };
+    const old = e.text.match(/^(讨论|拆解) · .+? · (.+?) · 推理 ([^（]+)/);
+    if (old?.[1] === stage) return { bot: e.bot, model: old[2], effort: old[3] };
+  }
+}
+
+/** 总管问答和拟案共用 draft。只有拿到方案时才等待确认。 */
+export function summaryStatus(m: MissionSummary): { label: string; tone: Tone } {
+  if (m.manager_busy) return { label: "总管处理中", tone: "info" };
+  if (m.manager_discussion) return m.error
+    ? { label: "讨论中断", tone: "warn" } : { label: "对话", tone: "neutral" };
+  return MISSION_STATUS[m.status];
+}
 
 /** 白板的列：「需要你」放最前面 —— 这是人唯一需要盯的一列。失败和跳过并成一列。 */
 export const COLUMNS: { key: string; label: string; statuses: CardStatus[] }[] = [

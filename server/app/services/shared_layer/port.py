@@ -6,20 +6,44 @@
 from __future__ import annotations
 
 import logging
-from typing import Optional
+from contextlib import nullcontext
+from contextvars import copy_context
+from typing import ContextManager, Optional
 
-from app.services.agent_backends import ops_port
+from app.services.agent_backends import ops_port, registry
 from app.services.agent_backends.protocol import SharedServer
 
 logger = logging.getLogger("ivyea.services.shared_layer.port")
 
 
 class SharedLayerPort:
+    def read_access(self) -> ContextManager[None]:
+        """审计等独立调用仅复核当前登录。保留任务台、定时、临时汇总的原授权和明确拒绝。"""
+        from . import business
+        if business.handle() is not None:
+            return nullcontext()
+        return business.console_access(False)
+
     def shared_server(self, agent_id: str, label: str) -> Optional[SharedServer]:
         from . import business, endpoint
         handle = business.handle()
+        if handle == "":
+            return None
+        known = agent_id in registry.ids()
+        if not known and handle is None:
+            return None
+        if known and registry.get(agent_id).capabilities().transient_shared:
+            # resolve 会激活工具桥的身份；构造列表不能改动调用方的上下文。
+            def allowed() -> tuple[str, ...]:
+                row = business.resolve(handle) if handle else None
+                return tuple(t["name"] for t in business.list_tools(row)) if row else ()
+
+            names = copy_context().run(allowed)
+            if not handle or not names:
+                return None
+            return SharedServer(name=endpoint.SERVER_NAME, url=endpoint.local_url(), token=handle, tool_names=names)
         if handle is not None:
-            return SharedServer(name=endpoint.SERVER_NAME, url=endpoint.local_url(), token=handle) if handle else None
+            return SharedServer(name=endpoint.SERVER_NAME, url=endpoint.local_url(), token=handle)
         return SharedServer(name=endpoint.SERVER_NAME, url=endpoint.local_url(),
                             token=endpoint.token_for(agent_id, label))
 

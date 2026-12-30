@@ -47,6 +47,8 @@
  "GET /probe",
  "POST /api/admin/restore",
  "POST /api/bot-hooks/{token}",
+ "POST /api/bots/manager",
+ "POST /api/bots/missions/{mid}/manager",
  "POST /api/data-sources/ad-advice",
  "POST /api/data-sources/ad-tasks",
  "POST /api/data-sources/ad-tasks/{tid}",

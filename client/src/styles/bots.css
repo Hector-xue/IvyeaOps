@@ -173,7 +173,10 @@
 .bx-events-all li{padding:6px 0;border-bottom:1px solid var(--b)}
 
 .bx-report{display:flex;flex-direction:column;gap:18px;max-width:920px}
-.bx-report-body{border:1px solid var(--b);border-radius:10px;padding:16px 20px;background:var(--bg)}
+/* 工作单标题和交付内容可能包含连续的文件名、函数名或提交号。 */
+.bx-mission-page .dsx-title{white-space:normal;overflow-wrap:anywhere;line-height:1.4}
+.bx-report-body{min-width:0;overflow-wrap:anywhere;border:1px solid var(--b);border-radius:10px;padding:16px 20px;background:var(--bg)}
+.bx-report-body .md-li > span:last-child{min-width:0}
 .bx-report-meta{display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:var(--fs-10);color:var(--t3)}
 .bx-followup h3{margin:0 0 4px;font-size:var(--fs-12)}
 .bx-followup p{margin:0 0 8px;font-size:var(--fs-10)}

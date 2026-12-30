@@ -154,11 +154,14 @@ export interface InboxItem {
   link: string;
   /** 必须处理的事（审批 / 工单 / 连接失败）：处理掉才会消失，标已读不算。 */
   sticky?: boolean;
+  /** 服务端生成，标识本人、当前提醒及本次事件，与审批编号分开。 */
+  reminder_key?: string;
   read: boolean;
 }
 
 export interface InboxResult {
   items: InboxItem[];
+  ignored?: InboxItem[];
   unread: number;
   errors: Record<string, string>;
 }
@@ -171,6 +174,11 @@ export async function fetchInbox() {
 export async function markInboxRead(ids: string[]) {
   const { data } = await api.post<{ ok: boolean; added: number }>("/inbox/read", { ids });
   return data;
+}
+
+export async function setInboxReminders(keys: string[], ignored: boolean) {
+  const { data } = await api.post<{ ok: boolean; ignored: boolean }>("/inbox/read", { reminders: { keys, ignored } });
+  if (!data.ok || data.ignored !== ignored) throw new Error("个人提醒未保存，请刷新后重试");
 }
 
 export async function markInboxAllRead() {

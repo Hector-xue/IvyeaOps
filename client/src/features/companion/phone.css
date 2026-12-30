@@ -1,0 +1,21 @@
+.ivc .ivp-nav { display:flex; padding:4px; border-radius:14px; background:var(--ivc-tint); gap:4px; margin:2px 0 18px; }
+.ivp-nav button { cursor:pointer; font:inherit; font-size:14px; font-weight:550; flex:1; min-height:38px; background:none; border:none; border-radius:11px; color:var(--t2); }
+.ivp-nav button[aria-pressed=true] { color:var(--t); background:var(--bg1); box-shadow:0 2px 5px #24160712; }
+.ivc .ivp { display:grid; grid-template-columns:minmax(0,1fr); gap:14px; overflow-wrap:anywhere; }
+.ivp-intro,.ivp-device { display:flex; align-items:flex-start; gap:12px; }
+.ivp-intro>div,.ivp-device>div { flex:1; min-width:0; }
+.ivp .ivc-symbol { color:var(--ivc-accent); background:var(--ivc-soft); }
+.ivp-device>svg { margin-top:4px; color:var(--t2); }
+.ivp-device { border-top:1px solid var(--ivc-line); padding:12px 0 0; }
+.ivp-panel { border:1px solid var(--ivc-line); border-radius:17px; background:var(--ivc-tint); padding:15px; }
+.ivp .ivp-panel strong { font-size:17px; }
+.ivp .ivp-panel p,.ivp .ivp-device p { font-size:13px; margin:6px 0 12px; }
+.ivp .ivp-intro p,.ivp p { font-size:13px; margin:3px 0 0; }
+.ivp .ivp-key { background:var(--bg1); padding:10px 12px 5px; margin:0 0 12px; border-radius:14px; }
+.ivp-key output { display:block; text-align:center; letter-spacing:.05em; font:650 clamp(18px,5.7vw,25px)/1.8 ui-monospace,monospace; user-select:all; }
+.ivp-key .ivc-heading { color:var(--t2); font-size:12px; }
+.ivp [role=status] { display:flex; align-items:center; gap:6px; color:#16835e; }
+.ivp svg { flex:none; }
+.ivp .ivp-device .ivc-link { flex-shrink:0; }
+.ivp .ivp-device .ivc-row { gap:6px; }
+.ivp .ivp-device .ivc-btn { padding:0 9px; }

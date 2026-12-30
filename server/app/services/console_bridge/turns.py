@@ -100,6 +100,13 @@ def _session_dir(session_id: str) -> str:
     return str(d)
 
 
+def _native_chat(backend: Any, *, persist: bool, use_tools: bool) -> bool:
+    """只有明确支持禁用工具的适配器才可在纯文字轮走原生续聊。临时轮从不续聊。"""
+    if not persist or not callable(getattr(backend, "chat", None)):
+        return False
+    return use_tools or (hasattr(backend, "capabilities") and backend.capabilities().native_text_chat)
+
+
 async def _attempt(q: asyncio.Queue, frames: TurnFrames, backend: Any, req: ChatRequest) -> None:
     """跑一遍。撞上限抛 AgentError(kind=limit)，由 _produce 决定换号重来还是排队到重置。"""
     if req.local_summary_only:
@@ -114,7 +121,8 @@ async def _attempt(q: asyncio.Queue, frames: TurnFrames, backend: Any, req: Chat
         server = ops_port.shared_server(backend.id, backend.label)
         if not server or server.token != key:
             raise AgentError(backend.id, "未取得本轮只读汇总工具授权，未发送内容")
-    if not req.use_tools:
+    native = _native_chat(backend, persist=req.persist, use_tools=req.use_tools)
+    if not req.use_tools and not native:
         from app.services.agent_backends.protocol import TextRequest
         text_req = TextRequest(prompt=history_prompt(req.history, req.message), system=req.system,
                                retrieval=req.retrieval, persist=req.persist, model=req.model, reasoning_effort=req.reasoning_effort)
@@ -126,7 +134,7 @@ async def _attempt(q: asyncio.Queue, frames: TurnFrames, backend: Any, req: Chat
         for chunk in frames.feed({"kind": "done", "text": frames.text}):
             await q.put(chunk)
         return
-    if req.persist and hasattr(backend, "chat"):
+    if native:
         async for ev in backend.chat(req):
             for chunk in frames.feed(ev):
                 await q.put(chunk)
@@ -333,7 +341,7 @@ def prepare(payload: dict[str, Any], principal: str, hooks: Optional[Hooks] = No
     summary_only = payload.get("local_summary_only") is True
     if summary_only and (not caps.scoped_mcp or caps.native_console or persist or write or not use_tools):
         raise AgentError(agent_id, "当前智能体或会话无法限制到只读汇总，未发送内容")
-    chat_native = persist and use_tools and hasattr(backend, "chat")
+    chat_native = _native_chat(backend, persist=persist, use_tools=use_tools)
     if approvals and not chat_native:
         raise AgentError(agent_id, "此模式无法逐步审批，请使用任务台持久会话")
     extra = _attachments_text(payload)
@@ -346,10 +354,11 @@ def prepare(payload: dict[str, Any], principal: str, hooks: Optional[Hooks] = No
         use_tools=use_tools, persist=persist, retrieval=bool(payload.get("inject_retrieval", True)),
         local_summary_only=summary_only,
         history=store.history(sid, include_sources=True) if not chat_native and payload.get("session_id") else [])
-    return Prepared(sid, backend, req, TurnFrames(sid, det.label, model or model_chip(det)), notice, str(payload.get("message") or ""),
+    chip = model or (det.label if req.resume and caps.native_text_chat else model_chip(det))
+    return Prepared(sid, backend, req, TurnFrames(sid, det.label, chip), notice, str(payload.get("message") or ""),
                     approvals=approvals and chat_native,
-                    questions=bool(payload.get("interactive")) and caps.questions and chat_native,
-                    inject=caps.inject and chat_native, hooks=hooks or Hooks(),
+                    questions=use_tools and bool(payload.get("interactive")) and caps.questions and chat_native,
+                    inject=use_tools and caps.inject and chat_native, hooks=hooks or Hooks(),
                     resume_ctx={"principal": principal, **{k: payload.get(k) for k in later.MODE_KEYS},
                                 "reasoning_effort": effort})
 

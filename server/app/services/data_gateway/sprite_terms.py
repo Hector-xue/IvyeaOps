@@ -155,7 +155,7 @@ def _read(page, query, site, reverse, check, batches=None, *, full=False, progre
         check()
         guest = web_query._sprite_guard(page, target, site, selecting=reverse)
         if guest:
-            raise ServiceError(409, "卖家精灵要求登录，请重新授权")
+            raise site_browser.LoginExpired(409, "卖家精灵要求登录，请重新授权")
         if reverse and select.input_value(timeout=12000).strip() not in labels:
             raise ReadUnavailable(409, "未能核对卖家精灵站点")
 

@@ -90,6 +90,7 @@ export default function DeskSection() {
       const overview = await deskOverview();
       if (seq.current !== n) return;
       setData(overview);
+      setNodeId(id => id || overview.nodes[0]?.id || "");
       const d = selected ? await deskTask(selected) : undefined;
       if (seq.current === n) { setDetail(d); setLoadError(""); }
     } catch (e) { if (seq.current === n) setLoadError(errText(e, "读取电脑节点失败")); }
@@ -121,7 +122,7 @@ export default function DeskSection() {
     finally { setBusy(false); void load(); }
   };
   if (!data) return loadError ? <button className="dsx-btn" type="button" onClick={load}>{loadError} · 重试</button> : <div className="skeleton line lg" />;
-  const node = data.nodes.find(n => n.id === nodeId) || data.nodes[0];
+  const node = data.nodes.find(n => n.id === nodeId);
   const kind = data.catalog.types.find(t => t.key === type);
   const isGoal = type === "desk.goal";
   const isRead = type === "desk.inspect";
@@ -177,6 +178,13 @@ export default function DeskSection() {
       })}>添加电脑</button>
     </div>
     {(token || help || !data.nodes.length) && <Setup token={token} clear={() => setToken("")} />}
+    {nodeId && !node && !!data.nodes.length && <div className="dnx-box">
+      原电脑已移除，请重新选择目标电脑。
+      <select className="dsx-input" value="" aria-label="目标电脑" onChange={e => setNodeId(e.target.value)}>
+        <option disabled value="">选择电脑</option>
+        {data.nodes.map(n => <option key={n.id} value={n.id}>{n.name} · {n.id}</option>)}
+      </select>
+    </div>}
     {node && <div className="dnx-box">
       <strong>派桌面任务</strong>
       <div className="dnx-fields">

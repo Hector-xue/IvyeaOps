@@ -139,6 +139,8 @@ def _batch(page, site, check, number, offset, previous, **filters):
             return grid, total
         last = signature, total
         del grid
+    if page.get_by_text("未登录", exact=True).first.is_visible():
+        raise site_browser.LoginExpired(409, "卖家精灵要求登录，请重新授权")
     raise ReadUnavailable(409, f"第 {number} 页未能核对站点、匹配方式或表格，请稍后刷新")
 
 

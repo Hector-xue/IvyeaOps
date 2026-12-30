@@ -209,6 +209,52 @@ def test_dsh_sessions_are_counted(tmp_path, monkeypatch):
     assert recs[0]["model"] == "deepseek-v4-flash"
 
 
+@pytest.mark.skipif(__import__("shutil").which("zstd") is None, reason="本机没有 zstd 命令")
+def test_dsh_v4_reads_all_frames_and_uses_current_model(tmp_path, monkeypatch):
+    import json
+    import subprocess
+
+    first = {"type": "request/header", "data": {"header": {"config": {"model": "deepseek-v4-flash"}}}}
+    second = {"type": "request/context", "data": {"model": "deepseek-v4-pro"}}
+    message = {"type": "assistant/message", "time": 1_787_000_000_000,
+               "data": {"usage": {"inputTokens": 8, "outputTokens": 5, "reasoningTokens": 2,
+                                  "cacheReadTokens": 100, "cacheWriteTokens": 4, "totalTokens": 117}}}
+    with (tmp_path / "session.v4.jsonl.zstd").open("wb") as target:
+        for event in (first, message, second, message):
+            encoded = (json.dumps(event) + "\n").encode()
+            subprocess.run(["zstd", "-qc", "-"], input=encoded, stdout=target, check=True)
+    monkeypatch.setattr(monitor, "_dsh_sessions_dir", lambda: tmp_path)
+    recs, cov = monitor._scan_dsh(0)
+    assert cov["status"] == "included" and cov["total"] == 234 and cov["sessions"] == 1
+    assert [r["model"] for r in recs] == ["deepseek-v4-flash", "deepseek-v4-pro"]
+
+
+def test_dsh_versioned_sessions_ignore_older_generations_and_fork_prefix(tmp_path, monkeypatch):
+    import json
+    import shutil
+
+    def message(n):
+        return {"type": "assistant/message", "time": 1_787_000_000_000,
+                "data": {"usage": {"inputTokens": n, "outputTokens": 20, "reasoningTokens": 5,
+                                   "cacheReadTokens": 100, "cacheWriteTokens": 4}}}
+
+    directory = tmp_path / "project" / "session"
+    directory.mkdir(parents=True)
+    for name in ("session.jsonl", "session.v1.jsonl", "session.v2.jsonl", "session.v8.jsonl.tmp"):
+        (directory / name).write_text(json.dumps(message(999)), encoding="utf-8")
+    rows = [message(90), {"type": "session/end-seed"},
+            {"type": "request/header", "data": {"model": "deepseek-v4-flash"}}, message(6),
+            {"type": "request/header", "data": {"model": "deepseek-v4-pro"}}, message(7)]
+    (directory / "session.v3.jsonl").write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    monkeypatch.setattr(monitor, "_dsh_sessions_dir", lambda: tmp_path)
+    recs, cov = monitor._scan_dsh(0)
+    assert cov["status"] == "included" and cov["sessions"] == 1
+    assert cov["total"] == (6 + 7) + 2 * (20 + 100 + 4)
+    assert [(r["model"], r["input"]) for r in recs] == [("deepseek-v4-flash", 6), ("deepseek-v4-pro", 7)]
+    assert all(r["cache_write"] == 4 and r["output"] == 20 for r in recs)
+
+
 def test_claude_scan_is_incremental_and_matches_full_parse(tmp_path, monkeypatch):
     """会话 jsonl 只追加：第二次扫只读新增部分，结果必须和从头读一样；写了一半的末行不能被算两次。"""
     import json

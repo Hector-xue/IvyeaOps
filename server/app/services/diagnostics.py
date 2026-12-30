@@ -30,7 +30,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from app.core import obs
+from app.core import companion_storage, obs
 from app.core.config import settings
 from app.core.version import app_version
 
@@ -62,6 +62,8 @@ def _db_stats(data_dir: Path) -> dict:
     """每个库有哪些表、各多少行。**只报结构与计数，不导出任何一行内容。**"""
     out: dict[str, Any] = {}
     for path in sorted(list(data_dir.glob("*.sqlite3")) + list(data_dir.glob("*.db"))):
+        if companion_storage.private(path):
+            continue
         entry: dict[str, Any] = {"size_bytes": path.stat().st_size}
         try:
             # 只读打开：诊断动作绝不能反过来改用户的库，也不该跟正在跑的服务抢锁。

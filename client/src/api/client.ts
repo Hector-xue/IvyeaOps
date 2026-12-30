@@ -1,4 +1,5 @@
 import axios from "axios";
+import { companionLogin } from "../features/companion/login";
 import { announceLoginChange, bindContext, expireBoundDocument, protectContext } from "./sessionContext";
 
 export const api = axios.create({
@@ -7,7 +8,7 @@ export const api = axios.create({
   timeout: 30000,
 });
 
-protectContext(api, /^\/(bi|asin|store|insight|deep-analysis|data|data-sources|lingxing|auth\/logout)(\/|$)/);
+protectContext(api, /^\/(bi|asin|store|insight|deep-analysis|data|data-sources|lingxing|companion|desk|inbox|bots|ivyea-agent\/(?:console\/sessions|chat\/live-sessions)|auth\/logout)(\/|\?|$)/);
 
 // Initial authentication may redirect. Bound windows must never auto-adopt a different account.
 api.interceptors.response.use(
@@ -15,7 +16,7 @@ api.interceptors.response.use(
   (err) => {
     if (err.response && err.response.status === 401) {
       if (!window.location.pathname.startsWith("/login") && !expireBoundDocument()) {
-        window.location.href = "/login";
+        window.location.href = companionLogin();
       }
     }
     // Auto bug-fix hook: a 5xx means a feature/tool operation failed on the
@@ -225,7 +226,8 @@ export type AuditFull = AuditJobMeta & {
   structured?: AuditStructured | null;
 };
 
-export type RunnerName = "auto" | "ivyea-agent" | "hermes" | "codex" | "claude" | "antigravity";
+/** 审计执行器由后端按已注册的智能体返回，含自定义命令行智能体。 */
+export type RunnerName = string;
 
 export type RunnerStatus = {
   name: RunnerName;

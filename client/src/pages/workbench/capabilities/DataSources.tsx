@@ -5,7 +5,9 @@
  * 只看「这个键是不是密钥」（没填的 SIF 也显示已接入），后来接的 Helium 10、西柚哪儿都没有（2026-12-16）。
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { Button, Card, Pill, Skeleton } from "../../../components/ds";
+import { grantLabels, historyLabel, members, type MemberSource } from "../../../api/dataSources";
 import { listDataSources, type DataSource } from "../../../api/connections";
 import { errText } from "../../../lib/errText";
 import { openSettings } from "../../../lib/settingsNav";
@@ -57,6 +59,40 @@ function Name({ s }: { s: DataSource }) {
   );
 }
 
+// 每个网站仅有一份当前授权。仅展示状态，不把节点、归属、凭据和历史账号带入清单。
+function webAccount(row: MemberSource) {
+  const saved = row.enabled && row.builtin && row.grant_state === "saved" && !row.history_only;
+  const label = row.history_only ? historyLabel(row.history_reason) :
+    row.grant_state ? grantLabels[row.grant_state] : row.enabled ? "授权待核对" : "网页未授权";
+  return { source: row.source, name: row.label.replace(/网页$/, ""), label, saved };
+}
+
+/** 仅在管理员视图挂载。账号授权和 MCP 注册表分开读取，任一侧失败都能展示另一侧。 */
+export function LocalAccounts() {
+  const [rows, setRows] = useState<ReturnType<typeof webAccount>[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [revision, refresh] = useState(0);
+  useEffect(() => {
+    let current = true;
+    setFailed(false);
+    setRows(null);
+    members().then(data => {
+      if (current) setRows(data.channels.map(webAccount));
+    }).catch(() => { if (current) setFailed(true); });
+    return () => { current = false; };
+  }, [revision]);
+  const saved = rows?.filter(r => r.saved).length;
+  return <Card className="capx-local" title={<>本机网页账号{rows && <span> · 已保存 {saved} 个授权</span>}</>}
+    desc="网页授权供本机数据仓使用，查询新数据时核对登录状态。MCP 另计。"
+    actions={<Link className="dsx-btn sm" to="/warehouse?tab=connect">管理账号</Link>}>
+    {failed ? <div role="alert">未能读取本机授权 <Button size="sm" onClick={() => refresh(v => v + 1)}>重试</Button></div>
+      : !rows ? <Skeleton rows={2} /> : rows.length === 0 ? "暂无网页账号"
+      : <ul>{rows.map(r => <li key={r.source} data-source={r.source}>
+        <b>{r.name}</b><span>{r.label}</span>
+      </li>)}</ul>}
+  </Card>;
+}
+
 export function AuthTab() {
   const { items, checking, err } = useDataSources();
   if (!items) return err ? <Card><div className="muted">{err}</div></Card> : <Card><Skeleton rows={5} /></Card>;
@@ -88,7 +124,7 @@ export function AuthTab() {
 }
 
 function ivyeaRoute(v: string): { text: string; tone: "good" | "neutral" | "info" } {
-  if (v.startsWith("direct:")) return { text: `直连（${v.slice(7)}）`, tone: "good" };
+  if (v.startsWith("direct:")) return { text: `直连（${v.slice(7)}）`, tone: "info" };
   if (v === "native") return { text: "自带", tone: "good" };
   if (v === "relay") return { text: "经 ivyea-ops 中转", tone: "info" };
   return { text: "—", tone: "neutral" };
@@ -99,7 +135,7 @@ export function SourceRoutes() {
   const { items, err } = useDataSources();
   if (!items) return err ? <div className="muted">{err}</div> : <div className="skeleton line lg" />;
   const rows = items.filter((s) => s.configured !== false && s.enabled);
-  if (rows.length === 0) return <div className="muted">还没有可用的数据源。到「系统配置 → 数据源」填 Key 或登录。</div>;
+  if (rows.length === 0) return <div className="muted">还没有配置接口数据源。</div>;
   return (
     <TableCard>
         <thead><tr><th>数据源</th><th title="IvyeaAgent">内置智能体</th><th title="Claude、Codex、Antigravity 等">外部智能体</th></tr></thead>
@@ -108,7 +144,10 @@ export function SourceRoutes() {
             const r = ivyeaRoute(s.agent.ivyea);
             return (
               <tr key={s.id}>
-                <td><Name s={s} /></td>
+                <td><Name s={s} />
+                  <div className="capx-src-detail">{s.id === "lingxing" ? "OpenAPI" : s.id === "sellersprite" ? "MCP" : "接口"}
+                    {" · "}<Pill tone={TONE[s.status]}>{s.status_label}</Pill></div>
+                </td>
                 <td>{r.tone === "neutral" ? <span className="muted">{r.text}</span> : <Pill tone={r.tone}>{r.text}</Pill>}</td>
                 <td>{s.agent.others === "relay" ? <Pill tone="info">经 ivyea-ops 中转</Pill> : <span className="muted">—</span>}</td>
               </tr>

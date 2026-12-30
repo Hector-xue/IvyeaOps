@@ -7,6 +7,8 @@ import { ArrowRight, CheckCircle } from "lucide-react";
 import { historyLabel, grantLabels, oauthLogout, SOURCE_PRESETS, setupBridge, setupMember, type MemberSource, type MemberState,
   type ShopBridge, type GatewayCatalog } from "../../../api/dataSources";
 import { errText } from "../../../lib/errText";
+import { SPRITE_HISTORY_PATH } from "../../../lib/spriteHistory";
+import { loadCustomDataSources } from "../../../lib/dataSource";
 import { lazyRetry } from "../../../lib/lazyRetry";
 import { CopyBlock } from "./WarehouseHelp";
 import { HeliumLogin, WarehouseLogin, type Saved } from "./WarehouseLogin";
@@ -133,7 +135,8 @@ export function WarehouseSources({state,config,onSave,initial,shop,compact}:Prop
       {channels.map(row=>{
         const [name,logo,desc]=accounts[row.source];
         const h10=row.source==="web:helium10";
-        const history=row.source==="web:lingxing" && row.history_only;
+        const history=(row.source==="web:lingxing" || row.source==="web:sellersprite") && row.history_only;
+        const marketHistory=history && row.source==="web:sellersprite";
         const web=row.enabled && !history && row.grant_state!=="missing";
         const retained=history || row.enabled || row.grant_state==="paused";
         const hasOfficial=h10 && official;
@@ -146,8 +149,12 @@ export function WarehouseSources({state,config,onSave,initial,shop,compact}:Prop
               <span className="gw-grant-state">{label}</span>
               {!!row.last_read_at && <small>最近成功取数（未核对入库） {new Date(row.last_read_at*1000).toLocaleString()}</small>}
               {hasOfficial && <span className="gw-grant-state">官方接口已配置 · 待验证</span>}
-              <p className="cmx-sub">{desc}</p></div>
-            {history ? <Link className="dsx-btn sm" to="/bi?source=web">查看经营分析<ArrowRight size={14}/></Link> :
+              {marketHistory ? <button type="button" className="gw-text gw-signin" onClick={()=>setLogin(row)}>
+                重新登录以更新数据</button> : <p className="cmx-sub">{desc}</p>}</div>
+            {marketHistory ?
+              <Link className="dsx-btn sm gw-market-history" to={SPRITE_HISTORY_PATH} onClick={()=>void loadCustomDataSources(true)}>
+                查看市场看板<ArrowRight size={14}/></Link> :
+              history ? <Link className="dsx-btn sm" to="/bi?source=web">查看经营分析<ArrowRight size={14}/></Link> :
               web || hasOfficial ? <button className="dsx-btn sm gw-use" type="button" onClick={()=>void onSave(web?row.source:"helium10",true)}>去查询<ArrowRight size={14}/></button> :
               h10 ? <HeliumLogin onSave={onSave}/> :
               <button className="dsx-btn sm gw-signin" type="button" onClick={()=>setLogin(row)}>{retained || row.reason?"重新登录":"登录"}</button>}
@@ -156,7 +163,7 @@ export function WarehouseSources({state,config,onSave,initial,shop,compact}:Prop
             <WarehouseBatch row={row} nodes={state.nodes}/>}
           {(history || web) && row.source==="web:lingxing" && <Link className="gw-text" to="/store?source=web&tab=inventory&view=listing">
             在我的店铺查看库存和销量<ArrowRight size={14}/></Link>}
-          {row.reason && <small className="cmx-warn">{row.reason}</small>}
+          {!marketHistory && row.reason && <small className="cmx-warn">{row.reason}</small>}
           {!compact && (retained || h10 || state.nodes.some(n=>n.types.includes(row.task_type) &&
             n.member_scopes?.some(s=>s.startsWith(row.source.split(":")[1]+":")))) && <details className="gw-manage"><summary>{retained || hasOfficial?"管理账号":h10?"使用网页会员":"其他登录方式"}</summary>
             {h10 && (retained || hasOfficial) && <div className="cmx-row"><b>官方授权</b>
@@ -166,7 +173,7 @@ export function WarehouseSources({state,config,onSave,initial,shop,compact}:Prop
             {row.enabled && row.source!=="web:lingxing" && <p className="cmx-sub">{row.source==="web:sellersprite" && row.builtin?
               "看板、选品和报告可按授权尝试取数。每日刷新在看板中设置。":row.on_demand?"看板和报告可手动补查单条":"看板和报告仅读取已保存的数据"}</p>}
             <div className="cmx-row">
-              {(retained||h10)&&<button className="gw-text gw-alt-login" onClick={()=>setLogin(row)}>{row.enabled?"重新登录并授权":"网页登录"}</button>}
+              {!marketHistory && (retained||h10)&&<button className="gw-text gw-alt-login" onClick={()=>setLogin(row)}>{row.enabled?"重新登录并授权":"网页登录"}</button>}
               {retained && <button className="gw-text gw-disable" disabled={busy} onClick={()=>void revoke(row)}>断开网页连接</button>}
             </div>
             <Paired row={row} nodes={state.nodes} onSave={onSave}/>

@@ -3,6 +3,8 @@
  * 只管怎么画，数据和动作都从 Console.tsx 传进来。从 Console.tsx 拆出（2026-12-09 解耦复查）。
  */
 import ConsoleToBots from "./ConsoleToBots";
+import NativeSession from "./NativeSession";
+import type { ConsoleAgent } from "../../../api/globalAgent";
 import type { ReactNode, RefObject } from "react";
 import Icon from "../../../components/Icon";
 import CollapseAllFeeds from "../../../components/console/CollapseAllFeeds";
@@ -64,11 +66,12 @@ export type ThreadActions = {
   scrollToBottom: () => void;
 };
 
-export function ConsoleThread({ turns, earlier, sessionId, busy, filesByTurn, follow, atBottom, bodyRef,
+export function ConsoleThread({ turns, earlier, sessionId, agent, busy, filesByTurn, follow, atBottom, bodyRef,
                                 liveTurn, todos, ctxUsage, sessionStats, composer, act }: {
   turns: Turn[];
   earlier: Earlier;
   sessionId: string;
+  agent?: ConsoleAgent;
   busy: boolean;
   filesByTurn: Map<string, ConsoleFile[]>;
   follow: { items: string[]; loading: boolean; enabled: boolean; toggle: (v: boolean) => void };
@@ -128,6 +131,9 @@ export function ConsoleThread({ turns, earlier, sessionId, busy, filesByTurn, fo
                          onToggle={follow.toggle} onPick={act.send} />
             )}
             {/* 这段对话交给 Bot 工作台（ADR-0084）：放在最后一轮之后 —— 会话默认滚到底，放顶上看不见 */}
+            {!busy && sessionId && agent?.native_session_id && (
+              <NativeSession key={sessionId} id={agent.native_session_id} agent={agent} />
+            )}
             {!busy && <ConsoleToBots turns={turns} sessionId={sessionId} busy={busy} />}
           </div>
         </div>

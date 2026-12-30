@@ -13,7 +13,7 @@ import logging
 from typing import Any, Callable
 
 from app.services.agent_backends.protocol import AgentError
-from app.services.bots import assign, execution, personas, prompts, roster, runner, state, store
+from app.services.bots import assign, execution, manager_steps, personas, prompts, references, roster, runner, state, store
 from app.services.bots.model import (
     MAX_DEPTH, PROGRAM_BOT, blocked_by_write, budget_for, card_by_id, card_code, clean_deps,
     deps_dead, mission_settled, now, runnable, waiting_on_you,
@@ -85,7 +85,8 @@ async def plan(mid: str) -> None:
     if m is None:
         return
     rs = await asyncio.to_thread(roster.build)
-    tools = await asyncio.to_thread(runner.program_tools, m["owner"])
+    exploratory = not m.get("workspace") and references.exploring(m["goal"])
+    tools = [] if exploratory else await asyncio.to_thread(runner.program_tools, m["owner"])
     order = writers(rs, _limited)
     if not order:
         await state.update(mid, lambda x: x.update(status="failed", error="没有能用的智能体来拆任务：到 系统配置 → 智能体 先接好一家"))
@@ -101,7 +102,7 @@ async def plan(mid: str) -> None:
     data: dict[str, Any] = {}
     complaint, error, used = "", "", 0
     # 只剩一家引擎能用：允许中控给自己建分身分工（ADR-0082）
-    self_bots = personas.MAX_AUTO if prompts.engines_ready(rs) < 2 else 0
+    self_bots = personas.MAX_AUTO if not exploratory and prompts.engines_ready(rs) < 2 else 0
     made: dict[str, str] = {}
     tried = {planner}
     tries = 0
@@ -134,6 +135,8 @@ async def plan(mid: str) -> None:
         cards, complaint = prompts.parse_cards(prompts.bind_new_bots(data.get("cards"), made), ids, names)
         if not data:
             complaint = "回答不是合法的 JSON"
+        elif exploratory and (len(cards) != 1 or cards[0]["write"] or cards[0]["program"]):
+            cards, complaint = [], "探索性问题只拟一张只读方案卡，不调用程序或创建实现卡"
         if cards and not complaint:
             break
     if not cards:
@@ -194,6 +197,9 @@ async def _loop(mid: str) -> None:
             if m is None or m.get("workflow") or m["status"] != "running":
                 return
             rs = await asyncio.to_thread(roster.build)
+            if m.get("manager"):
+                await manager_steps.advance(m, rs)
+                continue
             started, queued = await _tick(mid, rs)
             mine = [k for k in state.card_tasks if k[0] == mid]
             if not mine and not started and not queued:
@@ -448,6 +454,10 @@ def recover() -> list[str]:
     for m in store.all_missions():
         if m.get("workflow"):
             continue  # 新品流程只按实际任务与工单回执继续，不能被通用调度器重做
+        if m.get("manager"):
+            if manager_steps.restore(m):
+                resume.append(m["id"])
+            continue
         changed = False
         if m["status"] == "planning":
             m["status"] = "failed"

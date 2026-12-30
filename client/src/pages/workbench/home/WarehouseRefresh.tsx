@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Clock3, RefreshCw } from "lucide-react";
 import { ensureStoreReport, loadRefresh, saveRefresh, type WebRefresh, type WebRefreshScope } from "../../../api/dataSources";
 import { errText } from "../../../lib/errText";
+import { loadCustomDataSources } from "../../../lib/dataSource";
 import "./warehouse-refresh.css";
 
 export default function WarehouseRefresh({scope, site="", reload, revision, period, baseline, onPoints}:{
@@ -46,6 +47,11 @@ export default function WarehouseRefresh({scope, site="", reload, revision, peri
         const first=previous.current===undefined;
         let r=revision && first ? await ensureStoreReport(scope,revision,period) : await loadRefresh(scope,site,baseline);
         if(disposed || ticket!==seq.current)return;
+        if(!lingxing && r.history_only) {
+          setValue(r);
+          void loadCustomDataSources(true);
+          return;
+        }
         if(!lingxing && (first || waiting.current) && (!market || baseline)) {
           // 先显示本地样本，再让服务器对缺失项排队。切换类目时等待前一个词读完。
           if(first && market)points.current?.(r);
@@ -83,6 +89,7 @@ export default function WarehouseRefresh({scope, site="", reload, revision, peri
     finally {setSaving(false);}
   }
 
+  if(value?.history_only) return <span role="status">正在核对卖家精灵本机历史…</span>;
   return <section className={revision?"wref wref-board":baseline?"wref wref-market":"wref"} aria-label={lingxing?"领星刷新":"卖家精灵刷新"}>
     <div className="wref-line">
       <span className="wref-source">{lingxing?labels[scope]:site+" 站 · "+labels[scope]}</span>

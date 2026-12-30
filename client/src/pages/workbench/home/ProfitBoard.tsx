@@ -1,3 +1,5 @@
+import { ReportNotice } from "./ReportWarnings";
+import ProfitChart from "./ProfitChart";
 import { StoreRefresh, useStoreReads } from "./storeData";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type ProfitResult } from "../../../api/insights";
@@ -79,11 +81,12 @@ export default function ProfitBoard() {
 
       <StaleBanner reason={data?.stale || ""} syncedAt={oldest} fixLink={warehouse ? undefined : "/store?panel=config"} />
       {err && <Notice tone="bad">{err}</Notice>}
-      {partial && <Notice tone="warn">{data?.note || "部分金额或币种待核对，无法判断全部商品盈亏。"}</Notice>}
+      {partial && <ReportNotice state={["profit", store, data?.note]}>{data?.note || "部分金额或币种待核对，无法判断全部商品盈亏。"}</ReportNotice>}
       {!!data?.without_asin && <Notice tone="neutral">{data.without_asin} 条记录缺少 ASIN，{partial ? "仅纳入可核对的店铺合计" : "金额已计入店铺合计"}，ASIN 排行中不显示。{warehouse ? "可在 MSKU 结算明细中核对。" : "请核对原始利润报表。"}</Notice>}
 
       {loading && !data ? <Card><Skeleton rows={4} height={20} /></Card> : data && (
         <>
+          <ProfitChart stores={store ? stores.filter(x => groupKey(x) === store) : stores} rows={rows}/>
           {/* 只给有利润记录的店铺出卡片：一排全是 0.00 的卡片只是噪音。金额按各店自己的币种，不跨币种相加。 */}
           {stores.length > 0 && (
             <div className="pf-stores">

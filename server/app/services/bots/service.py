@@ -13,7 +13,7 @@ from app.core.errors import ServiceError
 from app.services.agent_backends.protocol import AgentError
 from app.services import file_preview
 from app.services.bots import (
-    assign, ci, execution, external, gitwork, home, memory, personas, prompts, roster, runner, scheduler,
+    assign, ci, execution, external, gitwork, home, manager, memory, personas, prompts, roster, runner, scheduler,
     state, store, waits,
 )
 from app.services.bots.model import (
@@ -36,13 +36,16 @@ def _who(principal: dict[str, Any]) -> str:
 
 
 def _owns(m: dict[str, Any], principal: dict[str, Any]) -> bool:
-    return principal.get("role") == "admin" or _who(m.get("owner") or {}) == _who(principal)
+    return principal.get("role") == "admin" or (_who(m.get("owner") or {}) == _who(principal)
+            and (not m.get("manager") or m["owner"].get("id") == principal.get("id")))
 
 
-def _get(mid: str, principal: dict[str, Any], *, readonly: bool = False) -> dict[str, Any]:
+def _get(mid: str, principal: dict[str, Any], *, readonly: bool = False, artifact: bool = False) -> dict[str, Any]:
     m = store.load(mid)
     if m is None or not _owns(m, principal):
         raise ServiceError(status_code=404, detail="没有这个工作单")
+    if m.get("manager") and not (readonly or artifact):
+        raise ServiceError(409, "请在总管对话中确认、暂停或调整方案")
     if m.get("workflow") and not readonly:
         raise ServiceError(409, "新品工作单请使用专用步骤。通用改卡、跳过、代批准或转派均不可用")
     return m
@@ -85,7 +88,10 @@ def _now_line(m: dict[str, Any]) -> str:
 
 
 def summary(m: dict[str, Any]) -> dict[str, Any]:
+    manager_info = m.get("manager") or {}
     return {
+        "manager_busy": bool(manager_info.get("busy")),
+        "manager_discussion": bool(manager_info and m["status"] == "draft" and not manager_info.get("proposal")),
         "id": m["id"], "title": m["title"], "status": m["status"], "goal": m["goal"][:200],
         "workflow": (m.get("workflow") or {}).get("kind", ""),
         "progress": progress(m), "needs": len(waiting_on_you(m)) + (1 if m.get("needs") else 0),
@@ -98,6 +104,8 @@ def summary(m: dict[str, Any]) -> dict[str, Any]:
 
 def view(m: dict[str, Any]) -> dict[str, Any]:
     out = dict(m)
+    if m.get("manager"):
+        out["manager"] = {k: v for k, v in m["manager"].items() if k not in ("history", "epoch", "turn")}
     out["owner"] = _who(m.get("owner") or {})
     out["progress"] = progress(m)
     out["estimate"] = 0 if m.get("workflow") else estimate_runs(m["cards"])
@@ -291,6 +299,20 @@ def _workspace(path: str, principal: dict[str, Any]) -> str:
         raise ServiceError(status_code=400, detail=str(exc)) from exc
 
 
+async def create_manager(principal, *, goal, attachments, workspace, reasoning_effort, leader, executor, business=False,
+                         public_research=False, public_query=""):
+    with gitwork.local_only():
+        repo = _workspace(workspace, principal)
+    m = await manager.create(goal, principal, _attachments(attachments, principal), repo,
+                             reasoning_effort, leader, executor, MAX_ACTIVE_PER_USER, business=business,
+                             public_research=public_research, public_query=public_query)
+    return view(m)
+
+
+async def manager_command(mid, principal, *, action, revision, text, decision=""):
+    return view(await manager.command(mid, principal, action, revision, text, MAX_ACTIVE_PER_USER, decision))
+
+
 async def create(goal: str, principal: dict[str, Any], *, auto_start: bool = False,
                  attachments: Optional[list[dict[str, Any]]] = None, workspace: str = "",
                  trigger: Optional[dict[str, Any]] = None, requested_by: Optional[dict[str, Any]] = None,
@@ -410,11 +432,25 @@ async def cancel(mid: str, principal: dict[str, Any]) -> dict[str, Any]:
 
 
 async def delete(mid: str, principal: dict[str, Any]) -> dict[str, Any]:
-    m = _get(mid, principal)
+    async with manager.control(mid):
+        return await _delete(mid, principal)
+
+
+async def _delete(mid: str, principal: dict[str, Any]) -> dict[str, Any]:
+    m = _get(mid, principal, artifact=True)
+    if m.get("manager") and (m["status"] not in ("cancelled", "done") or m["manager"]["busy"]
+                             or m["owner"].get("id") != principal.get("id")):
+        raise ServiceError(409, "请由创建者在停止总管后删除")
     if m["status"] in MISSION_ACTIVE | {"planning"}:
         raise ServiceError(status_code=409, detail="还在跑，先暂停或取消再删")
     if m.get("workspace"):
-        await asyncio.to_thread(gitwork.cleanup, m["workspace"], store.mission_dir(mid), mid)
+        if m.get("manager"):
+            with gitwork.local_only():
+                for card in m["cards"]:
+                    if card.get("write"):
+                        await asyncio.to_thread(gitwork.remove_card, m["workspace"], store.code_dir(mid), mid, card["id"])
+        else:
+            await asyncio.to_thread(gitwork.cleanup, m["workspace"], store.mission_dir(mid), mid)
     store.delete(mid)
     return {"ok": True}
 
@@ -757,11 +793,11 @@ async def split(mid: str, cid: str, principal: dict[str, Any]) -> dict[str, Any]
 # ── 代码类：看改动 / 合并 / 开 PR ─────────────────────────────────────────────
 
 def diff(mid: str, cid: str, principal: dict[str, Any]) -> dict[str, Any]:
-    m = _get(mid, principal)
+    m = _get(mid, principal, artifact=True)
     c = _card(m, cid)
     if not c.get("git"):
         raise ServiceError(status_code=404, detail="这张卡没有代码改动")
-    return {"git": c["git"], "diff": execution.card_diff(mid, c)}
+    return {"git": c["git"], "diff": execution.card_diff(mid, c), "review_version": 2}
 
 
 async def merge(mid: str, cid: str, principal: dict[str, Any]) -> dict[str, Any]:
@@ -804,23 +840,37 @@ async def open_pr(mid: str, cid: str, principal: dict[str, Any]) -> dict[str, An
 
 
 async def review_comments(mid: str, cid: str, comments: list[dict[str, Any]], text: str,
-                          principal: dict[str, Any]) -> dict[str, Any]:
-    """对着改动逐行写的意见 → 返工。"""
-    lines = [f"- {str(c.get('file') or '')[:200]} 第 {int(c.get('line') or 0)} 行：{str(c.get('text') or '')[:500]}"
-             for c in comments[:40] if str(c.get("text") or "").strip()]
+                          principal: dict[str, Any], *, expected_commit: str = "") -> dict[str, Any]:
+    """按 API 原有的批量和字段上限完整保存。旧客户端没有版本，仍按原格式接受。"""
+    _get(mid, principal)
+    lines = []
+    for row in comments:
+        body = str(row.get("text") or "").strip()
+        if not body:
+            continue
+        end = int(row.get("line") or 0)
+        start = int(row.get("start_line") or end)
+        if start > end or start < 0:
+            raise ServiceError(400, "请核对批注的起止行号")
+        where = "旧版" if row.get("side") == "old" else "新版"
+        span = str(end) if start == end else f"{start}–{end}"
+        lines.append(f"- {row.get('file') or ''} {where}第 {span} 行：{body}")
     if not lines and not (text or "").strip():
-        raise ServiceError(status_code=400, detail="至少写一条意见")
-    msg = "对改动的意见（照着改）：\n" + "\n".join(lines) + (f"\n{text.strip()}" if (text or "").strip() else "")
-    m = _get(mid, principal)
-    c = _card(m, cid)
-    if _working(m, c):
-        raise ServiceError(status_code=409, detail="还在跑，等它做完")
-    if (c.get("git") or {}).get("merged"):
-        raise ServiceError(status_code=409, detail="已经合并了。要再改就加一张卡")
+        raise ServiceError(400, "至少写一条意见")
+    version = f"（基于提交 {expected_commit}）" if expected_commit else ""
+    msg = f"对改动的意见{version}：\n" + "\n".join(lines) + (f"\n{text.strip()}" if (text or "").strip() else "")
 
     def back(x: dict[str, Any]) -> None:
-        cc = card_by_id(x, cid)
-        cc["notes"].append({"text": msg[:4000], "at": now()})
+        # 等待工作单写锁时，另一轮执行可能已完成。所有判定都以锁内的最新卡片为准。
+        cc = _card(x, cid)
+        git = cc.get("git") or {}
+        if expected_commit and git.get("commit") != expected_commit:
+            raise ServiceError(409, "代码版本已更新，请重新核对批注对应的行")
+        if _working(x, cc):
+            raise ServiceError(409, "还在跑，等它做完")
+        if git.get("merged"):
+            raise ServiceError(409, "已经合并了。要再改就加一张卡")
+        cc["notes"].append({"text": msg, "at": now()})
         cc["needs"] = None
         if int(cc.get("attempts") or 0) >= 3:
             cc["attempts"] = 2
@@ -896,7 +946,7 @@ async def followup(mid: str, text: str, principal: dict[str, Any]) -> dict[str, 
 # ── 产出文件 ─────────────────────────────────────────────────────────────────
 
 def output_file(mid: str, cid: str, rel: str, principal: dict[str, Any]) -> Path:
-    m = _get(mid, principal)
+    m = _get(mid, principal, artifact=True)
     _card(m, cid)
     try:
         return store.output_path(mid, cid, rel)
@@ -915,7 +965,7 @@ def output_preview(mid: str, cid: str, rel: str, principal: dict[str, Any]) -> d
 
 
 def outputs(mid: str, cid: str, principal: dict[str, Any]) -> dict[str, Any]:
-    m = _get(mid, principal)
+    m = _get(mid, principal, artifact=True)
     _card(m, cid)
     return {"files": store.list_outputs(mid, cid)}
 

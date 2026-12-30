@@ -13,6 +13,7 @@ import WebCampaign from "./commerce/WebCampaign";
 import { getDataSource, setDataSource, useWebsiteChoice, dataSourceMeta, useDataSources, type DataSourceId } from "../../lib/dataSource";
 import DataSourcePicker from "../../components/DataSourcePicker";
 import AppDialog from "../../components/AppDialog";
+import { ReportWarnings, ReportNotice, RestoreWarnings } from "./home/ReportWarnings";
 import MarketplacePicker from "../../components/MarketplacePicker";
 import { Button, Card, EmptyState, MetaItem, Notice, PageHeader, Segmented, Select, Skeleton } from "../../components/ds";
 import { ToastProvider } from "../../components/toast";
@@ -229,7 +230,7 @@ function OpsTabBody({ tab, adsSeg:requestedSeg, setAdsSeg, onOpenConfig, focusTi
       ]} />}
   </>;
   if (warehouse && !warehouse.ready) return <>{warehouse.login}</>;
-  const history = warehouse?.historyOnly && <Notice tone="warn">{historyLabel(warehouse.historyReason)}。同步、分析建议和广告操作已暂停。</Notice>;
+  const history = warehouse?.historyOnly && <ReportNotice state={["history", warehouse.historyReason]}>{historyLabel(warehouse.historyReason)}。同步、分析建议和广告操作已暂停。</ReportNotice>;
   if (warehouse?.historyOnly && tab==="tickets") return <>{history}<Card><EmptyState icon="lingxing" title="工单已暂停" desc="可在广告看板查看本机已有的活动和投放明细。"/></Card></>;
   if (warehouse && tab === "ads" && adsSeg === "launch" && !new URLSearchParams(location.search).has("flow"))
     return <>{seg}<WebCampaign key={warehouse.revision} version={warehouse.version}/></>;
@@ -340,11 +341,12 @@ function useWrongSideRedirect(side: TabGroup): string | null {
 export default function Home() {
   const { role } = useAuth();
   const redirect = useWrongSideRedirect("market");
+  const [params] = useSearchParams();
   // 非管理员带着经营侧 tab 进来：那一页他进不去，留在市场看板即可。
   if (redirect && role === "admin") return <Navigate to={redirect} replace />;
   return (
     <ToastProvider>
-      <Cockpit isAdmin={role === "admin"} side="market" />
+      <Cockpit key={params.get("history") === "sellersprite" ? "history" : "market"} isAdmin={role === "admin"} side="market" />
     </ToastProvider>
   );
 }
@@ -369,11 +371,19 @@ function StoreLanding() {
   if(failed)return <StoreSourceError retry={retry}/>;
   if (loading) return <PanelFallback what="店铺账号" />;
   if (!web) {
-    return <LingXingProvider><Cockpit isAdmin side="ops" /></LingXingProvider>;
+    return <LingXingProvider><StoreCockpit/></LingXingProvider>;
   }
   return <Suspense fallback={<PanelFallback what="店铺账号" />}>
-    <WarehouseStore><Cockpit isAdmin side="ops" /></WarehouseStore>
+    <WarehouseStore><StoreCockpit/></WarehouseStore>
   </Suspense>;
+}
+
+function StoreCockpit() {
+  const { username } = useAuth();
+  const { warehouse } = useLingXing();
+  return <ReportWarnings scope={["store", username, warehouse?.revision || "api"]}>
+    <Cockpit isAdmin side="ops" />
+  </ReportWarnings>;
 }
 
 function Cockpit({ isAdmin, side }: {
@@ -400,7 +410,9 @@ function Cockpit({ isAdmin, side }: {
   useEffect(()=>{
     opsScroll.current?.scrollTo(0,0);
   },[tab]);
-  const [dataSource, setDataSourceState] = useState<DataSourceId>(getDataSource);
+  const [preferredSource, setDataSourceState] = useState<DataSourceId>(getDataSource);
+  const historyLink = side === "market" && params.get("history") === "sellersprite";
+  const dataSource = historyLink ? "web:sellersprite" : preferredSource;
   useDataSources();
   useWebsiteChoice(setDataSourceState);
   const [alertReloadKey, setAlertReloadKey] = useState(0);
@@ -446,12 +458,20 @@ function Cockpit({ isAdmin, side }: {
   // Persist + reload all data when the source changes (the tab body remounts
   // via its key, and AlertStrip re-fetches via reloadKey).
   const changeDataSource = (id: DataSourceId) => {
-    if (id === dataSource) return;
+    if (id === dataSource && (!historyLink || marketSource.historyOnly)) return;
+    if (historyLink) {
+      const next = new URLSearchParams(params);
+      next.delete("history");
+      setParams(next, { replace: true });
+    }
     setDataSource(id);
     setDataSourceState(id);
     setAlertReloadKey((k) => k + 1);
   };
-  const dsReady = dataSourceMeta(dataSource, "home").ready;
+  const marketSource = dataSourceMeta(dataSource, "home");
+  // 旧链接即使在恢复登录后打开，也不能自动启动联网刷新或回退到其他来源。
+  const dsReady = marketSource.ready && (!historyLink || marketSource.historyOnly);
+  const marketBoard = marketSource.direct || marketSource.historyOnly;
 
   useEffect(() => { localStorage.setItem(STORAGE_MKT, marketplace); }, [marketplace]);
 
@@ -476,12 +496,12 @@ function Cockpit({ isAdmin, side }: {
   const openConfig = () => setToolPanel("config");
 
   return (
-    <div className="home-cockpit dsx-enter">
+    <div className={"home-cockpit dsx-enter" + (isOps ? "" : " home-market")}>
       {/* ── 页头：标题 + 状态 + 操作 / 标签。站点与数据源只对市场侧有意义（经营侧按**店铺**取数），
            所以这一组随页面换掉，而不是两套控件并排让人猜哪个管哪边。 ── */}
       <PageHeader<HomeTab>
         title={side === "ops" ? "我的店铺" : "市场看板"}
-        meta={isOps ? <OpsMeta /> : <MetaItem>{dataSourceMeta(dataSource, "home").name} · {currentMkt.name}站</MetaItem>}
+        meta={isOps ? <><OpsMeta /><RestoreWarnings/></> : <MetaItem>{dataSourceMeta(dataSource, "home").name} · {currentMkt.name}站</MetaItem>}
         actions={isOps ? <OpsActions tab={tab} adsSeg={adsSeg} onOpenConfig={openConfig} /> : (
           <div className="dsx-head-actions" data-tour="home-source">
             <DataSourcePicker value={dataSource} onChange={changeDataSource} surface="home" />
@@ -494,7 +514,7 @@ function Cockpit({ isAdmin, side }: {
 
       {/* ── 异动：市场侧的 ASIN 价格 / 排名 / 活动变化。经营组不显示 —— 它跳转的目标
            （竞品 / 自有 ASIN）都在市场组，挂在广告看板上方只会把人弹走。 ── */}
-      {!isOps && dsReady && !dataSourceMeta(dataSource, "home").direct && (
+      {!isOps && dsReady && !marketBoard && (
         <AlertStrip
           reloadKey={alertReloadKey}
           dataSource={dataSource}
@@ -507,7 +527,7 @@ function Cockpit({ isAdmin, side }: {
            市场侧按 数据源/站点 重挂载（换源要重新取数，也防上一个站点的在途请求
            串进新站点）；经营侧按**店铺**取数，不吃这两个 key。 */}
       <div className="home-tab-body wb-enter"
-           key={isOps ? tab : tab + ":" + dataSource + ":" + marketplace}>
+           key={isOps ? tab : tab + ":" + dataSource + ":" + marketplace + ":" + !!marketSource.historyOnly}>
         {isOps ? (
           // 经营侧每个标签都放进同一个滚动区：外壳 .home-cockpit 是 height:100% + overflow:hidden，
           // 不包这一层，超出一屏的部分直接被裁掉、滚轮也滚不动。以前广告 / 促销被当成「自带 .cp-page
@@ -524,6 +544,9 @@ function Cockpit({ isAdmin, side }: {
           // 广告看板自己管滚动），以前只有「大盘」包了这一层，关键词 / 竞品 / 自有 ASIN 超出一屏
           // 的部分直接被裁掉、滚不动。
           <div className="home-merged-scroll scroll-thin" key={`${marketplace}:${dataSource}`}>
+            {marketSource.historyOnly && <Notice tone="warn">
+              当前仅显示本机历史。<Link to="/warehouse?tab=connect">登录卖家精灵后更新</Link>
+            </Notice>}
             {tab === "keyword" && <KeywordMonitor marketplace={marketplace} dataSource={dataSource} />}
             {tab === "competitor" && (
               <AsinMonitor kind="competitor" marketplace={marketplace} dataSource={dataSource} onChanged={() => setAlertReloadKey((k) => k + 1)} />
@@ -531,11 +554,11 @@ function Cockpit({ isAdmin, side }: {
             {tab === "own" && (
               <AsinMonitor kind="own" marketplace={marketplace} dataSource={dataSource} onChanged={() => setAlertReloadKey((k) => k + 1)} />
             )}
-            {tab === "market" && dataSource.startsWith("web:") && !dataSourceMeta(dataSource, "home").direct && (
+            {tab === "market" && dataSource.startsWith("web:") && !marketBoard && (
               <Card><EmptyState icon="report" title="网页来源提供单品和关键词"
                 desc="选择「关键词」「竞品」或「自有 ASIN」查询。大盘需要另一类市场数据。"/></Card>
             )}
-            {tab === "market" && (!dataSource.startsWith("web:") || dataSourceMeta(dataSource, "home").direct) && (
+            {tab === "market" && (!dataSource.startsWith("web:") || marketBoard) && (
               // 两个组件各自是 .pulse-page（自带 height:100% 的滚动区）。叠在一起要由
               // 外层统一滚，否则就是一页里两个各滚各的框。
               <div className="dsx-stack">

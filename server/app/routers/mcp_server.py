@@ -106,13 +106,7 @@ async def rpc(body: RpcBody, request: Request,
 
     if method == "tools/list":
         row = _auth(request, authorization)
-        scopes = set((row.get("scopes") or "").split(","))
-        # **只列这个令牌调得动的工具**。列出一个调用必然 401 的工具，
-        # 对面的 Agent 只会反复重试然后给用户一个说不清的失败。
-        return {"jsonrpc": "2.0", "id": body.id, "result": {
-            "tools": [t for t in shared_tools.listed(scopes) if business.allow_shared(row, t["name"])]
-                     + (business.listed(business.catalog(row)) if "turn" in row else []),
-        }}
+        return {"jsonrpc": "2.0", "id": body.id, "result": {"tools": business.list_tools(row)}}
 
     if method == "tools/call":
         name = str(params.get("name") or "")

@@ -352,7 +352,7 @@ async def console_agent(
     """任务台模型位：这条会话（空 = 新开的任务）由谁跑、显示成什么、能不能逐轮选模型
     （见 global_agent.console_brief）。"""
     from app.services import global_agent
-    return await asyncio.to_thread(global_agent.console_brief, session_id, model)
+    return await asyncio.to_thread(global_agent.console_brief, session_id, model, principal=_user)
 
 
 # 用 Annotated 而不是 `x: str = Query("")`：后者的**默认值是 Query 对象本身**，

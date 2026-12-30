@@ -1,3 +1,4 @@
+import { ReportNotice } from "./ReportWarnings";
 import { StoreRefresh, useStoreReads } from "./storeData";
 import { useLingXing } from "./lingxingContext";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -275,7 +276,7 @@ function PromotionBoard({sales}:{sales:boolean}) {
       )}
 
       {board?.freshness && (!warehouse||board.freshness.known) && (
-        <Notice tone={board.freshness.stale ? "warn" : "neutral"} icon={board.freshness.stale ? undefined : "schedule"}>{board.freshness.hint}</Notice>
+        <ReportNotice state={["promo", board.freshness.hint]} tone={board.freshness.stale ? "warn" : "neutral"} icon={board.freshness.stale ? undefined : "schedule"}>{board.freshness.hint}</ReportNotice>
       )}
 
       {!loading && items.length === 0 && !error && (!warehouse || board?.freshness.known) && (

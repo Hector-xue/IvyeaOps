@@ -3260,6 +3260,91 @@ button.ni{width:auto;align-self:stretch;background:transparent;border:none;borde
   background:color-mix(in srgb,var(--acc) 7%,transparent);transform:translateY(-1px)}
 .cc-scene svg{color:var(--acc);flex-shrink:0}
 
+/* 六项常用任务在宽屏排成一行，容器较窄时分两行，其他权限组合保持自然换行。 */
+@media (min-width: 641px) {
+  .cc-page:not(.cc-embedded) .cc-hero { container: console-hero / inline-size; }
+  .cc-page:not(.cc-embedded) .cc-hero .cc-scenes:has(> :nth-child(6):last-child) {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: min(480px, 100%); gap: 6px;
+  }
+  .cc-page:not(.cc-embedded) .cc-hero .cc-scene { padding-inline: 6px; justify-content: center; }
+  @container console-hero (min-width: 740px) {
+    .cc-page:not(.cc-embedded) .cc-hero .cc-scenes:has(> :nth-child(6):last-child) {
+      grid-template-columns: repeat(6, auto); width: 100%; max-width: 760px;
+    }
+  }
+  .cc-page:not(.cc-embedded) .cc-bar .cc-chip-menu.cc-chip-mode { font-size: 12px; padding: 4px 6px; gap: 4px; }
+}
+
+/* 手机任务台首屏。工具和模型各占一行，给长模型名和审批档位留空间。 */
+@media (max-width: 640px) {
+  .cc-page:not(.cc-embedded) .cc-hero {
+    justify-content: safe center; padding: 22px 14px max(24px, 9dvh); gap: 18px;
+  }
+  .cc-page:not(.cc-embedded) .cc-hero > * { flex-shrink: 0; }
+  .cc-page:not(.cc-embedded) .cc-hero-brand { gap: 10px; }
+  .cc-page:not(.cc-embedded) .cc-hero-title { font-size: clamp(20px, 6vw, 24px) !important; }
+  .cc-page:not(.cc-embedded) .cc-hero .cc-composer { padding: 14px 12px 10px; }
+  /* 正文独占上方，超出两行时照常增高。 */
+  .cc-page:not(.cc-embedded) .cc-input {
+    --cc-entry-size: 16px; --cc-entry-line: 21px;
+    font-family: system-ui, sans-serif; font-size: var(--cc-entry-size); line-height: var(--cc-entry-line);
+    width: 100%; min-height: calc(2 * var(--cc-entry-line)); padding: 0 4px;
+  }
+  /* 底部两排共用右侧发送键。只在任务台生效，保留浮窗和桌面原来的控件分组。 */
+  .cc-page:not(.cc-embedded) .cc-bar {
+    --cc-row: 26px;
+    --cc-send-size: calc(2 * var(--cc-row));
+    position: relative; display: grid; grid-template-columns: minmax(0,1fr) var(--cc-send-size);
+    grid-template-rows: repeat(2, var(--cc-row)); grid-auto-flow: column; gap: 0 8px; margin-top: 8px;
+    container: turnbar / inline-size;
+  }
+  .cc-page:not(.cc-embedded) .cc-send {
+    position: absolute; right: 0; bottom: 0;
+    width: var(--cc-send-size); height: var(--cc-send-size);
+  }
+  .cc-page:not(.cc-embedded) .cc-send:hover { transform: none; }
+  .cc-page:not(.cc-embedded) .cc-bar :is(.cc-bar-left,.cc-bar-right) {
+    width: 100%; height: var(--cc-row); min-width: 0; margin: 0;
+    gap: 2px; flex-wrap: nowrap; align-items: center;
+  }
+  .cc-page:not(.cc-embedded) .cc-bar .cc-bar-left { justify-content: flex-start; }
+  /* 已套用的人设单独放在正文下方，避免遮住目标模式或挤掉取消按钮。 */
+  .cc-page:not(.cc-embedded) .cc-bar:has(.cc-chip-preset) { margin-top: calc(var(--cc-row) + 12px); }
+  .cc-page:not(.cc-embedded) .cc-bar .cc-chip-preset {
+    position: absolute; bottom: calc(100% + 4px); left: 0; max-width: 100%;
+  }
+  .cc-page:not(.cc-embedded) .cc-chip-preset span { overflow: hidden; text-overflow: ellipsis; }
+  .cc-page:not(.cc-embedded) .cc-bar .cc-chip {
+    height: var(--cc-row); min-height: 0; padding: 0 3px; gap: 3px; font-size: 12px; justify-content: center;
+  }
+  .cc-page:not(.cc-embedded) .cc-bar :is(.cc-chip-icon,.cc-chip-ws,.cc-bot-toggle) {
+    width: clamp(24px, calc(12cqi - 7px), 34px); min-width: 24px; padding-inline: 0; flex: none;
+  }
+  .cc-page:not(.cc-embedded) .cc-bar .cc-chip-menu.cc-chip-mode {
+    position: relative; height: 22px; margin-left: auto; padding: 0 4px; gap: 2px; line-height: 16px;
+  }
+  .cc-page:not(.cc-embedded) .cc-chip-menu.cc-chip-mode::after {
+    content: ""; position: absolute; inset: -3px 0;
+  }
+  .cc-page:not(.cc-embedded) .cc-chip-menu.cc-chip-mode svg { width: 13px; height: 13px; }
+  .cc-page:not(.cc-embedded) .cc-bar .cc-chip-mode .cc-chip-label { display: inline-block; }
+  .cc-page:not(.cc-embedded) .cc-bar :is(.cc-chip-ws .cc-chip-label,.cc-chip-chev,.cc-bot-toggle span) { display: none; }
+  .cc-page:not(.cc-embedded) .cc-bar .mp-wrap { margin-right: auto; flex: 1 1 0; min-width: 0; }
+  .cc-page:not(.cc-embedded) .cc-bar .cc-chip-model { justify-content: start; }
+  .cc-page:not(.cc-embedded) .cc-bar .cc-chip-model .cc-chip-label { display: block; }
+  .cc-page:not(.cc-embedded) .cc-stop-secondary { width: var(--cc-row); height: var(--cc-row); }
+  @container turnbar (max-width: 280px) {
+    .cc-page:not(.cc-embedded) .cc-bar .cc-bar-left { gap: 1px; }
+    .cc-page:not(.cc-embedded) .cc-bar .cc-chip-goal svg { display: none; }
+    .cc-page:not(.cc-embedded) .cc-bar .cc-chip-goal { padding-inline: 1px; }
+  }
+  /* 按每行实际内容居中，短标题之间不留宽列空白。 */
+  .cc-page:not(.cc-embedded) .cc-hero .cc-scenes { width: min(100%, 284px); gap: 2px 8px; }
+  .cc-page:not(.cc-embedded) .cc-hero .cc-scene {
+    justify-content: center; min-height: 40px; padding: 6px 13px;
+    font-size: 14px; text-align: center;
+  }
+}
 /* ── 会话态 ──────────────────────────────────────────────────────────────── */
 /* 会话区外面套一层，只为了给「回到底部」一个定位参照。 */
 .cc-thread-wrap{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
@@ -3283,6 +3368,16 @@ button.ni{width:auto;align-self:stretch;background:transparent;border:none;borde
    已经排好的每一行随着新内容一起往上移 —— 屏幕上所有字每一帧都在跳。对话区宁可
    上面空一块，也不能动已经排好的字。 */
 .cc-thread-inner{display:flex;flex-direction:column;gap:14px}
+.cc-native-session{display:inline-flex;align-items:center;align-self:flex-end;gap:6px;max-width:100%;min-height:34px;
+  border:1px solid var(--x-line,var(--b));border-radius:999px;padding:4px 10px;color:var(--x-ink-2,var(--t2));
+  background:var(--x-card,var(--bg1));font:500 12px/1.5 var(--font);cursor:pointer;overflow-wrap:anywhere}
+.cc-native-session:hover,.cc-native-session[aria-expanded=true]{border-color:var(--x-brand-line,var(--b2));color:var(--x-brand,var(--t))}
+.cc-native-session .qp-mark{box-shadow:none;background:none}
+.cc-native-info .pop-list{display:grid;gap:10px;overflow-wrap:anywhere;padding:16px 18px;color:var(--x-ink-2);font-size:13px;line-height:1.65}
+.cc-native-info strong{color:var(--x-ink);font-size:14px}
+.cc-native-info code{padding:7px 10px;background:var(--x-wash);border-radius:8px;font-size:12px;user-select:all}
+.cc-native-info .pop-act{height:auto;min-height:36px;text-align:left}
+.cc-native-info .pop-act:last-child{flex:none}
 .cc-tobottom{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);
   display:inline-flex;align-items:center;gap:6px;padding:5px 13px;border-radius:999px;
   border:1px solid var(--b);background:var(--bg1);color:var(--t2);cursor:pointer;
@@ -4889,6 +4984,22 @@ html:is([data-skin="quiet"],[data-skin="lucent"],[data-skin="flat"]) .sb-workspa
 .sb-menu-back{color:var(--t3)}
 /* 20 套主题：给它自己的高度上限，别把菜单顶穿屏幕。 */
 .sb-menu-themes{max-height:46vh;overflow-y:auto;display:flex;flex-direction:column;gap:1px}
+/* 抽屉会裁剪超出侧栏的菜单。左右各留 8px，横屏时菜单本身可以上下滚动。 */
+@media (max-width: 900px) {
+  .sb-menu {
+    right: 8px; min-width: 0; width: auto; max-height: calc(100dvh - 84px);
+    overflow-y: auto; overscroll-behavior: contain;
+  }
+  .sb-menu-item, .sb-menu-sep { flex-shrink: 0; }
+  .sb-menu-version {
+    display: grid; grid-template-columns: 17px minmax(0, 1fr) auto; row-gap: 1px;
+  }
+  .sb-menu-version .sb-menu-label { display: contents; }
+  .sb-version-id {
+    grid-column: 2 / -1; grid-row: 2; white-space: normal; overflow-wrap: anywhere;
+    text-transform: none; letter-spacing: normal; font-size: 12px; color: var(--t3);
+  }
+}
 .sb-menu-cost{display:flex;align-items:center;gap:8px;padding:4px 9px;
   font-size:var(--fs-11);color:var(--t3)}
 

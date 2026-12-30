@@ -157,6 +157,16 @@ def session_principal(digest: str) -> Optional[Dict[str, Any]]:
     return None
 
 
+def session_expiry(digest: str) -> int:
+    """返回当前授权的绝对截止时间；身份和权限仍须单独使用 session_principal 核验。"""
+    try:
+        with closing(sqlite3.connect(_grant_store().resolve().as_uri() + "?mode=ro", uri=True, timeout=1)) as db:
+            row = db.execute("SELECT expires FROM web_sessions WHERE digest=?", (digest,)).fetchone()
+            return int(row[0]) if row else 0
+    except (OSError, sqlite3.Error, ValueError, TypeError):
+        return 0
+
+
 def session_active(digest: str) -> bool:
     return session_principal(digest) is not None
 

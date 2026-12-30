@@ -1,4 +1,5 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useLocation, useNavigationType } from "react-router-dom";
 import { useAuth } from "../App";
 import { lazyRetry } from "../lib/lazyRetry";
 import AppDialog from "../components/AppDialog";
@@ -22,6 +23,13 @@ export default function SettingsDialog({ section, onClose }: { section?: string;
   const bodyRef = useRef<HTMLDivElement>(null);
   const [items, setItems] = useState<Item[]>([]);
   const [active, setActive] = useState("");
+  // 设置中的跨页链接（如本机历史）已经打开目标页，收起覆盖在目标页上的对话框。
+  const location = useLocation();
+  const openedAt = useRef(location.key);
+  const navigation = useNavigationType();
+  useEffect(() => {
+    if (navigation === "PUSH" && location.key !== openedAt.current) onClose();
+  }, [navigation, location.key, onClose]);
 
   // **用相对容器的实际矩形算，不要用 offsetTop。** offsetTop 是相对"最近的已定位
   // 祖先"的，滚动容器没定位时它相对的是更外层，算出来的位置系统性偏移 —— 表现为

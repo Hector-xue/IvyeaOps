@@ -166,6 +166,9 @@ async def patch_settings(body: SettingsPatch):
     if "image_source" in body.settings and body.settings["image_source"] not in ("agent", "api"):
         raise ServiceError(400, "请选择跟随全局智能体或独立图片 API")
     updated = _hs.save(body.settings)
+    if any(key.endswith("_bin") for key in body.settings):
+        from app.services.agent_backends import registry
+        registry.invalidate()
     # Sync data-source keys into Hermes config if any relevant key was touched.
     if _HERMES_SYNC_KEYS & body.settings.keys():
         try:
@@ -451,6 +454,7 @@ async def settings_health():
         },
     }
 
+    dsh = _check_runner("dsh")
     return {
         "version": {"ok": True, "detail": app_version()},
         "ai_chain":  ai_chain,
@@ -466,8 +470,9 @@ async def settings_health():
         "runners": {
             "hermes": _check_runner("hermes"),
             "codex":  _check_runner("codex"),
+            "dsh":    dsh,
             "claude": _check_runner("claude"),
             "kiro":   _check_runner("kiro-cli"),
         },
-        "integrations": _integ.all_status(),
+        "integrations": {**_integ.all_status(), "dsh_bin": dsh},
     }

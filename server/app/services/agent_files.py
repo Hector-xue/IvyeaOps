@@ -10,7 +10,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-from app.core import system_paths
+from app.core import companion_storage, system_paths
 from app.core.errors import ServiceError
 
 # 不许经这个接口读写的系统目录（内核接口、系统本体、全机配置 —— 挪走 /etc/passwd 是这张表要防的那类事故）。
@@ -24,6 +24,8 @@ MAX_EDIT_BYTES = 1024 * 1024  # 1MB — files larger than this aren't editable i
 
 
 def _guard(p: Path) -> Path:
+    if companion_storage.private(p):
+        raise ServiceError(403, "通知授权文件不可访问")
     if system_paths.system_dir_hit(str(p), allow=_allowed_roots()):
         raise ServiceError(403, "禁止访问系统目录")
     return p
@@ -42,6 +44,8 @@ def list_dir(path: str) -> dict[str, Any]:
     try:
         for entry in sorted(target.iterdir(), key=lambda e: (not e.is_dir(), e.name.lower())):
             try:
+                if companion_storage.reserved(entry.name):
+                    continue
                 st = entry.stat()
                 items.append({
                     "name": entry.name,
@@ -75,6 +79,7 @@ def save_upload(dest: str, filename: str | None, content: bytes) -> dict[str, An
     if not target_dir.is_dir():
         raise ServiceError(404, "目标目录不存在")
     target_file = target_dir / (Path(filename).name if filename else "upload")
+    _guard(target_file.resolve())
     target_file.write_bytes(content)
     return {"ok": True, "path": str(target_file), "size": len(content)}
 

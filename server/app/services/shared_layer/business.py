@@ -215,6 +215,13 @@ def listed(entries: dict) -> list[dict]:
             for wire, spec in entries.items()]
 
 
+def list_tools(row: dict) -> list[dict]:
+    """服务端 tools/list 与客户端临时白名单共用同一份授权投影。"""
+    scopes = set((row.get("scopes") or "").split(","))
+    shared = [t for t in tools.listed(scopes) if allow_shared(row, t["name"])]
+    return shared + (listed(catalog(row)) if "turn" in row else [])
+
+
 def _validate(schema, args):
     props = schema.get("properties", {})
     if not isinstance(args, dict) or args.keys() - props.keys():

@@ -3,7 +3,7 @@
  *
  * 改了东西的地方调 {@link announceBots}，侧栏和总览立刻重取，不用等下一次轮询。
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   botRoster, getMission, listMissions, missionEvents,
   type Bot, type Mission, type MissionEvent, type MissionSummary,
@@ -50,10 +50,16 @@ export function useBotsOverview(pollMs = 6000) {
  * 换来页面上永远是服务端的真实状态，不用在前端重放状态机）。
  */
 export function useMission(id: string) {
-  const [mission, setMission] = useState<Mission | null>(null);
+  const [mission, setCurrent] = useState<Mission | null>(null);
   const [events, setEvents] = useState<MissionEvent[]>([]);
   const [err, setErr] = useState("");
-  const seq = useRef(0);
+  // 页面按工作单编号重新挂载。慢轮询和操作响应可能交错，只接受本单最新快照。
+  const setMission = useCallback((next: Mission) => {
+    if (next.id !== id) return;
+    setCurrent(old => old && ((old.seq ?? 0) > (next.seq ?? 0)
+      || (old.manager?.revision ?? 0) > (next.manager?.revision ?? 0)
+      || old.updated_at > next.updated_at) ? old : next);
+  }, [id]);
   const reload = useCallback(async () => {
     try {
       const m = await getMission(id);
@@ -64,46 +70,46 @@ export function useMission(id: string) {
       setErr(errText(e, "读不到这个工作单"));
       return null;
     }
-  }, [id]);
+  }, [id, setMission]);
 
   useEffect(() => {
-    let alive = true;
     const ctl = new AbortController();
-    seq.current = 0;
-    setMission(null);
-    setEvents([]);
+    const { signal } = ctl;
     (async () => {
-      const first = await reload();
-      if (!first) return;
-      // 动态从头取一遍（最多几百条），之后增量
-      let backoff = 1000;
-      while (alive) {
+      let seq = 0, backoff = 1000;
+      let sync = true;
+      while (!signal.aborted) {
         try {
-          const r = await missionEvents(id, seq.current, seq.current ? 20 : 0, ctl.signal);
-          if (!alive) return;
-          backoff = 1000;
-          if (r.events.length) {
-            seq.current = r.seq;
-            setEvents((old) => [...old, ...r.events].slice(-400));
-            await reload();
-          } else {
-            seq.current = Math.max(seq.current, r.seq);
-            // 没有新动态但执行中的正文在涨：只换实时尾巴，并歇一秒（正文每来一段服务端都会叫醒一次）
-            setMission((m) => (m ? { ...m, live: r.live } : m));
-            await new Promise((res) => setTimeout(res, 1000));
+          if (sync && !await reload()) {
+            if (signal.aborted) return;
+            await new Promise(resolve => setTimeout(resolve, backoff));
+            backoff = Math.min(15000, backoff * 2);
+            continue;
           }
-          if (document.visibilityState !== "visible") await new Promise((res) => setTimeout(res, 3000));
+          if (signal.aborted) return;
+          sync = false;
+          const r = await missionEvents(id, seq, seq ? 20 : 0, signal);
+          if (signal.aborted) return;
+          if (r.events.length || r.seq > seq) {
+            setEvents(old => [...old, ...r.events].slice(-400));
+            seq = r.seq;
+            sync = true;
+          } else {
+            setCurrent(m => m && (m.seq ?? 0) <= r.seq ? { ...m, live: r.live } : m);
+            await new Promise(resolve => setTimeout(resolve, 1000));
+          }
+          backoff = 1000;
+          if (document.visibilityState !== "visible") await new Promise(resolve => setTimeout(resolve, 3000));
         } catch {
-          if (!alive) return;
-          await new Promise((res) => setTimeout(res, backoff));
-          backoff = Math.min(backoff * 2, 15000);
+          if (signal.aborted) return;
+          sync = true;
+          setErr("进度连接已断开，正在重新读取工作单。");
+          await new Promise(resolve => setTimeout(resolve, backoff));
+          backoff = Math.min(15000, backoff * 2);
         }
       }
     })();
-    return () => {
-      alive = false;
-      ctl.abort();
-    };
+    return () => ctl.abort();
   }, [id, reload]);
 
   return { mission, setMission, events, err, reload };

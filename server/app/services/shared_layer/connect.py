@@ -54,8 +54,11 @@ def _skills(backend: AgentBackend) -> list[SkillMount]:
 def status(agent_id: str) -> dict:
     """``{connected, builtin, error}``。"""
     backend = _backend(agent_id)
-    if backend.capabilities().builtin_shared:
+    caps = backend.capabilities()
+    if caps.builtin_shared:
         return {"connected": True, "builtin": True}
+    if caps.transient_shared:
+        return {"connected": False, "builtin": False, "transient": True}
     if not isinstance(backend, SharedConfigurable):
         return {"connected": False, "builtin": False, "error": "不支持"}
     try:
@@ -67,7 +70,8 @@ def status(agent_id: str) -> dict:
 
 def connect(agent_id: str) -> dict:
     backend = _backend(agent_id)
-    if backend.capabilities().builtin_shared:
+    caps = backend.capabilities()
+    if caps.builtin_shared or caps.transient_shared:
         return status(agent_id)
     if not isinstance(backend, SharedConfigurable):
         raise ValueError(f"{backend.label} 不支持接入共享层")
@@ -79,6 +83,8 @@ def connect(agent_id: str) -> dict:
 
 def disconnect(agent_id: str) -> dict:
     backend = _backend(agent_id)
+    if backend.capabilities().transient_shared:
+        return status(agent_id)
     if backend.capabilities().builtin_shared or not isinstance(backend, SharedConfigurable):
         raise ValueError(f"{backend.label} 不支持断开共享层")
     backend.shared_disconnect(endpoint.SERVER_NAME)
@@ -91,7 +97,7 @@ def disconnect(agent_id: str) -> dict:
 async def ensure(agent_id: str) -> dict:
     """要用之前确保接上了：没接就接，接了就不动。"""
     state = await asyncio.to_thread(status, agent_id)
-    if state.get("connected"):
+    if state.get("connected") or state.get("transient"):
         return state
     try:
         return await asyncio.to_thread(connect, agent_id)
@@ -103,8 +109,11 @@ async def ensure(agent_id: str) -> dict:
 def is_connected_quick(agent_id: str) -> Optional[bool]:
     """给列表页用：读本地配置就能判断的那几家直接给结果；要跑命令行的返回 None（由详情接口去查）。"""
     backend = _backend(agent_id)
-    if backend.capabilities().builtin_shared:
+    caps = backend.capabilities()
+    if caps.builtin_shared:
         return True
+    if caps.transient_shared:
+        return False
     if not isinstance(backend, SharedConfigurable):
         return False
     try:

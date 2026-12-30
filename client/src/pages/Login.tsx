@@ -1,5 +1,6 @@
 import { CSSProperties, FormEvent, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { afterLogin } from "../features/companion/login";
 import { login, me, register } from "../api/client";
 import { errText } from "../lib/errText";
 import Icon from "../components/Icon";
@@ -30,7 +31,7 @@ export default function Login() {
   // 而不是再摆一个登录框让人以为自己被登出了。只认 me() 成功；失败一律留在这页。
   useEffect(() => {
     let cancelled = false;
-    me().then(() => { if (!cancelled) navigate("/", { replace: true }); }).catch(() => { /* 没登录，正常显示登录框 */ });
+    me().then(() => { if (!cancelled) navigate(afterLogin(), { replace: true }); }).catch(() => { /* 没登录，正常显示登录框 */ });
     return () => { cancelled = true; };
   }, [navigate]);
 
@@ -42,7 +43,7 @@ export default function Login() {
     try {
       if (mode === "login") {
         await login(username.trim(), password);
-        window.location.replace("/");
+        window.location.replace(afterLogin());
       } else {
         const r = await register(username.trim(), password);
         setNotice(r.message || "注册成功，待管理员审批");

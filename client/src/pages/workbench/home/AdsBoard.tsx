@@ -1,3 +1,5 @@
+import AdPerformance, { AdAmounts } from "./AdPerformance";
+import { ReportNotice } from "./ReportWarnings";
 import type { CampaignScope, CampaignDays } from "../../../api/dataSources";
 import AdDetails, { type View as AdView } from "./AdDetails";
 import { StoreRefresh, useStoreReads } from "./storeData";
@@ -201,6 +203,7 @@ export default function AdsBoard({lead,scope,days}: {
   const [board, setBoard] = useState<AdsBoardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [campaignUnavailable, setCampaignUnavailable] = useState(false);
   const report = scope==="settlement" ? "settlement" : "campaign";
   const [search,setSearch] = useState("");
   const [limit,setLimit] = useState(100);
@@ -225,7 +228,7 @@ export default function AdsBoard({lead,scope,days}: {
   const hourSequence = useRef(0);
   const load = (force = false) => {
     const ticket = ++sequence.current;
-    setLoading(true); setError(""); setBoard(null); setHourly(null); setHourlyBusy(false);
+    setLoading(true); setError(""); setCampaignUnavailable(false); setBoard(null); setHourly(null); setHourlyBusy(false);
     reads.fetchAdsBoard({ report, days, force, sids: store === "all" ? "" : String(store) })
       .then(b => {
         if(ticket!==sequence.current)return;
@@ -234,7 +237,13 @@ export default function AdsBoard({lead,scope,days}: {
           setStores(b.by_store.map(s => ({ sid: s.sid, store: s.store, marketplace: s.marketplace, currency: s.currency })));
         }
       })
-      .catch(e => {if (ticket===sequence.current) {setBoard(null);setError(errText(e, "加载失败"));}})
+      .catch(e => {
+        if (ticket!==sequence.current) return;
+        setBoard(null);
+        setError(errText(e, "加载失败"));
+        // OpenAPI 活动配置错误时，产品表现库仍可独立核实。鉴权失败或账号变更不走此路径。
+        setCampaignUnavailable(!warehouse && e?.response?.status===400);
+      })
       .finally(() => {if(ticket===sequence.current)setLoading(false);});
   };
 
@@ -279,8 +288,15 @@ export default function AdsBoard({lead,scope,days}: {
   const unpriced = board?.by_store.some(s => !s.currency);
   const oneCur = !unpriced && currencies.length === 1 ? currencies[0] : undefined;
   const mixed = !!board?.mixed_currency || currencies.length>1;
+  const groups = Object.entries(board?.by_currency ?? {}).filter(([code])=>!!code);
+  const byCurrency = (mixed || unpriced) && groups.length>0;
   const mixedHint = mixed ? "分币种显示" : undefined;
+  const missingAmounts = byCurrency ? groups.some(([,v])=>v.spend==null || v.sales==null) :
+    !oneCur || t?.spend==null || t?.sales==null;
+  const reportLabel = report==="campaign" ? "广告活动" : "商品广告 · 结算报表";
   const notes: string[] = [];
+  if (warehouse && report==="campaign" && campaigns.length && board?.attribution_window===null)
+    notes.push("活动归因窗口或结清状态待核实，销售额可能与产品表现不同。");
   if(warehouse&&board?.provisional) notes.push("报表包含读取时尚未结束的业务日，成交和归因数据为暂估。");
   if(warehouse&&board?.stale) notes.push(warehouse.historyOnly?"快照已超过 24 小时。":"快照已超过 24 小时，请刷新后再核对。");
   if(board?.errors?.length) notes.push("部分广告数据获取失败，暂停汇总和建议。"+board.errors[0].error);
@@ -298,12 +314,12 @@ export default function AdsBoard({lead,scope,days}: {
   if (skipped.length) notes.push(`已跳过 ${skipped.map(s => `${s.name}（${s.reason}）`).join("、")}`);
 
   const kpis: MetricItem[] = [
-    { key: "spend", color: "var(--viz-ads)", label: "广告花费", icon: "wallet", value: fmtMoney(t?.spend, oneCur), delta: deltaItem(board?.delta.spend_pct, true), hint: mixedHint },
-    { key: "sales", color: "var(--viz-sales)", label: "广告销售额", icon: "trend-up", value: fmtMoney(t?.sales, oneCur), delta: deltaItem(board?.delta.sales_pct), hint: mixedHint },
+    { key: "spend", color: "var(--viz-ads)", label: "广告花费", icon: "wallet", value: oneCur && !mixed ? fmtMoney(t?.spend, oneCur) : "—", delta: deltaItem(board?.delta.spend_pct, true), hint: mixedHint },
+    { key: "sales", color: "var(--viz-sales)", label: "广告销售额", icon: "trend-up", value: oneCur && !mixed ? fmtMoney(t?.sales, oneCur) : "—", delta: deltaItem(board?.delta.sales_pct), hint: mixedHint },
     { key: "orders", color: "var(--viz-sales)", label: "广告订单", icon: "orders", value: num(t?.orders), delta: deltaItem(board?.delta.orders_pct) },
     { key: "acos", color: "var(--viz-ads)", label: "ACOS", icon: "percent", value: pct(t?.acos), hint: target?.note || "",
       delta: deltaItem(board?.delta.acos_delta != null ? board.delta.acos_delta * 100 : null, true, " 个点") },
-    { key: "cpc", color: "var(--viz-ads)", label: "CPC", icon: "coins", value: fmtMoney(t?.cpc, oneCur), hint: mixedHint },
+    { key: "cpc", color: "var(--viz-ads)", label: "CPC", icon: "coins", value: oneCur && !mixed ? fmtMoney(t?.cpc, oneCur) : "—", hint: mixedHint },
     { key: "clicks", color: "var(--viz-traffic)", label: "点击", icon: "click", value: num(t?.clicks) },
   ];
   const issues = board?.anomalies ?? [];
@@ -314,7 +330,7 @@ export default function AdsBoard({lead,scope,days}: {
       <div className="ads-toolbar">
         <div className="dsx-toolbar-start">
           {lead}
-          {warehouse && board?.generated_at && <span className="ads-asof">{report==="campaign" && detail!=="campaign" && "活动 · "}{board.window}</span>}
+          {warehouse && board?.generated_at && <span className="ads-asof">{report==="campaign" && "活动 · "}{board.window}</span>}
           {stores.length > 1 && (
             <Select<string> icon="store" value={String(store)} onChange={(v) => setStore(v === "all" ? "all" : Number(v))}
               options={[{ value: "all", label: "全部店铺" }, ...groupedStoreOptions(stores.map(s => ({...s, store:s.store+" · "+(s.currency||"币种待核实")})), (x) => String(x.sid))]} />
@@ -331,17 +347,24 @@ export default function AdsBoard({lead,scope,days}: {
       {warehouse ? error && <Notice tone="bad">{error}</Notice> : <LingXingGate error={error} />}
       {loading && !board && <Card><Skeleton rows={4} height={22} /></Card>}
 
-      {board && (!warehouse || campaigns.length>0) && (
+      {!loading && (board || campaignUnavailable) && report==="campaign" && store==="all" &&
+        (!warehouse || (warehouse.ready && warehouse.builtin && warehouse.revision)) &&
+        <AdPerformance key={[warehouse?.revision,warehouse?.version,days].join(":")}
+          days={days} revision={warehouse?.revision} automatic={missingAmounts}/>}
+
+      {byCurrency && <section className="dsx-card ads-currencies" aria-label={reportLabel+"分币种金额"}>
+        <b>{reportLabel} · 分币种</b>
+        {groups.map(([code,m])=><AdAmounts key={code} currency={code} spend={m.spend} sales={m.sales} acos={m.acos}/>)}
+      </section>}
+      {board && (campaigns.length>0 || byCurrency || (oneCur && (t?.spend!=null || t?.sales!=null))) && (
         <div className={loading ? "ads-stale" : undefined}>
-          {oneCur && <small>金额 · {oneCur}</small>}
+          {oneCur && !mixed && <small>{reportLabel} · {oneCur}</small>}
           <StatGroup items={kpis} cols={6} />
         </div>
       )}
 
-      {mixed && Object.entries(board?.by_currency||{}).map(([code,m])=>
-        <Notice key={code} tone="neutral">{code} · 花费 {fmtMoney(m.spend,code)} · 销售额 {fmtMoney(m.sales,code)} · ACOS {m.acos==null?"—":(100*m.acos).toFixed(2)+"%"}</Notice>)}
       {notes.length > 0 && (
-        <Notice tone={mixed || board?.quality==="partial" || board?.stale || unpriced ? "warn" : "neutral"}
+        <ReportNotice state={["campaign", scope, days, store, notes]} tone={mixed || board?.quality==="partial" || board?.stale || unpriced ? "warn" : "neutral"}
                 action={notes.length > 1 && (
                   <Button size="sm" kind="ghost" onClick={() => setShowNotes(v => !v)}>
                     {showNotes ? "收起" : `还有 ${notes.length - 1} 条`}
@@ -349,7 +372,7 @@ export default function AdsBoard({lead,scope,days}: {
                 )}>
           {notes[0]}
           {showNotes && notes.slice(1).map((n, i) => <div key={i} className="ads-note-line">{n}</div>)}
-        </Notice>
+        </ReportNotice>
       )}
 
       {issues.length > 0 && (
@@ -377,8 +400,8 @@ export default function AdsBoard({lead,scope,days}: {
 
       {detail==="campaign" && !loading && campaigns.length === 0 && !error && (
         <Card>
-          <EmptyState icon="ad-waste" title="这段时间没有广告数据"
-            desc={warehouse?.historyOnly?"该时段在本机没有可展示的活动记录，可切换时段或查看已有明细。":warehouse?(report==="campaign"?"从领星广告的「全部活动」读取所选时段。可手动刷新，或在下方查看导入记录。":"正在核对本机结算报表，可手动刷新。"):"活动都在归档或暂停，或者这段时间没有投放。未开通广告的店铺已自动跳过。"} />
+          <EmptyState icon="ad-waste" title={report==="campaign"?"这段时间没有活动明细":"这段时间没有商品广告明细"}
+            desc={warehouse?.historyOnly?"该时段在本机没有可展示的活动记录，可切换时段或查看已有明细。":warehouse?(report==="campaign"?"从领星广告的「全部活动」读取所选时段。可手动刷新，或在下方查看导入记录。":"正在核对本机结算报表，可手动刷新。"):"该时段未返回活动记录。可切换时段，并核对已授权的广告店铺。"} />
         </Card>
       )}
 

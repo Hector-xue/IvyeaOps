@@ -6,6 +6,8 @@ import { ALL_SOURCES_LABEL } from "../lib/sourceScope";
 import type { InsightChoice } from "../api/insight";
 import { openSettings } from "../lib/settingsNav";
 import { useAuth } from "../App";
+import { useNavigate } from "react-router-dom";
+import { spriteHistoryOption } from "../lib/spriteHistory";
 
 // Shared market-data source dropdown for 首页 / 市场调研 / 打法推荐.
 // Availability is evaluated per surface so a source can never appear active on
@@ -25,6 +27,7 @@ export default function DataSourcePicker({
   all?: { on: boolean; choice: InsightChoice; onPick: () => void };
 }) {
   const [open, setOpen] = useState(false);
+  const navigate = useNavigate();
   const {role} = useAuth();
   const ref = useRef<HTMLDivElement>(null);
 
@@ -83,16 +86,23 @@ export default function DataSourcePicker({
             )}
             {sources.map((source) => {
               const s = dataSourceMeta(source.id, surface);
-              const sel = value === s.id && !all?.on;
+              const history = surface !== "home" && source.id === "web:sellersprite" && source.historyOnly && source.ready
+                ? spriteHistoryOption() : null;
+              const sel = !history && value === s.id && !all?.on;
               return (
-                <button key={s.id} role="option" aria-selected={sel}
+                <button type="button" key={s.id} role="option" aria-selected={sel}
                         className={"dsx-menu-item" + (sel ? " on" : "")}
-                        disabled={!s.ready}
-                        onClick={() => { onChange(s.id); setOpen(false); }}>
+                        disabled={!s.ready && !history}
+                        onClick={() => {
+                          setOpen(false);
+                          if (history) navigate(history.value);
+                          else onChange(s.id);
+                        }}>
                   <span className="dsx-menu-text">
-                    {s.name}
-                    {(!s.ready || s.id.startsWith("web:")) && <small>{s.note || "当前页面暂不支持"}</small>}
+                    {history?.label ?? s.name}
+                    {(!s.ready || s.id.startsWith("web:")) && <small>{history?.sub || s.note || "当前页面暂不支持"}</small>}
                   </span>
+                  {history && <Icon name="arrow-right" size={14} />}
                   {sel && <Icon name="step-ok" size={14} />}
                 </button>
               );

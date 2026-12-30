@@ -1,0 +1,11 @@
+.report-hide, .report-restore {
+  border: 0; cursor: pointer; font: inherit; background: transparent; border-radius: 7px;
+  color: inherit; display: inline-flex; align-items: center; justify-content: center;
+}
+.report-hide { float: right; width: 30px; height: 30px; padding: 0; margin: -5px 0 0 5px; }
+.report-restore { color: var(--x-ink-2); min-height: 28px; padding: 2px 5px; gap: 4px; font-size: 12px; }
+.report-hide:hover, .report-restore:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+@media (max-width: 640px) {
+  .report-restore { min-width: 30px; }
+  .report-restore span { display: none; }
+}

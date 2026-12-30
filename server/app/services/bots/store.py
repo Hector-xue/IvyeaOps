@@ -43,6 +43,23 @@ def mission_dir(mid: str) -> Path:
     return root() / mid
 
 
+def code_dir(mid: str) -> Path:
+    """受管实例的 Git 副本可能带有链接，必须留在封存数据卷之外。"""
+    local = mission_dir(mid)
+    if os.getenv("IVYEA_OPS_MANAGED_ENV") != "1":
+        return local
+    from app.core.config import settings
+    parent = Path.home() / ".ivyea-bot-worktrees"
+    folder = parent / mid
+    if (not parent.is_absolute() or (folder / "wt").resolve() != folder / "wt"
+            or parent.is_relative_to(Path(settings.data_dir).resolve())):
+        raise ValueError("代码副本目录不安全")
+    parent.mkdir(mode=0o700, exist_ok=True)
+    if parent.stat().st_uid != os.getuid() or parent.stat().st_mode & 0o077:
+        raise ValueError("请使用专用账户的私有代码副本目录")
+    return folder
+
+
 def card_dir(mid: str, cid: str) -> Path:
     if not valid_id(cid):
         raise ValueError("任务卡编号不对")

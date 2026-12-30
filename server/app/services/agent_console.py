@@ -18,11 +18,12 @@ from pathlib import Path
 from typing import Any
 from pydantic import BaseModel, Field
 from app.services import agent_mcp
-from app.services import console_sessions
+from app.services import companion_signals, console_sessions
 from app.services import file_preview
 from app.services.console_bridge import store as _ext
 from app.services import ivyea_agent_service as svc
 from app.services import ivyea_ops_tools
+from app.core import companion_storage
 from app.core.errors import ServiceError
 
 logger = logging.getLogger("ivyea.services.agent_console")
@@ -476,6 +477,7 @@ def _tee_session_events(chunks: Any, principal: str, workspace: str = "",
     """
     buf = b""
     live_sid = ""
+    notice_turn = ""
     try:
         for chunk in chunks:
             yield chunk
@@ -483,6 +485,11 @@ def _tee_session_events(chunks: Any, principal: str, workspace: str = "",
                 buf += chunk
                 while b"\n\n" in buf:
                     frame, buf = buf.split(b"\n\n", 1)
+                    # 只认流中明确的终态。页面退出或断流不产生完成提醒。
+                    if notice_turn:
+                        event = frame.partition(b"\n")[0].strip()
+                        if event in (b"event: final", b"event: error", b"event: cancelled"):
+                            companion_signals.observe(live_sid, event[7:].decode("ascii"), notice_turn)
                     is_start = b"event: start" in frame
                     is_req = b"permission_request" in frame
                     is_timeout = b"permission_timeout" in frame
@@ -512,6 +519,9 @@ def _tee_session_events(chunks: Any, principal: str, workspace: str = "",
                             if sid and persist:
                                 console_sessions.register_session(sid, principal, workspace, source)
                                 live_sid = sid
+                                if source == "console" and frame.startswith(b"event: start\n"):
+                                    notice_turn = str(_time.time_ns())
+                                    companion_signals.observe(sid, "start", notice_turn)
                             continue
                         rid = str(data.get("request_id") or "")
                         if not rid:
@@ -752,7 +762,7 @@ def _owned_file(file_id: str, info: dict[str, Any]) -> dict[str, Any]:
     """
     principal, is_admin = _principal_info(info)
     row = console_sessions.file_row(file_id)
-    if not row:
+    if not row or companion_storage.private(row.get("path") or ""):
         raise ServiceError(status_code=404, detail="文件不存在")
     if not console_sessions.can_access(str(row.get("session_id") or ""), principal, is_admin):
         raise ServiceError(status_code=404, detail="文件不存在")

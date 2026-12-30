@@ -279,6 +279,15 @@ def history(task_id: str) -> List[Dict[str, Any]]:
     return [_row(r, "body") for r in rows]
 
 
+def awaiting_decision() -> List[Dict[str, Any]]:
+    """补充当前要确认的原任务，不按数量截断，也不对每个确认单独查库。"""
+    with _conn() as c:
+        rows = c.execute("""SELECT * FROM tasks WHERE status='waiting_confirm'
+                            AND id IN (SELECT task_id FROM confirms WHERE decision IS NULL)
+                            ORDER BY created_at DESC""").fetchall()
+    return [_row(r, "params", "result") for r in rows]
+
+
 def pending_confirms() -> List[Dict[str, Any]]:
     with _conn() as c:
         rows = c.execute("SELECT * FROM confirms WHERE decision IS NULL ORDER BY asked_at").fetchall()

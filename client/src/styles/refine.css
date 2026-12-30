@@ -687,7 +687,7 @@ html[data-family="ivy"] :is(.content, .ivyea-agent-panel) .cc-composer:not(#rf):
 }
 html[data-family="ivy"] :is(.content, .ivyea-agent-panel) .cc-composer .cc-input:not(#rf):not(#rf2) {
   border: 0 !important; background: transparent !important; box-shadow: none !important; padding-left: 4px !important; padding-right: 4px !important;
-  font-size: 15px !important; line-height: 1.6 !important; color: var(--rf-ink-1) !important;
+  font-size: var(--cc-entry-size, 15px) !important; line-height: var(--cc-entry-line, 1.6) !important; color: var(--rf-ink-1) !important;
 }
 
 /* 能力市场嵌入页：.mk-wrap 的 margin:0 auto 在 flex 列里会被当成居中，内容两侧各缩进 17px，和标题左缘错开 */

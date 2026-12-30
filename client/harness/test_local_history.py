@@ -102,7 +102,7 @@ def test_expired_bi_local_rates(page):
     readonly(page)
 
 
-@pytest.mark.parametrize("route,width", [("/bi", 390), ("/bi", 1536), ("/bi", 1920),
+@pytest.mark.parametrize("route,width", [("/bi", 320), ("/bi", 374), ("/bi", 390), ("/bi", 1536), ("/bi", 1920),
                                         ("/store", 390), ("/store", 1440)])
 def test_history_status_and_coverage_layout(page, route, width):
     import base64
@@ -150,6 +150,20 @@ def test_history_status_and_coverage_layout(page, route, width):
           overflow:Math.max(document.documentElement.scrollWidth-innerWidth,notice.scrollWidth-notice.clientWidth)};
     })()""")
     print(width, route, layout)
+    if width < 500:
+        assert page.js("document.querySelector('.bi-hero-num').getBoundingClientRect().top < 500")
+        assert page.js("document.querySelector('.bi-evidence').innerText.split('15/30').length===2")
+        page.click(".bi-gap-dates summary")
+        assert page.js("document.querySelectorAll('.bi-gap-dates[open] > div').length===15")
+        page.click(".bi-gap-dates summary")
+        page.click(".bi-warehouse-dates summary")
+        assert page.js("document.querySelector('.bi-warehouse-dates').innerText.includes('2024-03-01')")
+        page.click(".bi-warehouse-dates summary")
+        page.click(".bi-evidence .dsx-notice.warn .report-hide")
+        page.wait("!document.querySelector('.bi-coverage')")
+        assert page.js("document.querySelector('.bi-evidence').innerText.includes('15/30')")
+        page.click(".bi-evidence .report-restore")
+        page.wait("document.querySelector('.bi-coverage')")
     assert page.js("document.querySelector('.bi-evidence').innerText.includes('已确认 15/30 天')")
     if width > 900:
         assert page.js("getComputedStyle(document.querySelector('.bi-page > .dsx-head')).position==='sticky'")

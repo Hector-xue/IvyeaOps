@@ -51,7 +51,7 @@ def _serve_step(data: dict) -> list[dict]:
     return [{"type": "tool_use", "name": name, "input": data.get("args") or {}, "id": sid}]
 
 
-_CAPS = Capabilities(text=True, vision=True, tools=True, sessions=True, permissions=True,
+_CAPS = Capabilities(isolated_text=True, text=True, vision=True, tools=True, sessions=True, permissions=True,
                      questions=True, rewind=True, inject=True, native_skills=True,
                      builtin_shared=True, model_override=False, native_console=True,
                      native_knowledge=True, vision_chain=True)
@@ -263,19 +263,25 @@ class IvyeaBackend:
             "system": req.system or _TEXT_SYSTEM,
             **({"reasoning_effort": req.reasoning_effort} if req.reasoning_effort else {}),
         }
-        got, final_text = False, ""
+        got, final_text, closed = False, "", False
         try:
             async with httpx.AsyncClient(timeout=httpx.Timeout(req.timeout, connect=30)) as client:
                 async for event, data in _sse(client, url, payload, headers):
+                    if req.isolated and (event.startswith("tool") or event in ("approval", "permission", "ask")
+                                         or (closed and event in ("token", "final"))):
+                        raise AgentError(self.id, "隔离文字响应包含意外事件", kind="unconfirmed")
                     if event == "token":
                         text = str(data.get("text") or "")
                         if text:
                             got = True
                             yield text
                     elif event == "final":
+                        closed = True
                         final_text = str(data.get("text") or "")
         except httpx.HTTPError as exc:
             raise AgentError("ivyea", f"IvyeaAgent 连接中断：{type(exc).__name__} {exc}") from exc
+        if req.isolated and not closed:
+            raise AgentError(self.id, "IvyeaAgent 未交回完整终帧", kind="unconfirmed")
         if not got and final_text:
             yield final_text
 

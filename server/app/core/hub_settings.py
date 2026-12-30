@@ -300,6 +300,7 @@ _DEFAULTS: Dict[str, Any] = {
     # 同时最多跑几个外部智能体命令行（每个都是一个子进程，吃内存）
     "agent_cli_concurrency": 3,
     "antigravity_bin": "",       # agy 可执行文件（自动探测找不到时手填）
+    "dsh_bin": "",               # DeepSeek Harness 可执行文件（可选）
     "grok_bin": "",              # grok 可执行文件（自动探测找不到时手填）
 }
 
@@ -329,6 +330,7 @@ _ENV_MAP: Dict[str, str] = {
     # External integrations
     "hermes_bin": "IVYEA_OPS_HERMES_BIN",
     "codex_bin": "IVYEA_OPS_CODEX_BIN",
+    "dsh_bin": "IVYEA_OPS_DSH_BIN",
     "claude_bin": "IVYEA_OPS_CLAUDE_BIN",
     "kiro_cli_bin": "IVYEA_OPS_KIRO_CLI_BIN",
     "hermes_db": "IVYEA_OPS_HERMES_DB",

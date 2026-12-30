@@ -9,20 +9,31 @@
   line-height: 1.65;
 }
 .bi-evidence a { color: var(--x-accent); }
+.bi-money-info { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; max-width: 100%; overflow-wrap: anywhere; }
+.bi-money-info [role=status]:empty { display: none; }
 .bi-history-status {
   padding: 2px 9px;
   border-radius: 6px;
   color: color-mix(in srgb, var(--x-warn) 70%, var(--x-ink));
   background: var(--x-warn-soft);
 }
+.bi-evidence > .dsx-notice { flex: 1 0 100%; min-width: 0; }
+.bi-warehouse-dates summary, .bi-gap-dates summary {
+  cursor: pointer;
+  font-weight: 500;
+  padding-block: 4px;
+}
+.bi-gap-dates[open] { flex-basis: 100%; }
+.bi-gap-dates > div { font-variant-numeric: tabular-nums; }
 .bi-coverage {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 6px 16px;
 }
+.bi-pause { display: inline-block; }
 .bi-coverage time { font-size: 12px; color: var(--x-ink-2); }
-.bi-coverage a {
+.bi-evidence .bi-coverage a {
   margin-inline-start: auto;
   color: inherit;
   font-weight: 600;
@@ -64,8 +75,37 @@
   .bi-page .dsx-head-row.fit-2 .bi-money { padding-inline: 4px; }
 }
 @media (max-width: 900px) {
-  .bi-coverage a { margin-inline-start: 0; }
-  .bi-page .dsx-head-end { width: 100%; }
+  .bi-page, .bi-page .bi-scroll { gap: 10px; }
+  .content .bi-page > .dsx-head { margin-bottom: 0; }
+  .bi-evidence { gap: 4px 10px; }
+  .bi-warehouse-dates, .bi-period + .bi-money-info { margin-inline-start: auto; }
+  .bi-evidence > .dsx-notice { margin-top: 4px; padding: 8px 10px; gap: 7px; }
+  .bi-coverage { gap: 2px 10px; }
+  .bi-coverage time { flex-basis: 100%; }
+  .bi-coverage a, .bi-gap-dates summary { padding-block: 6px; }
+
+  /* 店铺来源靠标题，筛选和刷新各自换行。长店名只压缩选择器，不裁切菜单。 */
+  .bi-page .dsx-head-row { column-gap: 6px; }
+  .bi-page .dsx-head-main { flex-basis: auto; }
+  .bi-page .dsx-head-end, .bi-page .dsx-head-actions { display: contents; }
+  .bi-page .stp-source { margin-left: auto; align-self: center; max-width: 100%; }
+  .bi-page .stp-source button { padding-inline: 7px; }
+  .bi-page .stp-source small { display: block; }
+  .bi-page .dsx-toolbar-start { order: 1; flex-basis: 100%; }
+  .bi-page .dsx-head-actions > :not(.stp-source) { order: 2; }
+  .bi-page .dsx-head .dsx-pop-wrap { flex: 1 1 76px; min-width: 0; }
+  .bi-page .dsx-head .dsx-picker {
+    max-width: 100%; min-width: 0; justify-content: center;
+  }
+  .bi-page .dsx-pop-wrap > .dsx-picker { width: 100%; }
+  .bi-page .dsx-picker-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bi-page .dsx-picker-chev { flex-shrink: 0; }
+  .bi-page .dsx-head .bi-money { flex: 1 0 auto; }
+  .bi-page .dsx-head.has-tabs .dsx-tabs { justify-content: space-between; gap: 0; }
+  .bi-page .dsx-head.has-tabs .dsx-tab { padding-inline: 5px; }
+  html[data-family="zhumo"] .content .bi-page .dsx-head .dsx-tab:not(#zm):not(#zm2) {
+    padding-inline: 5px !important;
+  }
   .bi-page .dsx-picker > svg:first-child { display: none; }
   .bi-page .dsx-picker { padding-inline: 6px; gap: 4px; }
   .bi-page .bi-money { padding-inline: 4px; }
@@ -74,3 +114,23 @@
   .bi-page .dsx-head-end .wref-board { position: static; }
   .bi-page .wref-board .wref-edit, .bi-page .wref-board [role=alert] { position: static; }
 }
+@media (max-width: 640px) {
+  .bi-page .bi-hero { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 16px; }
+  .bi-page .bi-hero-subs { gap: 8px 16px; margin-top: 4px; }
+  .bi-page .bi-hero-num, .bi-page .bi-hero-subs span { overflow-wrap: anywhere; }
+  .bi-page .bi-hero-viz { height: 60px; min-height: 0; }
+}
+@media (max-width: 360px) {
+  .bi-page .dsx-toolbar-start { gap: 4px; }
+  .bi-page .dsx-head .dsx-picker { padding-inline: 4px; gap: 2px; font-size: 13px; }
+  .bi-page .dsx-head .dsx-pop-wrap { flex-basis: 72px; }
+  .bi-page .dsx-head .dsx-picker-chev { width: 10px; }
+  .bi-page .dsx-head .bi-money { padding-inline: 2px; gap: 2px; }
+  html[data-family="zhumo"] .content .bi-page .dsx-picker-label:not(#zm) { font-size: 13px; }
+  .bi-page .dsx-head.has-tabs .dsx-tab { padding-inline: 3px; }
+  .bi-page .bi-hero-subs { column-gap: 12px; }
+}
+/* 90 天和全年保留全部日期在横轴上的位置。 */
+.bi-page .bi-hero-viz:has(i:nth-child(45)) { gap: 1px; }
+.bi-page .bi-hero-viz:has(i:nth-child(150)) { gap: 0; }
+.bi-page .bi-hero-viz i { min-width: 0; }

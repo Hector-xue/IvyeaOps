@@ -73,6 +73,9 @@ def difficulty(text: str, *, write: bool = False, retry: bool = False,
         return "high", "返工或再次尝试"
     if write or dependencies >= 2 or checks >= 4 or len(text) >= 600:
         return "high", "涉及写入、多项依赖或较多验收要求"
+    if re.search(r"可行性|怎么实现|如何实现|如何设计|技术选型|多端|跨平台|多台电脑|多机协作|"
+                 r"feasibility|cross.platform|how (?:does|would|can) .*?(?:work|implement)", text):
+        return "high", "需要核实实现方式与可行性"
     if re.search(r"排查|诊断|根因|归因|审计|全面|重构|架构|复杂|交叉|多步|对账|策略|权衡|推导|修复|优化|深度|"
                  r"debug|audit|refactor|root cause|architect|multi.step|troubleshoot", text):
         return "high", "需要分析、推导或验证"
@@ -87,7 +90,7 @@ def chat_signals(payload: dict[str, Any]) -> dict[str, bool]:
 
 
 def resolve(backend: Any, preference: str, text: str, *, model: str = "", bot: bool = False,
-            task: bool = False, **signals: Any) -> dict[str, str]:
+            task: bool = False, lead: bool = False, **signals: Any) -> dict[str, str]:
     """手选对话必须精确匹配。跨引擎工作单取可用的相邻档，并明确记录差异。"""
     choices = options(backend, task=task)
     if model and model not in choices.models:
@@ -96,13 +99,23 @@ def resolve(backend: Any, preference: str, text: str, *, model: str = "", bot: b
     reason = "手动指定"
     if preference == "adaptive":
         target, reason = difficulty(text, **signals)
-        if bot and not model:
+        if lead and choices.current:
+            # 主持讨论/拆解沿用用户选定的型号。自适应只调推理档，不把它换成目录里的轻量型号。
+            if (target == "high" and choices.default_effort in choices.levels
+                    and LEVELS.index(choices.default_effort) > LEVELS.index(target)):
+                target = choices.default_effort
+                reason += "，沿用已配置的更高档位"
+        elif bot and not model:
             candidate = {"low": choices.fast, "medium": choices.standard}.get(target, "")
             if candidate in choices.models and target in choices.models[candidate]:
                 model = candidate
     elif preference in ("", "default"):
         target, reason = "", "跟随智能体默认设置"
+    if lead and not model and choices.current in choices.models:
+        model = choices.current
     levels = choices.models[model] if model else choices.levels
+    if lead and preference in ("", "default") and choices.default_effort in levels:
+        target = choices.default_effort
     if target and target not in levels:
         if (not bot and preference != "adaptive") or target not in LEVELS:
             raise AgentError(backend.id, "当前模型不支持所选推理档位，请重新选择。")

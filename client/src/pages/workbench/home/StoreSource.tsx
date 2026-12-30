@@ -1,3 +1,4 @@
+import { useCurrentEntry } from "../../../lib/useCurrentEntry";
 import { useEffect, useState } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
 import { storePreference, currentStorePreference } from "../../../api/dataSources";
@@ -79,6 +80,7 @@ export default function StoreSource({web = false}: {web?:boolean}) {
   const [params, setParams] = useSearchParams();
   const [err,setErr]=useState("");
   const [saving,setSaving]=useState(false);
+  const isCurrent = useCurrentEntry();
   return <div className="stp-source" title="手动选择会同步到本人经营工具和跟随店铺的巡视" role="group" aria-label="店铺数据来源">
     <Segmented<Source> value={web ? "web" : "api"} options={[
       {value:"web",label:"本机账号"}, {value:"api",label:"领星 API"},
@@ -89,7 +91,7 @@ export default function StoreSource({web = false}: {web?:boolean}) {
       catch{setErr("未保存到工作台，请重试。仍使用原来的店铺来源。");return;}
       finally{setSaving(false);}
       rememberStoreSource(source,storage);
-      if ((source === "web") !== web) {
+      if (isCurrent() && (source === "web") !== web) {
         const next = new URLSearchParams(params);
         next.delete("panel");
         next.delete("focus");

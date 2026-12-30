@@ -46,6 +46,8 @@ export interface HubSettings {
   hermes_bin: string;
   codex_bin: string;
   claude_bin: string;
+  dsh_bin: string;
+  dsh_sessions_dir: string;
   kiro_cli_bin: string;
   hermes_db: string;
   codex_db: string;
@@ -168,6 +170,7 @@ export interface HealthResp {
     codex: RunnerStatus;
     claude: RunnerStatus;
     kiro?: RunnerStatus;
+    dsh?: RunnerStatus;
   };
   integrations?: Record<string, RunnerStatus>;
 }

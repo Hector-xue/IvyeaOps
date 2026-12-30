@@ -44,7 +44,7 @@ export default function AsinMonitor({ kind, marketplace, dataSource, onChanged }
   // 自定义源也要写对名字（以前只认两家，其它一律写成 Sorftime）
   const sourceName = dataSourceMeta(dataSource).name;
   const web = dataSource.startsWith("web:");
-  const direct = dataSourceMeta(dataSource).direct;
+  const { direct, historyOnly } = dataSourceMeta(dataSource);
 
   // Cache-first load: source-isolated snapshots, no provider call.
   const request = useRef(0);
@@ -142,12 +142,12 @@ export default function AsinMonitor({ kind, marketplace, dataSource, onChanged }
       {direct && watchVersion > 0 && <WarehouseRefresh key={watchVersion} scope={kind} site={marketplace} reload={loadCache}/>}
       {items.length === 0 ? (
         <Card>
-          <EmptyState icon={kind === "own" ? "store" : "goal"} title={emptyTitle} desc={emptySub}
-            action={<div className="mt-onboard-add">{addBox}<Button kind="primary" onClick={handleAdd} disabled={!valid}>添加</Button></div>} />
+          <EmptyState icon={kind === "own" ? "store" : "goal"} title={emptyTitle} desc={historyOnly ? "本站暂无监控商品" : emptySub}
+            action={!historyOnly && <div className="mt-onboard-add">{addBox}<Button kind="primary" onClick={handleAdd} disabled={!valid}>添加</Button></div>} />
         </Card>
       ) : (
         <>
-          <div className="ads-toolbar">
+          {!historyOnly && <div className="ads-toolbar">
             <div className="dsx-toolbar-start">
               {addBox}
               <Button onClick={handleAdd} disabled={!valid}>添加</Button>
@@ -164,10 +164,10 @@ export default function AsinMonitor({ kind, marketplace, dataSource, onChanged }
               </span>}
               {!direct && <Button icon="regenerate" onClick={refreshAll} disabled={refreshing || items.length === 0}>{refreshing ? "刷新中…" : web ? "全部仅读库" : "全部刷新"}</Button>}
             </div>
-          </div>
+          </div>}
           <section className="dsx-card amx-card">
             <AsinTable
-              warehouse={web}
+              warehouse={web} historyOnly={historyOnly}
               rows={items.map((it) => ({ id: it.id, asin: it.asin, label: it.label, state: states[it.asin] ?? { kind: "idle" } }))}
               marketplace={marketplace}
               onRefresh={(asin) => void fetchOne(asin,false,true)}

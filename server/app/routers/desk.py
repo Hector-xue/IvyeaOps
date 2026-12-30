@@ -54,9 +54,15 @@ class DecideBody(BaseModel):
 
 @router.get("/desk")
 def overview(_u: str = Depends(require_user)) -> Dict[str, Any]:
-    return {"nodes": svc.nodes(), "tasks": svc.tasks(limit=30), "catalog": task_types.catalog(),
+    tasks = svc.tasks(limit=30)
+    pending = store.pending_confirms()
+    # 较早派发的任务可能此刻才进入确认。通知和设备筛选必须能找到原电脑。
+    missing = {c["task_id"] for c in pending} - {t["id"] for t in tasks}
+    if missing:
+        tasks.extend(svc.task_view(t) for t in store.awaiting_decision() if t["id"] in missing)
+    return {"nodes": svc.nodes(), "tasks": tasks, "catalog": task_types.catalog(),
             "confirms": [{"id": c["id"], "task_id": c["task_id"], "deadline": c["deadline"], **(c.get("body") or {})}
-                         for c in store.pending_confirms()]}
+                         for c in pending]}
 
 
 @router.post("/desk/nodes")

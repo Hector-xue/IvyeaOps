@@ -1,3 +1,4 @@
+import { useCurrentEntry } from "../../lib/useCurrentEntry";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowRight, ChartNoAxesCombined, ChevronRight, FileText, Images, Rocket, SlidersHorizontal, Telescope } from "lucide-react";
@@ -24,6 +25,7 @@ type Request = Omit<Parameters<typeof createLaunch>[0], "request_id">;
 
 export default function LaunchStart({ready,preferred,reports,children}: Props) {
   const navigate = useNavigate();
+  const isCurrent = useCurrentEntry();
   const entry = useRef<HTMLDivElement>(null);
   const [open,setOpen] = useState(!!preferred);
   const [history,setHistory] = useState(!!preferred);
@@ -92,7 +94,7 @@ export default function LaunchStart({ready,preferred,reports,children}: Props) {
     try {
       const m=await createLaunch({request_id:nonce,...body});
       announceBots();
-      navigate("/bots/"+m.id);
+      if (isCurrent()) navigate("/bots/"+m.id);
     } catch(e) { setError(messageOf(e)); }
     finally { setBusy(false); }
   }

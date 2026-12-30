@@ -70,7 +70,16 @@ def find(agent_id: str) -> Optional[str]:
     info = AGENTS.get(agent_id)
     if info is None:
         return None
-    return find_executable(info.executable, info.path_setting)
+    path = find_executable(info.executable, info.path_setting)
+    if path or info.id != "dsh":
+        return path
+    # Desktop CLI 可单独注册，Windows 的用户 npm 目录不一定在服务的 PATH 中。
+    if sys.platform == "win32":
+        npm = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "npm"
+        return next((str(npm / n) for n in ("dsh.cmd", "dsh.exe") if (npm / n).is_file()), None)
+    if sys.platform == "darwin":
+        return shutil.which("dsh", path="/opt/homebrew/bin")
+    return None
 
 
 def find_executable(exe: str, setting_key: str = "") -> Optional[str]:

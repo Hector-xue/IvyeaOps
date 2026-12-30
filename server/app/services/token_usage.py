@@ -564,71 +564,107 @@ def _scan_ivyea_agent(since: float):
         return recs, {"source": "Ivyea Agent", "path": p, "status": f"error: {e}"}
 
 
+def _dsh_logs(root: _Path):
+    """迁移会保留历史代文件。每个会话只取数字版本最高的正式日志。"""
+    import re
+    pattern = re.compile(r"session(?:\.v([1-9][0-9]*))?\.jsonl(?:\.zstd)?")
+    latest = {}
+    for path in root.rglob("session*.jsonl*"):
+        match = pattern.fullmatch(path.name)
+        if not match or "~deleting-" in path.parent.name or path.is_symlink() or not path.is_file():
+            continue
+        version = int(match[1] or 0)
+        if path.parent not in latest or version > latest[path.parent][0]:
+            latest[path.parent] = (version, path)
+    return latest.values()
+
+
+def _dsh_usage(lines, version: int, mtime: float) -> list[dict]:
+    """新版 TokenUsage 的输出已含思考，缓存读写独立。按当天和实际调用模型归集。"""
+    import json
+    buckets = {}
+    model = "deepseek-harness"
+    for line in lines:
+        if not any(field in line for field in (b'"usage"', b'"model"', b'"session/end-seed"')):
+            continue
+        try:
+            event = json.loads(line)
+        except (ValueError, UnicodeError):
+            continue
+        if not isinstance(event, dict):
+            continue
+        kind = event.get("type")
+        if kind == "session/end-seed":
+            # 分叉日志开头复制了父会话，只有最后一个继承标记以后的调用属于这条会话。
+            buckets.clear()
+            continue
+        data = event.get("data")
+        if not isinstance(data, dict):
+            continue
+        if kind in ("model/selection", "request/header", "request/context", "assistant/message"):
+            selected = data.get("model")
+            header = data.get("header")
+            if isinstance(header, dict) and isinstance(header.get("config"), dict):
+                selected = header["config"].get("model") or selected
+            if isinstance(selected, str) and selected:
+                model = selected
+        usage = data.get("usage")
+        if kind != "assistant/message" or not isinstance(usage, dict):
+            continue
+        ms = event.get("time")
+        ts = (ms / 1000.0) if isinstance(ms, (int, float)) and ms > 1e11 else mtime
+        day = _datetime.fromtimestamp(ts, tz=_LOCAL_TZ).date()
+        counts = [int(usage.get(key) or 0) for key in
+                  ("inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens")]
+        if not version and usage.get("totalTokens") is None:
+            # 无版本且没有总数的早期账本保留既有口径。
+            counts[1] += int(usage.get("reasoningTokens") or 0)
+        if not any(counts):
+            continue
+        row = buckets.setdefault((day, model), _rec(ts, model, 0, 0, "DeepSeek Harness", "DeepSeek Harness"))
+        for key, count in zip(("input", "output", "cache_read", "cache_write"), counts):
+            row[key] += count
+    return list(buckets.values())
+
+
 def _scan_dsh(since: float):
-    """Scan DeepSeek Harness 会话 ~/.dsh/sessions/<proj>/<session>/session.jsonl.zstd。
-
-    每个 ``assistant/message`` 事件带
-    ``usage: {inputTokens, outputTokens, reasoningTokens, cacheReadTokens}``。
-    reasoning 归到 output（和 Hermes 一样：思考 token 是按输出价计的）。
-
-    这些文件是 zstd 压的，而 IvyeaOps 跑在系统 python 上、没有 zstandard 包 ——
-    所以走 `zstd -dc` 子进程。没这个二进制就整源跳过并在覆盖表里说明，绝不静默归零。
-    事件自带毫秒时间戳，按事件时间分桶，比按文件 mtime 准。
-    """
-    import json as _json
-    import shutil as _shutil
-    import subprocess as _subprocess
+    """DeepSeek Harness 默认使用 zstd，也支持纯文本 JSONL。只扫描已配置的会话目录。"""
+    import shutil
+    import subprocess
     p = _dsh_sessions_dir()
-    if not (p and p.exists()):
+    if not (p and p.is_dir()):
         return [], {"source": "DeepSeek Harness", "path": p, "status": "missing"}
-    zstd = _shutil.which("zstd")
-    if not zstd:
-        return [], {"source": "DeepSeek Harness", "path": p, "status": "error: 缺少 zstd 命令，无法解压会话"}
-    recs, total = [], 0
-    try:
-        for f in p.rglob("session.jsonl.zstd"):
-            if f.stat().st_mtime < since:
+    zstd = shutil.which("zstd")
+    recs, sessions, status = [], 0, "included"
+    for version, path in _dsh_logs(p):
+        try:
+            mtime = path.stat().st_mtime
+            if mtime < since:
                 continue
-            try:
-                raw = _subprocess.run([zstd, "-dc", str(f)], capture_output=True,
-                                      timeout=60).stdout.decode("utf-8", "ignore")
-            except Exception:
-                continue
-            # 一个会话可能横跨多天，按天聚合而不是整包记在最后一次修改时间上。
-            per_day: dict = {}
-            model = None
-            for line in raw.splitlines():
-                if not line.strip():
+            if path.suffix == ".zstd":
+                if not zstd:
+                    status = "error: 缺少 zstd 命令，未统计压缩会话"
                     continue
-                try:
-                    d = _json.loads(line)
-                except Exception:
-                    continue
-                data = d.get("data") or {}
-                if not model and isinstance(data, dict) and data.get("model"):
-                    model = data["model"]
-                if d.get("type") != "assistant/message":
-                    continue
-                u = (data or {}).get("usage") or {}
-                if not u:
-                    continue
-                ms = d.get("time")
-                ts = (ms / 1000.0) if isinstance(ms, (int, float)) and ms > 1e11 else f.stat().st_mtime
-                day = _datetime.fromtimestamp(ts, tz=_LOCAL_TZ).strftime("%Y-%m-%d")
-                b = per_day.setdefault(day, {"ts": ts, "input": 0, "output": 0, "cache_read": 0})
-                b["input"] += int(u.get("inputTokens") or 0)
-                b["output"] += int(u.get("outputTokens") or 0) + int(u.get("reasoningTokens") or 0)
-                b["cache_read"] += int(u.get("cacheReadTokens") or 0)
-            for b in per_day.values():
-                if b["input"] <= 0 and b["output"] <= 0 and b["cache_read"] <= 0:
-                    continue
-                recs.append(_rec(b["ts"], model or "deepseek-harness", b["input"], b["output"],
-                                 "DeepSeek Harness", "DeepSeek Harness", cache_read=b["cache_read"]))
-                total += b["input"] + b["output"] + b["cache_read"]
-        return recs, {"source": "DeepSeek Harness", "path": p, "status": "included",
-                      "sessions": len(recs), "total": total}
-    except Exception as e:
-        return recs, {"source": "DeepSeek Harness", "path": p, "status": f"error: {e}"}
+                # 一个会话可能包含多个压缩帧和很大的工具输出，按行读到 EOF。
+                with subprocess.Popen([zstd, "-dc", "--", str(path)], stdout=subprocess.PIPE,
+                                      stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL) as proc:
+                    deadline = _threading.Timer(60, proc.kill)
+                    deadline.start()
+                    try:
+                        rows = _dsh_usage(proc.stdout, version, mtime)
+                        if proc.wait():
+                            status = "error: 部分会话解压不完整"
+                    finally:
+                        deadline.cancel()
+            else:
+                with path.open("rb") as stream:
+                    rows = _dsh_usage(stream, version, mtime)
+            recs.extend(rows)
+            sessions += bool(rows)
+        except (OSError, ValueError, OverflowError, subprocess.SubprocessError):
+            status = "error: 部分会话无法读取"
+    total = sum(r["input"] + r["output"] + r["cache_read"] + r["cache_write"] for r in recs)
+    return recs, {"source": "DeepSeek Harness", "path": p, "status": status, "sessions": sessions, "total": total}
 
 
 # Registry of all token sources. Append a (name, scanner) here to add a tool.

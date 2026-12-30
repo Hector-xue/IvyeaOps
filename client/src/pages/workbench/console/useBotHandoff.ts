@@ -1,3 +1,4 @@
+import { useCurrentEntry } from "../../../lib/useCurrentEntry";
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { createMission, type Attachment } from "../../../api/bots";
@@ -13,6 +14,7 @@ export function useBotHandoff(options: {
   attaching: boolean; notify: Notify; enabled: boolean; reasoningEffort: string;
 }) {
   const nav = useNavigate();
+  const isCurrent = useCurrentEntry();
   const [opening, setOpening] = useState(false);
   const lock = useRef(false);
 
@@ -46,7 +48,7 @@ export function useBotHandoff(options: {
       const m = await createMission(goal, true, { from_console:true, from_session:sessionId, attachments:materials,
         reasoning_effort:options.reasoningEffort });
       announceBots();
-      nav("/bots/" + m.id);
+      if (isCurrent()) nav("/bots/" + m.id);
     } catch (e) {
       notify("error",errText(e,"工作单没建成，已保留本轮输入"));
     } finally {

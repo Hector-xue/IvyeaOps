@@ -163,6 +163,7 @@ export interface AdsBoard {
   mixed_currency?:boolean;
   quality?:string;
   provisional?:boolean;
+  attribution_window?:number|null;
   stale?:boolean;
   by_currency?:Record<string,Metrics>;
   report?: "settlement" | "campaign";

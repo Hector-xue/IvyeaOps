@@ -355,7 +355,8 @@ function KeywordRow({ keyword, state, marketplace, dataSource, onRemove, onRefre
   };
 
   const ok = state.kind === "ok";
-  const extra = state.kind==="ok" && dataSourceMeta(dataSource).direct ? state.data.detail : null;
+  const {direct, historyOnly} = dataSourceMeta(dataSource);
+  const extra = state.kind==="ok" && (direct || historyOnly) ? state.data.detail : null;
   return (
     <>
       <tr className={open ? "kw-open" : undefined}>
@@ -370,8 +371,8 @@ function KeywordRow({ keyword, state, marketplace, dataSource, onRemove, onRefre
         </td>
         {state.kind === "idle" ? (
           <td colSpan={5} className="kw-idle">
-            <span>还没拉过数据</span>
-            <Button size="sm" icon="regenerate" onClick={onRefresh}>{dataSource.startsWith("web:") ? "查这一条" : "拉取（1 次调用）"}</Button>
+            <span>{historyOnly ? "本机暂无记录" : "还没拉过数据"}</span>
+            {!historyOnly && <Button size="sm" icon="regenerate" onClick={onRefresh}>{dataSource.startsWith("web:") ? "查这一条" : "拉取（1 次调用）"}</Button>}
           </td>
         ) : state.kind === "loading" ? (
           <td colSpan={5}><div className="kw-loading"><i /><i /><i /></div></td>
@@ -391,17 +392,17 @@ function KeywordRow({ keyword, state, marketplace, dataSource, onRemove, onRefre
             <td>{trend.length >= 2 ? <span className="kw-trend"><Sparkline values={trend} /><small>{trend.length} 个月</small></span> : <span className="muted">—</span>}</td>
           </>
         )}
-        <td className="kw-when">{ok ? <>{state.cached ? "缓存 · " : ""}{new Date(state.ts).toLocaleString("zh-CN", {
+        <td className="kw-when">{ok && historyOnly ? new Date(state.ts).toLocaleDateString() : ok ? <>{state.cached ? "缓存 · " : ""}{new Date(state.ts).toLocaleString("zh-CN", {
           ...(dataSource.startsWith("web:") ? {month:"numeric", day:"numeric"} as const : {}), hour:"2-digit", minute:"2-digit"
         })}</> : ""}</td>
-        <td className="kw-act">
+        {!historyOnly && <td className="kw-act">
           {onRefresh && state.kind !== "idle" && (
             <button className="ac-icon" onClick={onRefresh} disabled={busy} title={dataSource.startsWith("web:") ? "按所选网页来源的授权查询这一条" : `实时刷新（消耗 1 次 ${sourceName} 调用）`} aria-label="刷新">
               <Icon name="regenerate" size={15} className={busy ? "ac-spin" : undefined} />
             </button>
           )}
           <button className="ac-icon" onClick={onRemove} title="移除" aria-label="移除"><Icon name="close" size={15} /></button>
-        </td>
+        </td>}
       </tr>
 
       {open && (
@@ -468,6 +469,7 @@ export default function KeywordMonitor({ marketplace, dataSource }: { marketplac
   const notify = useToast();
   const sourceName = dataSourceMeta(dataSource).name;
 
+  const {direct, historyOnly} = dataSourceMeta(dataSource);
   const keywords = items.filter(it => it.marketplace === marketplace).map(it => it.keyword);
   const idByKw = (kw: string) => items.find(it => it.keyword === kw && it.marketplace === marketplace)?.id;
 
@@ -479,7 +481,7 @@ export default function KeywordMonitor({ marketplace, dataSource }: { marketplac
     const seq = ++request.current;
     try {
       // Migrate any legacy localStorage keywords to the server (list only).
-      const legacy = loadLegacyKeywords();
+      const legacy = historyOnly ? [] : loadLegacyKeywords();
       if (legacy.length > 0) {
         const existing = await listKeywords(dataSource);
         const have = new Set(existing.filter(e => e.marketplace === marketplace).map(e => e.keyword));
@@ -506,7 +508,6 @@ export default function KeywordMonitor({ marketplace, dataSource }: { marketplac
 
   // Live pulse one keyword (spends quota) — explicit only.
   const web = dataSource.startsWith("web:");
-  const direct = dataSourceMeta(dataSource).direct;
   const fetchOne = async (kw: string, batch = false, force=false) => {
     setStates(p => ({ ...p, [kw]: { kind: "loading" } }));
     try {
@@ -597,9 +598,9 @@ export default function KeywordMonitor({ marketplace, dataSource }: { marketplac
       {direct && watchVersion > 0 && <WarehouseRefresh key={watchVersion} scope="keyword" site={marketplace} reload={loadCache}/>}
       {keywords.length === 0 ? (
         <Card>
-          <EmptyState icon="search" title="添加你关注的关键词"
+          <EmptyState icon="search" title={historyOnly ? "本站暂无监控关键词" : "添加你关注的关键词"}
             desc={web ? dataSourceMeta(dataSource).note : "自动拉取搜索量、竞争指数、CPC 和月度趋势，并按机会象限归类。打开页面看的是缓存，刷新才消耗数据源调用。"}
-            action={
+            action={!historyOnly &&
               <div className="kw-onboard">
                 <div className="mt-onboard-add">{addBox}<Button kind="primary" onClick={addKeyword} disabled={!input.trim()}>添加</Button></div>
                 <div className="kw-examples">
@@ -613,7 +614,7 @@ export default function KeywordMonitor({ marketplace, dataSource }: { marketplac
         </Card>
       ) : (
         <>
-          <div className="ads-toolbar">
+          {!historyOnly && <div className="ads-toolbar">
             <div className="dsx-toolbar-start">
               {addBox}
               <Button onClick={addKeyword} disabled={!input.trim()}>添加</Button>
@@ -623,7 +624,7 @@ export default function KeywordMonitor({ marketplace, dataSource }: { marketplac
                 <span className="ads-asof am-hint">打开页面看的是缓存<InfoTip>点「全部刷新」或行尾的刷新才实时拉取：每个词消耗 1 次 {sourceName} 调用。</InfoTip></span>}
               {!direct && <Button icon="regenerate" onClick={refreshAll} disabled={refreshing || keywords.length === 0}>{refreshing ? "查询中…" : web ? "全部仅读库" : "全部刷新"}</Button>}
             </div>
-          </div>
+          </div>}
 
           <SummaryBar keywords={keywords} states={states} />
           <InsightPanels keywords={keywords} states={states} />
@@ -635,7 +636,7 @@ export default function KeywordMonitor({ marketplace, dataSource }: { marketplac
                 <thead>
                   <tr>
                     <th>关键词</th><th className="num">月搜索量</th><th>竞争指数</th><th className="num">CPC</th>
-                    <th className="num">购买率</th><th>走势</th><th>更新</th><th></th>
+                    <th className="num">购买率</th><th>走势</th><th>更新</th>{!historyOnly && <th></th>}
                   </tr>
                 </thead>
                 <tbody>

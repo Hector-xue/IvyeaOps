@@ -3,6 +3,7 @@
  * 「做成工作单」—— 带着这段对话（当材料）开一张工作单，谁要的记成「任务台」；
  * 「存成 Bot」（管理员）—— 让智能体从对话里提炼名字 / 角色 / 工作要求 / 几条要记住的，你改过再建成分身。
  */
+import { useCurrentEntry } from "../../../lib/useCurrentEntry";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import AppDialog from "../../../components/AppDialog";
@@ -32,6 +33,7 @@ function lastAsk(turns: Turn[]): string {
 
 function MissionDialog({ turns, sessionId, onClose }: { turns: Turn[]; sessionId: string; onClose: () => void }) {
   const nav = useNavigate();
+  const isCurrent = useCurrentEntry();
   const [goal, setGoal] = useState(() => lastAsk(turns));
   const [effort, setEffort] = useState("adaptive");
   const [confirm, setConfirm] = useState(false);
@@ -46,7 +48,7 @@ function MissionDialog({ turns, sessionId, onClose }: { turns: Turn[]; sessionId
         from_console: true, from_session: sessionId, confirm_prompts: confirm, reasoning_effort: effort,
       });
       announceBots();
-      nav(`/bots/${m.id}`);
+      if (isCurrent()) nav(`/bots/${m.id}`);
     } catch (e) {
       setErr(errText(e, "没开成工作单"));
       setBusy(false);

@@ -14,7 +14,8 @@ agent_backends 只定义这个端口，ops 的共享层在启动时把实现装�
 from __future__ import annotations
 
 import logging
-from typing import Optional, Protocol
+from contextlib import nullcontext
+from typing import ContextManager, Optional, Protocol
 
 from .protocol import SharedServer
 
@@ -22,6 +23,8 @@ logger = logging.getLogger("ivyea.services.agent_backends.ops_port")
 
 
 class OpsPort(Protocol):
+    def read_access(self) -> ContextManager: ...
+
     def shared_server(self, agent_id: str, label: str) -> Optional[SharedServer]: ...
 
     def guide(self, system: str, *, skill: str = "") -> str: ...
@@ -38,6 +41,11 @@ def install(port: Optional[OpsPort]) -> None:
     """装上（或在测试里换成假的 / 传 None 卸掉）端口实现。"""
     global _port
     _port = port
+
+
+def read_access() -> ContextManager:
+    """只读任务按现有登录临时授权，未装载时不产生任何凭据。"""
+    return _port.read_access() if _port is not None else nullcontext()
 
 
 def installed() -> bool:

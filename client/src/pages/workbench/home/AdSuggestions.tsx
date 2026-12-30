@@ -1,3 +1,4 @@
+import { ReportNotice } from "./ReportWarnings";
 import { useEffect, useRef, useState } from "react";
 import { Button, Card, EmptyState, Notice, Pill, Segmented, Select, Skeleton } from "../../../components/ds";
 import { analyze, createTasks, readAdvice, type Advice, type Candidate, type Scope } from "../../../api/adAdvice";
@@ -110,7 +111,7 @@ export default function AdSuggestions({scope,warehouse,ai,onGoTickets}:{scope:Ca
       </div>
       {!!data.waiting && <Notice tone="neutral">{data.waiting} 条记录等待归因或积累点击。{report.endsWith("_1d")?"昨天的数据仅观察，请切到近 7 天或更长时段。":"可在看板查看全部明细。"}</Notice>}
       {created && <Notice tone="neutral">已保存到工单，同一批数据的相同记录只建一次。线上投放未变更。</Notice>}
-      {(data.note || data.stale) && <Notice tone="warn">{data.note || "数据已过期或不完整，请刷新后再分析或生成工单。"}</Notice>}
+      {(data.note || data.stale) && <ReportNotice state={["suggest", scope, data.note, data.stale]}>{data.note || "数据已过期或不完整，请刷新后再分析或生成工单。"}</ReportNotice>}
       {!candidates.length && !data.stale && <EmptyState compact icon="ad-waste" title={ai&&selected.length?"可对当前筛选的 "+selected.length+" 条候选进行 AI 分析":"当前筛选没有符合条件的建议"}/>}
       {candidates.map(c=><label key={c.id} className="ads-pick">
         <input type="checkbox" checked={ids.includes(c.id)} disabled={busy||data.stale} onChange={e=>choose(e.target.checked?[...ids,c.id]:ids.filter(i=>i!==c.id))}/>

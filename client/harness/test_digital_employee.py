@@ -362,14 +362,16 @@ def test_console_model_and_effort(page, width):
 
 
 def test_bot_logo_and_manual_effort(page):
-    page.goto("/bots", 1280, theme="zhumo-light")
+    page.goto("/bots", 1280, "&tab=team", theme="zhumo-light")
     page.wait("document.querySelector('.bw-mark img[src*=hermes]')?.naturalWidth > 0")
+    page.js("[...document.querySelectorAll('.dsx-tab')].find(b=>b.innerText.includes('工作单')).click()")
     page.wait("document.querySelector('.bx-composer-foot .cc-effort')?.innerText.includes('自动')")
     page.click(".bx-composer-foot .cc-effort")
     page.wait("document.querySelector('.pop-row')")
     page.js("[...document.querySelectorAll('.pop-row')].find(b=>b.innerText.includes('高 · high')).click()")
     enter(page, ".bx-composer textarea", "排查数据变化的原因")
-    page.click(".bx-composer-foot button:last-child")
+    page.click(".bmc-mode-work")
+    page.click(".bx-composer-foot .bmg-direct")
     page.wait("window.__mission?.reasoning_effort==='high'")
     page.wait("document.querySelectorAll('.bw-turns .bw-turn').length >= 3 || document.body.innerText.includes('找浪费的词')")
     page.js("[...document.querySelectorAll('.dsx-tab')].find(b=>b.innerText.includes('白板')).click()")

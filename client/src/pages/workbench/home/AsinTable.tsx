@@ -62,8 +62,9 @@ function Num({ label, children, change }: { label: string; children: React.React
   return <td className="amx-num" data-label={label}><span className="dsx-num">{children}</span>{change}</td>;
 }
 
-export default function AsinTable({ rows, marketplace, onRefresh, onRemove, warehouse }: {
+export default function AsinTable({ rows, marketplace, onRefresh, onRemove, warehouse, historyOnly }: {
   warehouse?: boolean;
+  historyOnly?: boolean;
   rows: AsinRowData[];
   marketplace: string;
   onRefresh: (asin: string) => void;
@@ -82,7 +83,7 @@ export default function AsinTable({ rows, marketplace, onRefresh, onRemove, ware
             <th className="amx-num">评论</th>
             <th className="amx-num">变体</th>
             <th className="amx-when">更新</th>
-            <th className="amx-act" aria-label="操作" />
+            {!historyOnly && <th className="amx-act" aria-label="操作" />}
           </tr>
         </thead>
         <tbody>
@@ -101,8 +102,8 @@ export default function AsinTable({ rows, marketplace, onRefresh, onRemove, ware
                     <Thumb image={pulse?.image} size={44} label={title} />
                     <div className="amx-id">
                       {/* 标题点进 ASIN 详情（走势、变化、我的库存利润、相关 Listing 都在那一页） */}
-                      <Link className="amx-title" title={title}
-                        to={`/asin/${encodeURIComponent(r.asin)}?marketplace=${encodeURIComponent(marketplace)}`}>{title}</Link>
+                      {historyOnly ? <span className="amx-title">{title}</span> : <Link className="amx-title" title={title}
+                        to={`/asin/${encodeURIComponent(r.asin)}?marketplace=${encodeURIComponent(marketplace)}`}>{title}</Link>}
                       <span className="amx-sub">
                         <CopyCode text={r.asin} />
                         {pulse?.brand && <span className="amx-brand">{pulse.brand}</span>}
@@ -138,13 +139,14 @@ export default function AsinTable({ rows, marketplace, onRefresh, onRemove, ware
                     <Num label="变体">{pulse!.variations != null ? pulse!.variations : "—"}</Num>
                     <td className="amx-when" data-label="更新">
                       <span className={"amx-dot " + (st.kind === "ok" && st.cached ? "cached" : "live")} />
-                      {st.kind === "ok" ? fmtWhen(st.ts) : ""}
+                      {st.kind === "ok" ? historyOnly ? new Date(st.ts).toLocaleDateString() : fmtWhen(st.ts) : ""}
                     </td>
                   </>
                 ) : (
                   <td colSpan={7} className="amx-state">
                     {busy ? <span className="amx-loading">正在拉取…</span>
                       : err ? <span className="amx-err">{err}</span>
+                      : historyOnly ? <span className="amx-idle">本机暂无记录</span>
                       : (
                         <span className="amx-idle">
                           还没拉过这个 ASIN 的数据
@@ -153,7 +155,7 @@ export default function AsinTable({ rows, marketplace, onRefresh, onRemove, ware
                       )}
                   </td>
                 )}
-                <td className="amx-act">
+                {!historyOnly && <td className="amx-act">
                   <button className="amx-icon" onClick={() => onRefresh(r.asin)} disabled={busy}
                     title={warehouse ? "按所选网页来源的授权查询这一条" : "实时刷新（消耗 1 次数据源调用）"} aria-label="刷新">
                     <Icon name="regenerate" size={15} className={busy ? "ac-spin" : undefined} />
@@ -161,7 +163,7 @@ export default function AsinTable({ rows, marketplace, onRefresh, onRemove, ware
                   <button className="amx-icon" onClick={() => onRemove(r)} title="移除" aria-label="移除">
                     <Icon name="close" size={15} />
                   </button>
-                </td>
+                </td>}
               </tr>
             );
           })}
