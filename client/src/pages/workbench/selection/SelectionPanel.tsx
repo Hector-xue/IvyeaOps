@@ -65,6 +65,7 @@ function loadProfile(): Partial<Profile> {
 export default function SelectionPanel() {
   const confirm = useConfirm();
   const [cfg, setCfg] = useState<SelectionConfig | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [cfgErr, setCfgErr] = useState("");
   const [mode, setMode] = useState<DiscoverMode>("name");
   const [query, setQuery] = useState("");
@@ -103,13 +104,14 @@ export default function SelectionPanel() {
   useEffect(() => {
     let alive = true;
     setCfgErr("");
+    setCfg(null);
     selectionConfig(sourcePick || undefined).then((c) => {
       if (!alive) return;
       setCfg(c);
       setSite((s) => (c.sites.includes(s) ? s : c.sites[0] || "US"));
     }).catch((e) => { if (alive) setCfgErr(errText(e, "选品配置没取到")); });
     return () => { alive = false; };
-  }, [sourcePick]);
+  }, [sourcePick, attempt]);
 
   useEffect(() => {
     try { localStorage.setItem(PROFILE_KEY, JSON.stringify(over)); } catch { /* 隐私模式存不了就算了 */ }
@@ -276,7 +278,9 @@ export default function SelectionPanel() {
         )}
       </div>
 
-      {cfgErr && <Notice tone="bad">{cfgErr}</Notice>}
+      {cfgErr ? <Notice tone="bad" action={<Button size="sm" onClick={() => setAttempt(n => n + 1)}>重新加载</Button>}>
+        选品配置加载失败。{cfgErr}
+      </Notice> : !cfg && <p className="sel-muted" role="status">正在读取选品数据源和额度…</p>}
       {noSource && (
         <Notice tone="warn" action={<Link className="dsx-btn secondary sm" to="/hub-settings">去配置</Link>}>
           可在本机数据仓登录卖家精灵，或在系统配置接入 Sorftime、Helium 10 或西柚。
@@ -284,7 +288,7 @@ export default function SelectionPanel() {
         </Notice>
       )}
 
-      {!noSource && (
+      {cfg && !noSource && (
         <div className="sel-find">
           <div className="sel-find-row">
             <Segmented value={mode} onChange={(m) => { setMode(m); setFindErr(""); }} options={MODES.filter(m=>!fromWeb||m.value==="name"||m.value==="asin").map((m) => ({ value: m.value, label: m.label }))} />

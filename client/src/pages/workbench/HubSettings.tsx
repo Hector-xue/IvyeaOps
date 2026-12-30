@@ -374,7 +374,7 @@ function ChangePassword() {
         <div>
           <div className="hs-section-title">账号安全</div>
           <div className="hs-section-desc">
-            修改登录密码（至少 8 位）。忘记密码时删掉 <code>data/hub_settings.json</code> 里的 <code>password_hash</code> 字段后重启服务。
+            新密码至少 8 位。请保存到密码管理器，下次登录使用新密码。
           </div>
         </div>
       </div>

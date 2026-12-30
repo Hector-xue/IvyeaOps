@@ -20,3 +20,15 @@
 .imgsrc-thumb{height:54px;width:54px;border-radius:8px;object-fit:contain}
 .imgsrc-result{width:100%;max-height:50vh;object-fit:contain;border-radius:12px;border:1px solid var(--x-line)}
 @media(max-width:540px){.app-dialog-plain:has(.imgsrc-studio){width:calc(100% - 20px)}.imgsrc-options{grid-template-columns:minmax(0,1fr)}.imgsrc-studio{padding:14px}.imgsrc-row{gap:6px}}
+
+.bmc .bmc-head > .dsx-btn.imgsrc-link { margin-left:0 }
+.imgsrc-history { overflow-wrap:anywhere; gap:10px }
+.imgsrc-history > .imgsrc-row { justify-content:space-between }
+.imgsrc-history small { color:var(--x-ink-3); line-height:1.65 }
+.imgsrc-empty { text-align:center; padding:36px 12px }
+.imgsrc-record { display:grid; grid-template-columns:54px minmax(0,1fr) 16px; align-items:center; gap:12px; font:inherit;
+  padding:10px; text-align:left; color:inherit; border:1px solid var(--x-line); background:var(--x-card); border-radius:12px; cursor:pointer }
+.imgsrc-record:hover { border-color:var(--x-brand-line); background:var(--x-hover) }
+.imgsrc-record>span:first-child { display:grid; place-items:center; width:54px; height:54px; border-radius:8px; background:var(--x-canvas); color:var(--x-ink-3) }
+.imgsrc-record img { width:54px; height:54px; object-fit:cover; border-radius:inherit }
+.imgsrc-record b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }

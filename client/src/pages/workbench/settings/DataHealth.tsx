@@ -129,7 +129,7 @@ export default function DataHealth() {
       <p className="cmx-sub">{r.error||("已删除项目下有 "+r.images+" 张图片、"+r.copy+" 条文案任务，已归档保留。知识库有 "+r.missing+" 条上传记录找不到文件，"+r.approvals+" 条审批缺少原会话。")}</p>
       <details><summary>备份与恢复预检 · {b.count||0} 份</summary>
         <p>{b.error||(!b.created?"暂无备份":time(b.created)+" · "+(b.verified?"已通过恢复预检":"旧包未记录预检")+" · "+(b.media?"包含媒体":"未含媒体")+" · "+(b.key?"包含加密密钥":"未含密钥"))}</p>
-        <p className="cmx-sub">日常备份保留最近 7 份。含媒体的手动备份单独保存在服务端，需自行归档。备份包包含业务数据，只有单独导出的主密钥使用口令加密。</p>
+        <p className="cmx-sub">备份由管理员手动创建。含媒体的备份保存在服务端，需自行归档。备份包包含业务数据，只有单独导出的主密钥使用口令加密。</p>
         <button type="button" disabled={busy} className="dsx-btn sm" onClick={()=>void run(backup)}>创建含媒体的备份</button>
         <label>密钥保护口令<input autoComplete="new-password" type="password" value={password} minLength={12} maxLength={1024} placeholder="至少 12 个字符" onChange={e=>setPassword(e.target.value)}/></label>
         <button type="button" disabled={busy||password.trim().length<12} className="dsx-btn sm" onClick={()=>void run(key)}>单独下载加密密钥</button>

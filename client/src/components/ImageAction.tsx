@@ -4,12 +4,13 @@ import { drawImage, imageRef, imageRefUrl, imageResult } from "../api/assistant"
 import { errText } from "../lib/errText";
 import { useAuth } from "../App";
 import { ImageNotice, useImageStatus } from "./ImageSource";
+import ImageHistory, { validImage as valid } from "./ImageHistory";
 import AppDialog from "./AppDialog";
 import Icon from "./Icon";
 import { Button, Notice } from "./ds";
 
 const sizes=[["1024x1024","方图 1:1"],["1536x1024","横图 3:2"],["1024x1536","竖图 2:3"]];
-const valid=(u:string)=>/^https?:\/\/|^\/api\/assistant\/session-image\/|^data:image\/(png|jpeg|webp);base64,/i.test(u);
+
 
 function fileData(file:File):Promise<string>{
   return new Promise((resolve,reject)=>{
@@ -23,6 +24,7 @@ function fileData(file:File):Promise<string>{
 export default function ImageAction({prompt="",images=[],compact=false}:{prompt?:string;images?:string[];compact?:boolean}){
   const {username}=useAuth();
   const key="ivyea.image.latest."+username;
+  const [history,setHistory]=useState(false);
   const [open,setOpen]=useState(false);
   const [text,write]=useState("");
   const [size,resize]=useState(sizes[0][0]);
@@ -32,10 +34,11 @@ export default function ImageAction({prompt="",images=[],compact=false}:{prompt?
   const [result,show]=useState("");
   const [busy,setBusy]=useState(false);
   const [error,fail]=useState("");
-  const source=useImageStatus(open);
+  const source=useImageStatus(open&&!history);
   const close=useCallback(()=>setOpen(false),[]);
 
-  function begin(){
+  function begin(viewHistory=false){
+    setHistory(viewHistory);
     setOpen(true);
     if(!busy&&!task&&!result){
       write(prompt);attach(images[0]||"");
@@ -93,9 +96,12 @@ export default function ImageAction({prompt="",images=[],compact=false}:{prompt?
   }
   const locked=busy||!!task;
   return <>
-    {compact?<button className="cc-chip cc-chip-icon" title="AI 作图" aria-label="AI 作图" type="button" onClick={begin}>
-      <Icon name="image" size={15}/></button>:<Button size="sm" icon="image" onClick={begin}>AI 作图</Button>}
-    {open && createPortal(<AppDialog title="AI 作图" width={560} onClose={close} fitKeyboard>
+    {compact?<button className="cc-chip cc-chip-icon" title="AI 作图" aria-label="AI 作图" type="button" onClick={()=>begin()}>
+      <Icon name="image" size={15}/></button>:<Button size="sm" icon="image" onClick={()=>begin()}>AI 作图</Button>}
+    {!compact && <Button size="sm" kind="ghost" className="imgsrc-link" onClick={()=>begin(true)}>生图历史</Button>}
+    {open && createPortal(<AppDialog title={history?"生图历史":"AI 作图"} width={560} onClose={close} fitKeyboard
+      headerAction={<Button size="sm" onClick={()=>setHistory(!history)}>{history?"返回作图":"生图历史"}</Button>}>
+      {history?<ImageHistory locked={locked} onEdit={url=>{attach(url);show("");fail("");setHistory(false)}}/>:
       <div className="imgsrc-studio">
         <ImageNotice {...source}/>
         <label>画面要求<textarea className="dsx-input" rows={4} value={text} disabled={locked}
@@ -125,7 +131,7 @@ export default function ImageAction({prompt="",images=[],compact=false}:{prompt?
           <div className="imgsrc-row"><a href={result} download="Ivyea-image.png" target="_blank" rel="noreferrer">查看或下载原图</a>
             <Button size="sm" onClick={()=>{attach(result);write("");show("")}}>以此图继续修改</Button></div>
         </>}
-      </div>
+      </div>}
     </AppDialog>,document.body)}
   </>;
 }

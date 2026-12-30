@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import List
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
@@ -71,6 +71,14 @@ def session_image_file(name: str, _user: str = Depends(require_user)) -> FileRes
     """取回 agent 夹在回答里的那张图。"""
     path, mime = media.session_image(name)
     return FileResponse(path, media_type=mime)
+
+
+@router.get("/image/history")
+def image_history(response: Response, offset: int = Query(0, ge=0), limit: int = Query(8, ge=1, le=20),
+                  user: dict = Depends(require_user_info)) -> dict:
+    """仅列本账号仍保留的回执，不向外部服务查询或提交。"""
+    response.headers["Cache-Control"] = "private, no-store"
+    return media.image_history(str(user["id"]), offset, limit)
 
 
 @router.get("/image/status")

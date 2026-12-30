@@ -974,56 +974,38 @@ def reschedule(task_id: str, cron: str, *, due: dict[str, Any] | None = None) ->
     return nxt
 
 
-_LAST_BACKUP_DAY = ""
+_LAST_RECONCILIATION_DAY = ""
 
 
-async def _daily_backup_tick() -> None:
-    """每天自动备份一次（本地保留 7 份）。
-
-    走任务账本而不是直接在这儿开个协程：进程被重启打断时，账本里会留下一条
-    orphaned 记录，用户能看到"昨天那次备份没跑完"，而不是什么痕迹都没有。
-
-    刻意**不带口令** —— 自动备份没法向用户要口令，所以包里不含主密钥；它保的是
-    "数据还在"，换机器完整还原仍然要手动做一次带口令的备份。这个取舍写在
-    core/backup 的说明里，UI 上也会以 warning 的形式显示出来。
-    """
-    global _LAST_BACKUP_DAY
-    today = datetime.now().strftime("%Y-%m-%d")
-    if today == _LAST_BACKUP_DAY or datetime.now().hour != 3:
+async def _daily_reconciliation_tick() -> None:
+    """本机时间 03 时只核对经营数据，备份由管理员手动触发。"""
+    global _LAST_RECONCILIATION_DAY
+    now = datetime.now()
+    today = now.date().isoformat()
+    if now.hour != 3 or today == _LAST_RECONCILIATION_DAY:
         return
-    _LAST_BACKUP_DAY = today
+    _LAST_RECONCILIATION_DAY = today
 
-    from app.core import backup, jobs
+    from app.core import jobs
+    from app.services import data_health
 
-    # The scheduler may restart during the same hour. Only a completed job for
-    # this date and a still-present local package can satisfy the daily tick.
-    folder = Path(settings.data_dir) / "backups"
-    for entry in jobs.list_jobs(kind="backup.daily", status=jobs.SUCCEEDED, limit=7):
-        payload, result = entry.get("payload"), entry.get("result")
-        if not isinstance(payload, dict) or payload.get("date") != today or not isinstance(result, dict):
-            continue
-        package = Path(result.get("path") or "")
-        if (package.parent == folder and not package.is_symlink() and package.is_file()
-                and package.stat().st_size == result.get("bytes")):
-            return
+    # 旧版把对账写进日备回执。升级或同一小时重启时沿用当天完成的对账。
+    kind = "data.reconciliation.daily"
+    for prior in (kind, "backup.daily"):
+        for entry in jobs.list_jobs(kind=prior, status=jobs.SUCCEEDED, limit=7):
+            payload, result = entry.get("payload"), entry.get("result")
+            if isinstance(payload, dict) and payload.get("date") == today and isinstance(result, dict):
+                checks = result.get("reconciliation")
+                if isinstance(checks, dict) and "error" not in checks:
+                    return
 
-    job_id = jobs.create("backup.daily", {"date": today}, retriable=False)
+    job_id = jobs.create(kind, {"date": today}, retriable=False)
 
-    def _work(jid: str):
-        jobs.progress(jid, 10, "正在快照数据库")
-        path = backup.create()
-        jobs.progress(jid, 90, "清理旧备份")
-        pruned = backup.prune(keep=7)
-        jobs.progress(jid, 95, "核对经营日表与明细")
-        try:
-            from app.services import data_health
-            checks = data_health.daily_reconciliation()
-        except Exception as exc:
-            logger.warning("daily reconciliation failed: %s", type(exc).__name__)
-            checks = {"error": "未能执行经营数据核对"}
-        return {"path": str(path), "bytes": path.stat().st_size, "pruned": pruned, "reconciliation": checks}
+    def check(jid: str):
+        jobs.progress(jid, 10, "核对经营日表与明细")
+        return {"reconciliation": data_health.daily_reconciliation()}
 
-    await jobs.run(job_id, lambda jid: asyncio.to_thread(_work, jid))
+    await jobs.run(job_id, lambda jid: asyncio.to_thread(check, jid))
 
 
 def _budget_paused() -> bool:
@@ -1067,11 +1049,11 @@ async def scheduler_loop() -> None:
     bind_loop(asyncio.get_running_loop())
     while True:
         try:
-            await _daily_backup_tick()
+            await _daily_reconciliation_tick()
         except asyncio.CancelledError:
             raise
-        except Exception as e:  # noqa: BLE001 — 备份失败不能带走整个调度循环
-            logger.warning("daily backup skipped: %s", e)
+        except Exception as e:  # noqa: BLE001 — 单次对账失败不影响其他调度
+            logger.warning("daily reconciliation skipped: %s", e)
         try:
             # 花超预算就不放定时任务出去。**只挡自动的**：用户手点的照跑不误 ——
             # 他明确要的东西，不该被一个本地估算数按住。挡的是"没人盯着也会

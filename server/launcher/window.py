@@ -53,10 +53,9 @@ class Window:
         self.scale = 1.0
         self.renderer = Renderer(self.mac)
         if sys.platform == "win32":
-            try:
-                ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
-            except (AttributeError, OSError):
-                ctypes.windll.user32.SetProcessDPIAware()
+            from .windows import enable_dpi
+            enable_dpi()
+            self.icon, self.icons, self.shape = icon, {}, None
 
         root = self.root = tk.Tk()
         root.withdraw()
@@ -95,6 +94,8 @@ class Window:
         root.update_idletasks()
         if sys.platform == "win32":
             self.hwnd = _windows_frame(root)
+            root.bind("<Destroy>", self._free_icons, add="+")
+            self._shape(root.winfo_width(), root.winfo_height())
         if self.mac:
             # The layout includes the native title bar. Omit that blank top strip.
             self.caption = min(32, max(0, root.winfo_rooty() - root.winfo_y()))
@@ -108,6 +109,21 @@ class Window:
         self.canvas.bind("<Leave>", self.leave)
         self.canvas.bind("<ButtonPress-1>", self.press)
         self.canvas.bind("<ButtonRelease-1>", self.release)
+
+    def _shape(self, w, h):
+        if not self.hwnd or self.shape == (w, h, self.scale):
+            return
+        from .windows import install_icons, round_window
+        round_window(self.hwnd, w, h, self.scale)
+        if not self.shape or self.shape[2] != self.scale:
+            install_icons(self.hwnd, self.icon, self.scale, self.icons)
+        self.shape = (w, h, self.scale)
+
+    def _free_icons(self, event):
+        if event.widget is self.root:
+            for handle in self.icons.values():
+                ctypes.windll.user32.DestroyIcon(ctypes.c_void_p(handle))
+            self.icons.clear()
 
     def _dpi(self):
         try:
@@ -133,6 +149,7 @@ class Window:
         w, h = self.canvas.winfo_width(), self.canvas.winfo_height() + self.caption
         if w < 100 or h < 100:
             return
+        self._shape(w, h)
         key = self.state(), (w, h), self.hover, self.pressed
         if key == self.last:
             return

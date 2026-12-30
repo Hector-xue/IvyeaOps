@@ -41,6 +41,7 @@ import SettingsDialog from "./SettingsDialog";
 import { OPEN_SETTINGS_EVENT } from "../lib/settingsNav";
 import UpdateModal from "../components/UpdateModal";
 import WhatsNew, { pendingRelease, type Release } from "../components/WhatsNew";
+const GettingStarted = lazyRetry(() => import("../components/GettingStarted"));
 import Tour from "../components/Tour";
 import IvyeaAgentDock from "./IvyeaAgentDock";
 import { useFabClearance } from "../lib/useFabClearance";
@@ -353,21 +354,26 @@ export default function MainLayout() {
     return () => window.removeEventListener(OPEN_SETTINGS_EVENT, onOpen);
   }, []);
 
-  // 引导：**只有任务台首次进入时自动弹**，其余板块在账户菜单里「重看引导」。
-  // 以前每个板块第一次进都弹一套（驾驶舱 8 步），新用户点一圈要关十几次浮层。
+  // 兼容已经看过旧引导的浏览器。仅首次落地自动打开，深链与其他对话框优先。
   const [tourOn, setTourOn] = useState(false);
+  const [guide, setGuide] = useState(false);
+  const closeGuide = useCallback(() => {
+    writePreference("ivyea-tour:/console","1");
+    setGuide(false);
+  }, []);
+  useEffect(() => { setTourOn(false); }, [location.pathname]);
   useEffect(() => {
-    const p = location.pathname;
-    if (!hasTour(p)) { setTourOn(false); return; }
-    if (p !== "/console") { setTourOn(false); return; }
-    const seen = readPreference("ivyea-tour:" + p) === "1";
-    if (seen) return;
+    if (location.pathname !== "/console" && location.pathname !== "/dashboard") return;
+    const params = new URLSearchParams(location.search);
+    if (["session", "q", "skill", "tool", "tab"].some(key => params.has(key))) return;
+    if (location.hash || release || guide || tourOn || manualOpen || updating || settingsSection !== null) return;
+    if (readPreference("ivyea-tour:/console") === "1" || readPreference("ivyea-tour:/dashboard") === "1") return;
     const t = window.setTimeout(() => {
-      setTourOn(true);
-      writePreference("ivyea-tour:" + p, "1");
-    }, 700); // let the board render first
-    return () => clearTimeout(t);
-  }, [location.pathname]);
+      if (document.querySelector('[role="dialog"]') || (document.activeElement instanceof HTMLTextAreaElement && document.activeElement.value)) return;
+      setGuide(true);
+    }, 600);
+    return () => window.clearTimeout(t);
+  }, [location, release, guide, tourOn, manualOpen, updating, settingsSection]);
 
   // 顶栏那个秒级时钟已经删掉：系统托盘本来就有时间，而它每秒一次 setState
   // 会把整个外壳重渲染一遍 —— 拿一次全树重绘换一个谁都不看的信息。
@@ -659,6 +665,7 @@ export default function MainLayout() {
           onUpdate={startUpdate}
           isConsoleShell={isConsoleShell}
           onToggleShell={toggleShell}
+          onGuide={() => setGuide(true)}
           onManual={() => setManualOpen(true)}
           onTour={hasTour(location.pathname) ? () => setTourOn(true) : null}
           onLogout={handleLogout}
@@ -742,6 +749,9 @@ export default function MainLayout() {
         anchor={toolsFromRail ? toolsBtn : null}
         visibility={visibility}
       />
+      {guide && settingsSection === null && <Suspense fallback={null}>
+        <GettingStarted onClose={closeGuide} settings={s=>setSettingsSection(s)} manual={()=>setManualOpen(true)}/>
+      </Suspense>}
       {manualOpen && <ManualModal onClose={() => setManualOpen(false)} />}
       {settingsSection !== null && (
         <SettingsDialog section={settingsSection || undefined} onClose={() => setSettingsSection(null)} />

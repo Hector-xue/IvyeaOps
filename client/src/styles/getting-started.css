@@ -1,0 +1,31 @@
+.app-dialog-plain:has(.start-guide) { height:auto; max-height:92dvh; border-radius:20px }
+.app-dialog-plain:has(.start-guide) .app-dialog-close-inline { margin-left:auto }
+.start-guide { color:var(--x-ink); font-size:14px; line-height:1.65; padding:18px 24px 22px; overflow:auto; overscroll-behavior:contain }
+.start-guide ol,.start-foot,.start-queries,.start-hit { display:flex; align-items:center; flex-wrap:wrap; gap:9px }
+.start-guide ol { list-style:none; padding:0; margin:0; justify-content:space-between; color:var(--x-ink-3); font-size:13px }
+.start-guide li { display:flex; align-items:center; gap:6px }
+.start-guide li span { display:grid; place-items:center; border-radius:50%; background:var(--x-canvas); width:24px; height:24px }
+.start-guide li[aria-current] { color:var(--x-ink); font-weight:650 }
+.start-guide li[aria-current] span { color:var(--on-acc); background:var(--acc) }
+.start-guide h2 { font-size:21px; font-weight:650; line-height:1.35; margin:0 }
+.start-content { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; padding:25px 0 20px; overflow-wrap:anywhere }
+.start-guide p,.start-guide small { margin:0; color:var(--x-ink-2) }
+.start-card,.start-queries button { font:inherit; color:var(--x-ink-2); text-align:left; background:var(--x-card); border:1px solid var(--x-line);
+  border-radius:14px; cursor:pointer; display:flex; align-items:center; gap:14px; padding:14px }
+.start-card b { display:block; color:var(--x-ink); font-size:15px; margin-bottom:2px }
+.start-card svg { flex:none; width:19px; color:var(--x-ink-3) }
+.start-card svg:last-child { margin-left:auto; width:16px }
+.start-queries button { font-size:13px; gap:7px; padding:8px 10px }
+.start-card:hover,.start-queries button:is(:hover,[aria-pressed=true]) { background:var(--x-hover); border-color:var(--x-brand-line); color:var(--x-ink) }
+.start-hit { padding:9px 0; border-bottom:1px solid var(--x-line); justify-content:space-between }
+.start-foot { justify-content:flex-end; padding-top:15px; border-top:1px solid var(--x-line) }
+.start-guide a { font-size:13px; color:var(--x-ink-2); text-decoration:underline; text-underline-offset:3px }
+.start-foot a { margin-right:auto }
+@media(max-width:500px) {
+  .start-guide { padding:12px 14px 16px; font-size:13px }
+  .start-guide ol { font-size:11px; gap:6px }
+  .start-guide li { flex:1; flex-direction:column; gap:4px; text-align:center }
+  .start-card { padding:11px; gap:9px }
+  .start-content { padding:17px 0 }
+  .start-foot a { width:100% }
+}

@@ -20,7 +20,7 @@
  */
 import { Suspense, useEffect, useRef, useState } from "react";
 import { lazyRetry } from "../lib/lazyRetry";
-import { useNavigate } from "react-router-dom";
+import { writePreference } from "../lib/devicePrefs";
 import { completeSetup, installAgentStreamUrl, type SetupChecks } from "../api/setup";
 import { ImageChoices } from "../components/ImageSource";
 import { patchSettings } from "../api/settings";
@@ -270,7 +270,7 @@ function StepWelcome({ onNext }: { onNext: () => void }) {
       <div style={S.sub}>
         IvyeaOps 是一个自托管的运营工作台，集成了 AI Agent、市场调研、广告审计、
         Listing 生成、知识库等功能。<br /><br />
-        这个向导将帮你完成初始配置，只需 2 分钟。
+        按需连接服务。可跳过可选项，稍后从系统配置补充。
       </div>
       <div
         style={{
@@ -527,8 +527,7 @@ function StepTryIt({ onNext }: { onNext: () => void }) {
     <>
       <div style={S.title}>试跑一次</div>
       <div style={S.sub}>
-        查一个真实问题。这一步<b>不花钱、不联网</b> —— 用的是随程序自带的亚马逊
-        知识库，跑在你自己这台机器上。
+        选择示例问题，查询工作台连接的知识库。
       </div>
 
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", margin: "14px 0" }}>
@@ -545,7 +544,7 @@ function StepTryIt({ onNext }: { onNext: () => void }) {
 
       {rows && rows.length === 0 && (
         <div style={S.sub}>
-          这次没查到条目。不影响后面使用 —— 知识库可以在「Skill 中心」里补充。
+          没有匹配的资料。可以换个问题，或稍后在知识库补充资料。
         </div>
       )}
 
@@ -569,8 +568,7 @@ function StepTryIt({ onNext }: { onNext: () => void }) {
             ))}
           </div>
           <div style={{ ...S.sub, fontSize: "var(--fs-11)" }}>
-            注意每条后面都跟着<b>出处和取回日期</b>。这是这个产品和「AI 随口说一句」
-            的区别 —— 结论能被追问到源头。
+            查看资料时，留意来源、日期和适用范围。
           </div>
         </>
       )}
@@ -611,7 +609,7 @@ function StepDone({ onFinish }: { onFinish: () => void }) {
           }}
         >
           {[
-            ["工作台", "在 /agents 管理 Agent 会话"],
+            ["工作台", "在账户菜单重看新手引导"],
             ["系统配置", "随时补充密钥和集成路径"],
             ["市场调研", "开始你的第一次 ASIN 分析"],
           ].map(([name, desc]) => (
@@ -643,7 +641,7 @@ function StepDone({ onFinish }: { onFinish: () => void }) {
 // ---------------------------------------------------------------------------
 
 export default function Setup({ checks }: { checks: SetupChecks }) {
-  const navigate = useNavigate();
+  const [error, setError] = useState("");
   const [step, setStep] = useState(0);
   const TOTAL = 6;
 
@@ -652,10 +650,12 @@ export default function Setup({ checks }: { checks: SetupChecks }) {
   const finish = async () => {
     try {
       await completeSetup();
-    } catch {
-      // best-effort; don't block navigation
+    } catch (e) {
+      setError(errText(e,"未能保存完成状态，请重试"));
+      return;
     }
-    navigate("/", { replace: true });
+    writePreference("ivyea-tour:/console","1");
+    window.location.replace("/");
   };
 
   const STEP_LABELS = ["欢迎", "Agent", "连接", "图片生成", "试跑", "完成"];
@@ -665,9 +665,10 @@ export default function Setup({ checks }: { checks: SetupChecks }) {
       {/* 连接那一步放的是卡片网格，540 宽挤成一列太长，放宽一些 */}
       <div style={step === 2 ? { ...S.card, maxWidth: 760 } : S.card}>
         <div style={S.stepHeader}>
-          设置向导 — {STEP_LABELS[step]} ({step + 1} / {TOTAL})
+          设置向导 · {STEP_LABELS[step]} ({step + 1} / {TOTAL})
         </div>
         <StepDots current={step} total={TOTAL} />
+        {error && <p role="alert">{error}</p>}
 
         {step === 0 && <StepWelcome onNext={next} />}
         {step === 1 && <StepAgents checks={checks} onNext={next} />}

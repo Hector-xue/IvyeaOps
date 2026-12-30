@@ -79,7 +79,7 @@ jobs:
         run: |
           set -euo pipefail
           python -m pytest -q --timeout=90 --timeout-method=thread --junitxml=../core.xml \
-            tests/test_version_resolution.py tests/test_frozen_agent_serve.py tests/test_launcher.py \
+            tests/test_version_resolution.py tests/test_frozen_agent_serve.py tests/test_launcher.py tests/test_desktop_selection.py \
             tests/test_lingxing_scope.py tests/test_report_history.py \
             tests/test_module_permission_dependency.py tests/test_migration_audit.py
           python -IB -c 'import xml.etree.ElementTree as ET; r=ET.parse("../core.xml"); assert r.findall(".//testcase") and not r.findall(".//skipped")'
@@ -87,7 +87,7 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         working-directory: server
         run: |
-          python -m pytest -q --timeout=90 tests/test_report_import.py tests/test_report_receipts.py tests/test_installer_security.py tests/test_release_archives.py tests/test_business_mcp.py tests/test_core_history.py
+          python -m pytest -q --timeout=90 tests/test_report_import.py tests/test_report_receipts.py tests/test_installer_security.py tests/test_release_archives.py tests/test_business_mcp.py tests/test_core_history.py tests/test_image_receipts.py tests/test_scheduler_isolation.py tests/test_desktop_update.py
           python -m pytest -q --timeout=90 app/tests/test_auth_admin_session.py
       - name: Installer syntax and junction protection
         if: runner.os == 'Windows'

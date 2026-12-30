@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from contextlib import suppress
 import hashlib
 import itertools
+from functools import lru_cache
 import json
 import logging
 import re
@@ -68,7 +70,7 @@ def _receipt(task_id: str) -> Path:
     return _job_file("remote_" + hashlib.sha256(task_id.encode()).hexdigest())
 
 
-def _bind_remote(task_id: str, config: dict, count: int) -> None:
+def _bind_remote(task_id: str, config: dict, count: int, *, size="", prompt="") -> None:
     if task_id in (".", "..") or not task_id.strip() or task_id.startswith(("draw_", "edit_", "sync_")):
         raise ServiceError(502, _UNCONFIRMED)
     proof = {"owner": _owner(), "provider": _provider(config), "count": count}
@@ -77,11 +79,13 @@ def _bind_remote(task_id: str, config: dict, count: int) -> None:
         _JOBS_DIR.mkdir(parents=True, exist_ok=True)
         # 重复编号不能把之前的任务转给后提交的账号。
         with path.open("x", encoding="utf-8") as output:
-            json.dump(proof, output)
+            json.dump(dict(proof, id=task_id, size=size, prompt=prompt[:240],
+                           ts=time.time(), status="submitted"), output)
         _prune_job_files()
     except FileExistsError:
         try:
-            if json.loads(path.read_text(encoding="utf-8")) == proof:
+            old = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(old, dict) and all(old.get(k) == v for k, v in proof.items()):
                 return
             # 两次回执指向不同主体时不再允许任一方查询。
             path.write_text("{}", encoding="utf-8")
@@ -396,7 +400,7 @@ async def submit_image(prompt: str, size: str = "1024x1024", n: int = 1,
         if len(refs) > 4:
             raise ServiceError(422, "一次最多传 4 张参考图")
         job_id = "draw_" + uuid.uuid4().hex[:16]
-        _EDIT_JOBS[job_id] = {"owner": owner, "status": "running", "images": [], "error": None, "ts": time.time()}
+        _EDIT_JOBS[job_id] = {"owner": owner, "prompt": prompt[:240], "size": size, "status": "running", "images": [], "error": None, "ts": time.time()}
         _prune_edit_jobs()
         _persist_job(job_id)
         asyncio.create_task(_draw_job(job_id, agent, prompt, size, refs, min(4, max(n, 1))))
@@ -406,7 +410,7 @@ async def submit_image(prompt: str, size: str = "1024x1024", n: int = 1,
     if refs:
         # Image-to-image: edit the (first) source image so its content is kept.
         job_id = "edit_" + uuid.uuid4().hex[:16]
-        _EDIT_JOBS[job_id] = {"owner": owner, "status": "running", "images": [], "error": None, "ts": time.time()}
+        _EDIT_JOBS[job_id] = {"owner": owner, "prompt": prompt[:240], "size": size, "status": "running", "images": [], "error": None, "ts": time.time()}
         _prune_edit_jobs()
         _persist_job(job_id)  # if the backend restarts mid-edit, the startup sweep flags it
         asyncio.create_task(_run_edit_job(job_id, ic["model"], prompt, size, key, ic["base_url"], refs[0]))
@@ -426,7 +430,7 @@ async def submit_image(prompt: str, size: str = "1024x1024", n: int = 1,
     if tid:
         if not isinstance(tid, (str, int)) or isinstance(tid, bool):
             raise ServiceError(502, _UNCONFIRMED)
-        _bind_remote(str(tid), ic, payload["n"])
+        _bind_remote(str(tid), ic, payload["n"], size=size, prompt=prompt)
         return {"task_id": str(tid)}
 
     images = _images(data)
@@ -434,7 +438,7 @@ async def submit_image(prompt: str, size: str = "1024x1024", n: int = 1,
         raise ServiceError(502, _UNCONFIRMED)
     partial = len(images) < payload["n"]
     job_id = "sync_" + uuid.uuid4().hex[:16]
-    _EDIT_JOBS[job_id] = {"owner": owner, "status": "partial" if partial else "completed", "images": images,
+    _EDIT_JOBS[job_id] = {"owner": owner, "prompt": prompt[:240], "size": size, "status": "partial" if partial else "completed", "images": images,
                           "error": "只收到部分图片，请核对回执" if partial else None, "ts": time.time()}
     _prune_edit_jobs()
     _persist_job(job_id)
@@ -649,6 +653,51 @@ def session_image(name: str) -> tuple[Path, str]:
     return path, mime
 
 
+@lru_cache(maxsize=150)
+def _summary(path: Path, modified: int, length: int) -> dict | None:
+    # 旧本机回执可能内嵌原图。只缓存小字段，列表不传原图、密钥、来源凭据或错误堆栈。
+    j = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(j, dict) or not isinstance(j.get("owner"), str):
+        return None
+    remote = path.stem.startswith("remote_")
+    task = j.get("id") if remote else path.stem
+    if not isinstance(task, str) or not task:
+        return None
+    if remote:
+        if path != _receipt(task) or not j.get("provider"):
+            return None
+    elif not re.fullmatch(r"(draw|edit|sync)_[0-9a-f]{16}", task):
+        return None
+    images = j.get("images") or []
+    if not isinstance(images, list) or not all(isinstance(u, str) for u in images):
+        return None
+    preview = next((u for u in images if re.fullmatch(r"/api/assistant/session-image/[\w.-]+", u)), "")
+    stamp = float(j.get("ts") or modified / 1e9)
+    if not 0 < stamp < 253402300800:
+        return None
+    return dict(owner=j["owner"], task_id=task, ts=stamp, status=str(j.get("status") or "unknown")[:30],
+                size=str(j.get("size") or "")[:30], prompt=str(j.get("prompt") or "")[:240],
+                count=len(images), preview=preview, remote=remote)
+
+
+def image_history(owner: str, offset: int = 0, limit: int = 8) -> dict:
+    if not owner or owner != _owner():
+        raise ServiceError(403, "无法核实作图账号")
+    rows = []
+    for path in _JOBS_DIR.glob("*.json"):
+        try:
+            if path.is_symlink():
+                continue
+            stat = path.stat()
+            row = _summary(path, stat.st_mtime_ns, stat.st_size)
+            if row and row["owner"] == owner:
+                rows.append({k: v for k, v in row.items() if k != "owner"})
+        except (ValueError, TypeError, OSError, OverflowError):
+            continue  # 损坏或正被替换的单个文件不影响其他记录
+    rows.sort(key=lambda r: (r["ts"], r["task_id"]), reverse=True)
+    return {"items": rows[offset:offset+limit], "total": len(rows)}
+
+
 async def image_status(task_id: str) -> dict:
     # Local image jobs (image-to-image edit + synchronous text-to-image) are
     # tracked in-process, with a disk fallback so a completed result survives a
@@ -668,6 +717,8 @@ async def image_status(task_id: str) -> dict:
     ic = _im.require()
     if _provider(ic) != proof.get("provider"):
         raise ServiceError(409, "作图账号或来源已切换，请先核对原账号的任务回执")
+    if proof.get("status") == "completed" and proof.get("images"):
+        return {"status": "completed", "progress": 100, "images": proof["images"], "error": None}
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(30, connect=30)) as c:
             r = await c.get(f"{ic['base_url']}/tasks/{quote(task_id, safe='')}",
@@ -690,7 +741,8 @@ async def image_status(task_id: str) -> dict:
         raise
     except Exception:
         raise ServiceError(502, _UNCONFIRMED) from None
-    if proof != _remote_proof(task_id):
+    current = _remote_proof(task_id)
+    if any(proof.get(k) != current.get(k) for k in ("owner", "provider", "count")):
         raise ServiceError(409, _UNCONFIRMED)
     err = None
     if status == "completed" and images:
@@ -700,6 +752,20 @@ async def image_status(task_id: str) -> dict:
         err = "服务商未完成作图，请核对原任务"
     elif status not in ("queued", "processing", "pending", "running", "in_progress", "submitted", "waiting"):
         status, err = "unknown", _UNCONFIRMED
+    # 只保留已确认的终态。重启后的历史列表不向供应商发请求。
+    if status in ("completed", "partial", "failed", "error", "cancelled", "canceled") and current == proof:
+        path = _receipt(task_id)
+        tmp = path.with_suffix(f".{uuid.uuid4().hex}.tmp")
+        try:
+            snapshot = dict(proof, id=task_id, ts=proof.get("ts") or path.stat().st_mtime,
+                            status=status, images=images, error=err)
+            tmp.write_text(json.dumps(snapshot, ensure_ascii=False), encoding="utf-8")
+            tmp.replace(path)
+        except OSError:
+            logger.warning("未能保存作图结果，请及时下载原图")
+        finally:
+            with suppress(OSError):
+                tmp.unlink(missing_ok=True)
     return {"status": status, "progress": progress, "images": images, "error": err}
 
 

@@ -84,7 +84,7 @@ def reconcile(mode, rev, start, end):
 
 
 def daily_reconciliation():
-    """随现有日备份运行，任务记录只写检查状态及缺失天数。"""
+    """独立核对本机经营数据，任务记录只写检查状态及缺失天数。"""
     import logging
     result = {}
     lx = member.shop_status()
