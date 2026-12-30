@@ -64,7 +64,7 @@ RUN set -eu; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
         ca-certificates python3.12 nginx curl procps git fonts-noto-cjk tzdata \
-        util-linux libatomic1 libgl1 libxml2 libsqlite3-0 libexpat1 login passwd \
+        util-linux libatomic1 libgl1 libxml2 libsqlite3-0 libcryptsetup12 libexpat1 login passwd \
         dpkg perl-base libc6 libc-bin; \
     check_floor() { \
         actual="$(dpkg-query -W -f='${Version}' "$1")"; \
@@ -77,7 +77,8 @@ RUN set -eu; \
     check_floor libc-bin 2.39-0ubuntu8.14; \
     check_floor python3.12 3.12.3-1ubuntu0.19; \
     check_floor libxml2 2.9.14+dfsg-1.3ubuntu3.10; \
-    check_floor libsqlite3-0 3.45.1-1ubuntu2.12; \
+    check_floor libsqlite3-0 3.45.1-1ubuntu2.15; \
+    check_floor libcryptsetup12 2:2.7.0-1ubuntu4.4; \
     check_floor libexpat1 2.6.1-2ubuntu0.10; \
     check_floor login 1:4.13+dfsg1-4ubuntu3.4; \
     check_floor passwd 1:4.13+dfsg1-4ubuntu3.4; \

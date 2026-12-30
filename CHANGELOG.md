@@ -14,6 +14,12 @@
 
 已有数据的安装请先读[升级说明](https://github.com/Hector-xue/IvyeaOps/blob/v1.14.3/docs/UPGRADE.md)。本版沿用 IvyeaAgent v1.17.2。
 
+### 容器依赖与已知限制
+
+- Ubuntu 24.04 镜像提高了 SQLite 和 libcryptsetup12 的安装下限，分别采用 [USN-9927-1](https://ubuntu.com/security/notices/USN-9927-1) 和 [USN-9934-1](https://ubuntu.com/security/notices/USN-9934-1) 的修复版本。已有镜像需重新构建。扫描器与发行版发布节奏不同，仍报告的项目保留在检查日志中。
+- SQLite 的 [CVE-2026-145576](https://ubuntu.com/security/CVE-2026-145576) 和 [CVE-2026-145577](https://ubuntu.com/security/CVE-2026-145577) 仍需跟踪。避免给 SQLite 扩展提供不可信压缩包，限制自定义脚本和数据库访问。应用及配套 Agent 的常规查询未发现加载该扩展或依靠 SQLite 授权回调隔离数据。
+- [镜像复核清单](https://github.com/Hector-xue/IvyeaOps/blob/v1.14.3/docs/qa-audit/checks/noble_reviewed.csv) 中仍有未解决的中低风险项。Pillow 13.0.0 的 [ImageMath 风险](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) 仍需防范。容器对模块的限制不覆盖原生安装和自定义插件。后续按上游修复进度更新依赖并复扫。
+
 ### 多设备
 
 - Android 0.2.1 改善窄屏、横屏和网络恢复，切换电脑后可以回到原工作窗口。点击通知时如果进度已有变化，会核对是否仍为同一台电脑的同一项任务。
