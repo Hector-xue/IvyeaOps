@@ -254,7 +254,9 @@ jobs:
           $piArgs = @("--noconfirm","--clean","--onedir","--windowed","--hidden-import","tkinter","--hidden-import","tkinter.messagebox")
           try { python -c "import winpty"; $piArgs += @("--collect-all","winpty"); Write-Host "bundling pywinpty (ConPTY)" }
           catch { Write-Host "winpty not importable; building without ConPTY bundle" }
-          $piArgs += @("--collect-all","playwright","--collect-all","ivyea_agent","--collect-submodules","ivyea_agent")
+          $piArgs += @("--collect-all","playwright","--collect-all","ivyea_agent","--collect-submodules","ivyea_agent","--collect-submodules","app.services.selection",
+                         "--hidden-import","app.services.selection.source_warehouse","--hidden-import","app.services.selection.source_helium10",
+                         "--hidden-import","app.services.selection.source_sorftime","--hidden-import","app.services.selection.source_xiyou")
           $piArgs += @("--add-data","server/launcher/assets:launcher/assets")
           $piArgs += @("--icon","client/public/favicon.ico","--name","IvyeaOpsServer","--paths","server","server/ivyeaops_server.py")
           pyinstaller @piArgs
@@ -366,7 +368,9 @@ jobs:
           # mirrors the Windows x64 choice). Data dirs are copied into Contents/Resources
           # below; _runtime_root() resolves there on darwin.
           pyinstaller --noconfirm --clean --onedir --windowed \
-            --collect-all playwright --collect-all ivyea_agent --collect-submodules ivyea_agent \
+            --collect-all playwright --collect-all ivyea_agent --collect-submodules ivyea_agent --collect-submodules app.services.selection \
+            --hidden-import app.services.selection.source_warehouse --hidden-import app.services.selection.source_helium10 \
+            --hidden-import app.services.selection.source_sorftime --hidden-import app.services.selection.source_xiyou \
             --add-data "server/launcher/assets:launcher/assets" \
             --name IvyeaOps --paths server server/ivyeaops_server.py
           test -d "dist/IvyeaOps.app" || { echo "IvyeaOps.app missing"; exit 1; }

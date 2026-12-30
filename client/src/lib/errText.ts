@@ -57,6 +57,13 @@ export function errText(err: unknown, fallback = "操作失败"): string {
   const e = err as any;
 
   const detail = fromDetail(e?.response?.data?.detail);
+  const body = e?.response?.data;
+  const id = body?.error?.request_id || body?.error_info?.request_id || e?.response?.headers?.["x-request-id"];
+  if (e?.response?.status >= 500 && typeof id === "string" && /^[a-zA-Z0-9._-]{1,96}$/.test(id)) {
+    const message = detail || body?.error?.message || fallback;
+    return message.includes("request_id") ? message.replace("request_id", "请求编号 " + id + " ")
+      : message + "（请求编号 " + id + "）";
+  }
   if (detail) return detail;
 
   // 我们自己的统一错误契约（见 server/app/main.py 的 _error_body）

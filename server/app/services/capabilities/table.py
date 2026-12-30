@@ -472,6 +472,7 @@ POST /api/assistant/image/ref | assistant.image_ref | X | 存附图 | 前端上�
 GET /api/assistant/image/ref/{ref_id} | assistant.image_ref_get | X | 取附图 | 取文件字节
 GET /api/assistant/session-file/{name} | assistant.session_file | X | 取会话附件 | 取文件字节
 GET /api/assistant/session-image/{name} | assistant.session_image | X | 取会话图片 | 取文件字节
+GET /api/assistant/image/history | assistant.image_history | X | 作图历史 | 前端查看本人作图记录
 GET /api/assistant/image/status | assistant.image_status | R0 | 作图状态 | 查作图任务 | legacy=image_status
 GET /api/assistant/status | assistant.status | R0 | 助手状态 | 兜底模型和作图是否可用
 GET /api/help/docs | help.docs | R0 | 帮助文档列表 | 有哪些使用手册

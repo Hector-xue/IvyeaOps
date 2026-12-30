@@ -1,11 +1,14 @@
-# IvyeaOps · Windows 一键安装
+# IvyeaOps · Windows x64 安装与升级
 
-给 Windows 用户的「双击即装、双击即用」教程。拿到的是 IvyeaOps 源码（GitHub
-Download ZIP，约 4 MB）。整套基本是双击 + 等待，约 5–10 分钟。
+[官网分步图解](https://ivyea.com/deploy.html#windows) · [正式发行](https://github.com/Hector-xue/IvyeaOps/releases) · [常见问题](TROUBLESHOOTING.md)
 
-> IvyeaOps 是自托管的运营工作台，跑在你自己的电脑上，浏览器访问，数据都在本地。
+已经有团队工作台地址时，直接用浏览器登录即可。在自己的 Windows x64 电脑上运行服务，按下列步骤安装。已有数据请先看下一节。
 
----
+1. 下载同一版本的 Windows x64 ZIP 和 `SHA256SUMS.txt`。在下载目录用 PowerShell 执行 `Get-FileHash .\IvyeaOps-Windows-x64-v1.14.5.zip -Algorithm SHA256 | Format-List`（替换为实际文件名）。核对清单中同名文件的完整摘要。若有差异，重新下载。
+2. 「全部解压」到当前用户可写的独立空目录。在 IvyeaOps 文件夹确认 `IvyeaOpsServer.exe` 与 `_internal` 同在。直接双击程序。预构建 x64 包无需安装 Python 或 Node。
+3. 新安装创建管理员时只显示一次密码。分别复制账号和密码到密码管理器，核对后再点「已保存，继续启动」。关闭窗口后，工作台只保留用于校验密码的哈希值，不在桌面或数据目录写入明文登录文档。已有安装沿用原密码。
+4. 窗口显示「运行中」后点「打开控制台」。默认地址为 `http://127.0.0.1:8001`，如有差异以窗口显示为准。用 `admin` 登录，进入「系统配置 → 更多设置 → 账号安全」修改密码。若曾分享含临时密码的截图，请立即更换。
+5. 双击桌面快捷方式可再次启动。最小化控制窗口会让服务继续运行，关闭浏览器不会停服，关掉控制窗口或点「停止并退出」才会停止。可从「全部工具 → 本机数据仓 → 演示」完成第一次离线练习。
 
 ## 更新已有的工作台
 
@@ -15,73 +18,17 @@ Download ZIP，约 4 MB）。整套基本是双击 + 等待，约 5–10 分钟�
 
 仅适用于默认本机目录、原 Windows 用户、数据代次和写入协议相容的完整服务端包。原配置、数据库和历史记录仍在原处。保留整个原安装目录及其中的隐藏文件。启动失败时按原数据继续恢复程序，切勿覆盖、清空或重建数据。更早版本、自定义目录、跨代或身份不明的安装需按[升级说明](UPGRADE.md)单独处理。
 
-## 一、双击安装
+## 快捷方式与常见问题
 
-1. 把压缩包**解压**出来（得到 `IvyeaOps-main` 之类的文件夹），路径尽量用**英文、无空格**。
-2. 进文件夹，**双击「安装 IvyeaOps.bat」**。
+- **看不到桌面图标**。先检查当前 Windows 账号的桌面、OneDrive 重定向和桌面图标显示开关。新版在启动时尝试创建或修复链接，已存在另一套工作台时也检查 IvyeaOps (Local)。若提示权限不足或同名文件占用，请保留原文件。全新安装可右键原程序 → 显示更多选项 → 发送到 → 桌面快捷方式。旧版过渡升级请用更新程序创建的链接。
+- **忘记密码**。核对访问地址、账号和密码管理器，团队成员请联系管理员。保留配置、密钥与数据目录，按[故障排查](TROUBLESHOOTING.md)处理，切勿删除 .env、密码字段或重新初始化。
+- **端口已占用**。检查另一份服务是否已经启动，避免重复运行同一工作台。
+- **选品分析一打开就报错**。Windows v1.14.4 缺少动态加载的选品数据源模块，请升级至 v1.14.5 或更高版本。其他情况请提供版本、操作时间和请求编号，隐藏凭据和业务资料。
+- **作图和分析需要什么**。按[使用手册](USAGE.md)配置服务，核对权限、发送内容、额度和费用。
 
-安装脚本会自动完成：
+## 从源码或通用包安装
 
-- **自动检测环境**：Python 3.9+ 和 Node 22 LTS 和 npm。**缺少时可用 winget 安装，已有 Node 不兼容时先并行准备受维护的版本**
-  （Win10/11 自带 winget；装完可能需要按提示重开一次再双击）。
-- 如果下载的是 `IvyeaOps-Windows-x64.zip`，后端已打成 `IvyeaOpsServer.exe`，不需要安装 Python；解压后直接双击 `IvyeaOpsServer.exe` 即可。首次运行会显示一次初始密码、创建桌面快捷方式、打开控制窗口并启动浏览器。
-- 如果下载的是普通 `IvyeaOps.zip`，会创建独立虚拟环境、装后端依赖；Release 包已预置 Windows Python 3.12 依赖包，优先离线安装；源码包或版本不匹配时自动回退在线安装。
-- 预构建 Release 包已自带前端，不需要 Node；只有源码包才会自动检测/安装 Node 并构建前端。
-- 生成配置 `server\.env`。免 Python x64 包会自动生成管理员密码，请在首次显示时保存；普通包会在安装时让你设置或自动生成密码。
-- 默认安装并启动 **IvyeaAgent**（Agent + 知识库 + 本地检索），右下角会出现常驻会话入口。
-  Hermes / Ollama 仅作为旧兼容组件保留，后续可在「系统配置 → 运维 → 系统状态」里手动安装 / 修复。
-  首启向导再连上 AI 模型，主要 AI 功能即可开箱使用。
-- 在**桌面创建「IvyeaOps」快捷方式**。
-- x64 免 Python 包会显示控制窗口；关闭控制窗口即停止服务，「停止 IvyeaOps.bat」仍作为备用入口。
-- 同时保留「启动 IvyeaOps.bat」（普通包可见窗口排错）和「停止 IvyeaOps.bat」（备用停止服务）。
-- 免 Python x64 包启动后会打开控制窗口和浏览器；普通包最后会问你「现在就启动吗？」。
-
-> 不想用自动装环境，也可以自己先装 [Python](https://www.python.org/downloads/)
-> （勾选 *Add to PATH*）和 [Node.js LTS](https://nodejs.org/)，再双击安装。
-
----
-
-## 二、日常使用：双击启动
-
-以后**双击桌面的「IvyeaOps」快捷方式**即可：
-
-- x64 免 Python 包会显示 IvyeaOps 控制窗口，几秒后**浏览器自动打开** **http://127.0.0.1:8001**。
-- 任务栏不会常驻黑色终端窗口；关闭浏览器不会停止服务。
-- 用安装时的管理员密码登录（用户名 `admin`）。免 Python x64 包可查看桌面或 `data\IvyeaOps 登录信息.txt`。
-- 首次进入有「首启向导」：跟着走，**连上 AI 模型**（任意 OpenAI 兼容
-  模型的 Key 即可），全站 AI 功能立刻可用；领星 / 生图等的密钥填你自己申请的。
-
-> **关闭服务**：x64 免 Python 包直接关闭 IvyeaOps 控制窗口；「停止 IvyeaOps.bat」仍可作为备用入口。
-> **排错看日志**：双击「启动 IvyeaOps.bat」会用可见窗口启动；后台模式日志在 `logs\ivyeaops.out.log` 和 `logs\ivyeaops.err.log`。
-
----
-
-## 三、常见问题
-
-| 现象 | 解决 |
-|---|---|
-| winget 自动装完 Python/Node 后仍说找不到 | PATH 还没刷新。**关掉窗口，重新双击「安装 IvyeaOps.bat」**即可。 |
-| 没有 winget / 自动安装失败 | 手动装 [Python 3.12](https://www.python.org/downloads/)（勾 Add to PATH）和 [Node.js LTS](https://nodejs.org/)，重开后再双击安装。 |
-| 不想安装 Python | 下载 Release 里的 `IvyeaOps-Windows-x64.zip`，解压后双击 `IvyeaOpsServer.exe`；启动后会显示控制窗口并自动打开浏览器。 |
-| 后端依赖安装很慢 | 优先下载 Release 页面里的 `IvyeaOps.zip`，它已预置 Windows Python 3.12 依赖包；源码 ZIP 会走在线 pip。 |
-| 看到“预置依赖包面向 Python 3.12”提示 | 说明你电脑已有 Python 3.9/3.10/3.11，安装器会自动回退在线 pip；想完全走预置依赖，可安装 Python 3.12 后重跑。 |
-| 双击 .bat 一闪而过 | 右键 →「以管理员身份运行」，或在文件夹地址栏输 `cmd` 回车后手动运行，看报错信息。 |
-| 端口 `8001` 被占用 | 改 `server\.env` 里的 `IVYEA_OPS_PORT`（同时把 `IVYEA_OPS_ALLOWED_ORIGINS` 的端口一并改），重新启动。 |
-| 想重设管理员密码 | 删掉 `server\.env`，重新双击安装；或登录后在「系统配置 → 账号安全」里改。 |
-| 不知道账号密码 | 免 Python x64 包看桌面或 `data\IvyeaOps 登录信息.txt`；普通包看安装窗口生成的密码。 |
-| 桌面没出现快捷方式 | 不影响使用，x64 包直接双击 `IvyeaOpsServer.exe`；普通包可双击文件夹里的「启动 IvyeaOps (后台).vbs」。 |
-| 想看启动日志/报错 | 双击「启动 IvyeaOps.bat」用可见窗口模式启动，或查看 `logs\ivyeaops.err.log`。 |
-| 想彻底停止后台服务 | x64 包关闭控制窗口；也可以双击「停止 IvyeaOps.bat」。 |
-
----
-
-## 四、说明
-
-- **API 密钥都填你自己的**（AI 模型 / 领星 / 生图等），只存在本地。
-- **「服务器终端」板块在 Windows 上用不了**（PTY 限制），其余板块（IvyeaAgent、
-  市场调研、Listing、打法、生图、知识库、资讯等）都正常。
-- **可选 Docker**：装了 Docker Desktop 的话，也可 `copy .env.example .env` 后
-  `docker compose up -d`，访问 http://localhost:8080。但上面的双击方式更省事。
+使用通用 ZIP 或源码时，解压到独立目录后运行「安装 IvyeaOps.bat」。按提示准备 Python 与依赖，保存安装时的管理员密码。源码构建还需要 Node。安装后可用「启动 IvyeaOps.bat」在可见窗口排错。缺少 winget 时可自行安装依赖后重试。
 
 ## 源码构建兼容性
 

@@ -84,6 +84,12 @@ if getattr(sys, "frozen", False):
 
 if sys.argv[1:] == ["check-warehouse-browser"]:
     # 发布前只打开包内浏览器的空白页，验证底层驱动、浏览器和站点适配器均已装入。
+    # 动态登记的适配器不会被 PyInstaller 的静态依赖扫描发现。
+    from importlib.util import find_spec
+    from app.services.selection.sources import REGISTRY
+    for spec in REGISTRY.values():
+        if not find_spec(spec.module):
+            raise RuntimeError(f"缺少选品模块 {spec.module}")
     from playwright.sync_api import sync_playwright
     from ivyea_agent.desk.member import browser as _member_browser
     with sync_playwright() as _driver:
@@ -100,46 +106,9 @@ if sys.argv[1:] == ["check-warehouse-browser"]:
 def _create_desktop_shortcut(root: Path) -> None:
     if not sys.platform.startswith("win") or not getattr(sys, "frozen", False):
         return
-    exe = root / "IvyeaOpsServer.exe"
-    if not exe.is_file():
-        exe = _runtime_root() / "IvyeaOpsServer.exe"
-    ps = r"""
-$ErrorActionPreference = 'SilentlyContinue'
-$Target = $env:IVYEA_SHORTCUT_TARGET
-$WorkDir = $env:IVYEA_SHORTCUT_WORKDIR
-$Candidates = @()
-try { $Candidates += [Environment]::GetFolderPath('Desktop') } catch {}
-try { $Candidates += (New-Object -ComObject WScript.Shell).SpecialFolders.Item('Desktop') } catch {}
-if ($env:OneDrive) { $Candidates += (Join-Path $env:OneDrive 'Desktop') }
-if ($env:PUBLIC) { $Candidates += (Join-Path $env:PUBLIC 'Desktop') }
-$Candidates = $Candidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -Unique
-foreach ($Desktop in $Candidates) {
-  try {
-    $Shell = New-Object -ComObject WScript.Shell
-    $Shortcut = $Shell.CreateShortcut((Join-Path $Desktop 'IvyeaOps.lnk'))
-    $Shortcut.TargetPath = $Target
-    $Shortcut.WorkingDirectory = $WorkDir
-    $Shortcut.Description = '启动 IvyeaOps 工作台'
-    $Shortcut.IconLocation = $Target
-    $Shortcut.Save()
-    break
-  } catch {}
-}
-"""
-    env = {**os.environ, "IVYEA_SHORTCUT_TARGET": str(exe), "IVYEA_SHORTCUT_WORKDIR": str(root)}
-    try:
-        kwargs = {}
-        if hasattr(subprocess, "CREATE_NO_WINDOW"):
-            kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
-        subprocess.run(
-            ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps],
-            env=env,
-            cwd=str(root),
-            timeout=15,
-            **kwargs,
-        )
-    except Exception:
-        logger.debug("kwargs = {} 失败（旁路，已忽略）", exc_info=True)
+    from launcher.windows import create_shortcut
+    program = _runtime_root()
+    create_shortcut(_updates.owner(program), program, trial=sys.argv[1:] == ["--ivyea-trial"])
 
 
 def _already_running(url: str) -> bool:
@@ -243,7 +212,7 @@ from app.core.config import settings
 from app.core.version import app_version
 from ivyeaops_asgi import app
 
-if _desktop_root is not None and (sys.argv[1:] != ["--ivyea-trial"] or not (_desktop_root / "IvyeaOpsServer.exe").exists()):
+if _desktop_root is not None:
     _create_desktop_shortcut(_desktop_root)
 _ensure_ivyea_launcher()
 

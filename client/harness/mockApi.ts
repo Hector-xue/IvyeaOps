@@ -1128,6 +1128,8 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     image_ready:!location.search.includes("noimage=1"), agent_problem:location.search.includes("noimage=1")?"请重新登录":""
   })],
   ["/assistant/image", {task_id:"draw_0123456789abcdef"}],
+  ["/assistant/image/history", {total:1,items:[{task_id:"draw_0123456789abcdef",ts:1798600600,
+     prompt:"白底保温杯，杯身有绿色叶子图案",size:"1024x1024",status:"completed",count:1,preview:"",remote:false}]}],
   ["/assistant/image/status", {status:"completed",images:["data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="]}],
   ["/assistant/image/ref", { ref: "ivyea-ref://0000000000000abcd", bytes: 1234 }],
   ["/ivyea-agent/vision/describe", { ok: true, provider: "qwen-vl", text: "一张露营椅的主图。" }],
@@ -2263,6 +2265,7 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
         url:"/pwa-192.png",folder_id:"",lang:""})) : [] })],
   ["/image-translate/folders", () => ({ folders: [], unfiled_count: location.search.includes("manyImages=1") ? 144 : 0 })],
   // 知识库治理（ivyea-agent 透传）。
+  ["/ivyea-agent/knowledge/search", {ok:true,results:[{id:"guide-demo",title:"示例资料 · 商品变体关系核对清单"}]}],
   ["/ivyea-agent/knowledge/governance", {
     ok: true, healthy: false,
     summary: { pending_reviews: 3, approved_not_published: 1, coverage_gaps: 0, stale_cards: 0,
@@ -3000,6 +3003,10 @@ export function installMockApi(): void {
         service: "ttyd", active: state === "active", status: state, substate: "dead", url: "about:blank",
       };
       return r;
+    }
+    if (full.startsWith("/selection/config") && new URLSearchParams(location.search).has("selectionFail")) {
+      throw Object.assign(new Error("500"), { isAxiosError: true,
+        response: { status: 500, data: {detail: "服务器内部错误，请把 request_id 反馈给我们。", error: {request_id: "abc12def"}} } });
     }
     // ?as=anon —— 没登录：/auth/me 回 401。只用来看登录页本身长什么样。
     if (anon && full.startsWith("/auth/me")) {

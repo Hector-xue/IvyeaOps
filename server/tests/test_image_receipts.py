@@ -89,6 +89,16 @@ async def test_receipt_is_scoped_across_restart(api, kind, monkeypatch):
         assert denial.value.status_code in (403, 404) and len(api["get"]) == before
         with actor(1):
             assert await media.image_status(task) == first
+        with actor(1):
+            rows = media.image_history("1")
+            assert rows["total"] == 1 and rows["items"][0]["task_id"] == task
+            assert rows["items"][0]["status"] == "completed" and rows["items"][0]["count"] == 1
+            assert "provider" not in rows["items"][0] and "images" not in rows["items"][0]
+        with actor(2):
+            assert media.image_history("2") == {"items": [], "total": 0}
+            with pytest.raises(ServiceError):
+                media.image_history("1")
+        assert len(api["get"]) == before
         assert all("SECRET-VALUE" not in f.read_text() for f in media._JOBS_DIR.glob("*.json"))
 
 
@@ -241,3 +251,40 @@ async def test_redirect_is_not_a_confirmed_receipt(api):
             await media.image_status("original")
     assert exc.value.status_code == 502 and "核对" in exc.value.detail
     assert len(api["get"]) == 1 and not api["post"]
+
+
+def test_history_legacy_and_corrupt(api):
+    media._job_file("draw_" + "a"*16).write_text("{")
+    for i in range(4):
+        media._job_file(f"sync_{i:016x}").write_text(json.dumps({
+            "ts": 100+i, "status": "completed", "images": ["https://example.invalid/img"],
+            **({"owner": "1"} if i < 3 else {}),
+        }))
+    with actor(1):
+        result = media.image_history("1", 1, 1)
+        assert result["total"] == 3 and [r["ts"] for r in result["items"]] == [101]
+        assert result["items"][0]["preview"] == ""
+    assert not api["post"] and not api["get"]
+
+
+def test_history_api_is_private(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.core import users
+    from app.core.config import settings
+    from app.core.security import ADMIN_ID, issue_session
+    from app.main import app, _ALLOWED
+    monkeypatch.setattr(users, "_DB", tmp_path / "users.db")
+    monkeypatch.setattr(media, "_JOBS_DIR", tmp_path)
+    users.init_db()
+    uid = users.create_user("history@example.invalid", "test-session")["id"]
+    users.set_status(uid, "active")
+    media._job_file("draw_" + "a"*16).write_text(json.dumps({"owner": str(uid), "status": "failed"}))
+    client = TestClient(app, headers={"origin": next(iter(_ALLOWED), "http://testserver")})
+    path = "/api/assistant/image/history"
+    assert client.get(path).status_code == 401
+    for user, role, total in [(uid, "user", 1), (ADMIN_ID, "admin", 0)]:
+        client.cookies.set(settings.session_cookie_name, issue_session(user, role))
+        response = client.get(path)
+        assert response.status_code == 200 and response.json()["total"] == total
+        assert "no-store" in response.headers["Cache-Control"]
+        assert client.get(path + "?limit=500").status_code == 422

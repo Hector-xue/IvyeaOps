@@ -46,6 +46,7 @@ export type AccountMenuProps = {
   onToggleShell: () => void;
   /** 使用手册；本页引导（当前板块没有引导时传 null，菜单里就不出现这一项） */
   onManual: () => void;
+  onGuide: () => void;
   onTour: (() => void) | null;
   onLogout: () => void;
   /** 移动端点任意菜单项后要把抽屉收掉 */
@@ -56,7 +57,7 @@ export default function AccountMenu(props: AccountMenuProps) {
   const {
     collapsed, username, isAdmin, theme, onSelectTheme,
     versionLabel, hasUpdate, updateTitle, updating, onUpdate,
-    isConsoleShell, onToggleShell, onManual, onTour, onLogout, onNavigated,
+    isConsoleShell, onToggleShell, onManual, onGuide, onTour, onLogout, onNavigated,
   } = props;
 
   const navigate = useNavigate();
@@ -144,6 +145,10 @@ export default function AccountMenu(props: AccountMenuProps) {
                   <span className="sb-menu-label">系统配置</span>
                 </button>
               )}
+              <button className="sb-menu-item" onClick={run(onGuide)}>
+                <i className="sb-menu-ic"><Icon name="help" size={15} /></i>
+                <span className="sb-menu-label">新手引导</span>
+              </button>
               <button className="sb-menu-item" onClick={run(onManual)}>
                 <i className="sb-menu-ic"><Icon name="manual" size={15} /></i>
                 <span className="sb-menu-label">使用手册</span>

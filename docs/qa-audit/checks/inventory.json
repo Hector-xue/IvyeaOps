@@ -112,6 +112,7 @@
   "GET /api/amazon/audit/{job_id}/download",
   "GET /api/amazon/listing/demo",
   "GET /api/asin/{asin}",
+  "GET /api/assistant/image/history",
   "GET /api/assistant/image/ref/{ref_id}",
   "GET /api/assistant/image/status",
   "GET /api/assistant/session-file/{name}",

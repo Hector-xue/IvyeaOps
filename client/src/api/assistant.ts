@@ -52,3 +52,12 @@ export async function imageResult(task_id:string){
   const {data}=await api.get<ImageResult>("/assistant/image/status",{params:{task_id}});
   return data;
 }
+
+export type ImageReceipt = {
+  task_id:string; ts:number; prompt:string; size:string; status:string; count:number; preview:string; remote:boolean;
+};
+export async function imageHistory(offset:number){
+  const {data}=await api.get<{items:ImageReceipt[];total:number}>("/assistant/image/history",{params:{offset,limit:8}});
+  if(!Array.isArray(data?.items)) throw new Error("当前服务未返回作图记录，请检查工作台版本。");
+  return data;
+}

@@ -116,12 +116,17 @@ export default function ManagerMission(props: Props) {
   const goal = m.proposal?.goal;
   const title = goal && Array.from(goal).slice(0, 60).join("") === mission.title ? goal : mission.title;
   const [expanded, setExpanded] = useState(false);
+  useLayoutEffect(() => setExpanded(false), [mission.id, title]);
   const [canExpand, setCanExpand] = useState(false);
   const heading = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const el = heading.current;
     if (!el) return;
-    const measure = () => setCanExpand(el.scrollHeight > parseFloat(getComputedStyle(el).lineHeight) * 2 + 1);
+    const measure = () => {
+      const style = getComputedStyle(el);
+      const lines = Number(style.getPropertyValue("--title-lines")) || 2;
+      setCanExpand(el.scrollHeight > parseFloat(style.lineHeight) * lines + 1);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
@@ -201,13 +206,13 @@ export default function ManagerMission(props: Props) {
     }
   }
   return <div className={"bx-page bx-mission-page bmg-page" + (props.drawer ? " has-drawer" : "")}>
-    <PageHeader<Tab> title={<span ref={heading} className={"bmg-title" + (expanded ? " expanded" : "")}>{title}</span>}
+    <PageHeader<Tab> title={<span ref={heading} title={title} className={"bmg-title" + (expanded ? " expanded" : "")}>{title}</span>}
       meta={<>
         <MetaItem tone={done ? "good" : needsRetry ? "warn" : "idle"}>{status}</MetaItem>
         {hasPlan && <MetaItem>第 {m.revision} 版</MetaItem>}
         {!draft && mission.cards.length > 0 && <MetaItem>任务 {mission.progress.done}/{mission.cards.length}</MetaItem>}
         {canExpand && <button type="button" className="bmg-expand" aria-expanded={expanded}
-          onClick={() => setExpanded(!expanded)}>{expanded ? "收起" : "展开标题"}</button>}
+          onClick={() => setExpanded(!expanded)}>{expanded ? "收起" : "展开标题"}<ChevronRight size={13} aria-hidden="true"/></button>}
       </>}
       tabs={[
         { key: "chat", label: "对话" },

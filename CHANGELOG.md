@@ -8,6 +8,18 @@
 
 ## [Unreleased]
 
+## [v1.14.5] - 2026-12-30
+
+**Windows x64 升级**。在 v1.14.4 服务端用管理员账号点左下角账户 → 检查更新。若仍在使用 v1.14.2 或 v1.14.3，请先停止工作台，将新包解压到另一个空目录，从新目录双击「更新 IvyeaOps Windows x64.bat」，选择原安装目录。请保留原数据和配置，详见[安装与升级](https://github.com/Hector-xue/IvyeaOps/blob/v1.14.5/docs/windows-install.md)。
+
+[图解教程](https://ivyea.com/deploy.html) · [Android 与 Workspace 客户端（沿用 v1.14.3）](https://github.com/Hector-xue/IvyeaOps/releases/tag/v1.14.3)。本版服务端配套 IvyeaAgent v1.17.2。
+
+- 停止凌晨自动打包和轮换日备 ZIP，保留经营对账、手动备份、恢复预检和版本回退。已有备份不因本次更新而删除。
+- Windows 首次登录可分别复制账号与密码，默认隐藏密码。启动器按缩放设置圆角和任务栏图标，自动检查当前用户桌面的快捷方式，创建失败时提示处理办法。
+- 修复桌面打包漏掉选品数据源组件引发的内部错误。加载失败可以重试，服务端提供请求编号时随提示显示。
+- 工作单长标题可按需展开。Bot 工作台与任务台的 AI 作图可查看当前账号保留的生图历史、下载结果并继续修改。
+- 首次进入任务台可打开新手引导，支持跳过和从账户菜单重看。补充离线查询练习、图解教程和正确的 Linux 校验命令。
+
 ## [v1.14.4] - 2026-12-30
 
 **Windows x64 旧版首次升级**。使用 v1.14.2 或 v1.14.3 的用户，请先备份并停止原工作台。把新版 Windows x64 服务端解压到另一个空目录，从新目录双击「更新 IvyeaOps Windows x64.bat」，选择原安装目录。完成后可从左下角检查后续同代更新。详见[升级说明](https://github.com/Hector-xue/IvyeaOps/blob/v1.14.4/docs/windows-install.md)。
