@@ -40,6 +40,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
+from app.core import companion_storage
+
 logger = logging.getLogger("ivyea.core.backup")
 
 MANIFEST = "manifest.json"
@@ -100,7 +102,8 @@ def _snapshot_db(src: Path, dest: Path) -> None:
 def _login_cache(parts) -> bool:
     """登录副本不可移植。保留业务快照、用量归档、撤权标记与只存哈希的审计库。"""
     name = parts[-1].casefold()
-    return (any(part.casefold() == "cli_accounts" for part in parts[:-1])
+    return (companion_storage.reserved(name)
+            or any(part.casefold() == "cli_accounts" for part in parts[:-1])
             or name.startswith(("lingxing_token.", "mcp_oauth.json.", "shared_layer_tokens.json."))
             or name in {"ivyeaops 登录信息.txt", "mcp_oauth.json", "shared_layer_tokens.json", "auth.json",
                         ".credentials.json", "credentials.json", "oauth_creds.json", ".env"})

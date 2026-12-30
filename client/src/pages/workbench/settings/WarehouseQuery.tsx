@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import FieldSelect, { siteOptions } from "../../../components/ds/FieldSelect";
 import { useState, useEffect, useRef } from "react";
 import { ArrowRight, ChartNoAxesCombined, Clock, Database, Package, Search, Store, type LucideIcon } from "lucide-react";
@@ -9,7 +9,8 @@ import { WarehouseSources } from "./WarehouseSources";
 import type { Saved } from "./WarehouseLogin";
 import type { StoredQuery } from "../../../api/dataSources";
 import { CopyBlock, queryTerms } from "./WarehouseHelp";
-import { chooseWebsite, getDataSource } from "../../../lib/dataSource";
+import { chooseWebsite, getDataSource, loadCustomDataSources } from "../../../lib/dataSource";
+import { spriteHistoryOption } from "../../../lib/spriteHistory";
 
 export type Query = {cap:string; source:string; query:string; site:string; shop:string};
 export const emptyQuery: Query = {cap:"monthly_sales", source:"stored", query:"", site:"US", shop:""};
@@ -102,6 +103,7 @@ const indicators:Record<string,[LucideIcon,string]>={
 };
 export function WarehouseQuery({form:q,set,config,state,busy,run,saveDays,connect,onSave,view,error,miss,result}:Props) {
   const [days,setDays] = useState("");
+  const navigate = useNavigate();
   const [preferred,setPreferred] = useState<string>(getDataSource);
   const [prefError,setPrefError] = useState("");
   const spec = config.capabilities.find(c=>c.key===q.cap);
@@ -111,6 +113,8 @@ export function WarehouseQuery({form:q,set,config,state,busy,run,saveDays,connec
   const sources = config.sources.filter(s=>s.capabilities.includes(q.cap));
   const cards = ["home_asin_pulse","home_keyword_pulse","monthly_sales","search_volume","product_detail"];
   const history = shop && state.channels.find(r=>r.source==="web:lingxing" && r.history_only);
+  const marketHistory = config.enabled && cards.includes(q.cap) && state.channels.some(r=>r.source==="web:sellersprite" && r.history_only && !r.enabled)
+    ? spriteHistoryOption() : null;
   const web = state.channels.filter(r=>r.enabled && !r.history_only && (shop ? r.source==="web:lingxing" :
     r.source!=="web:lingxing" && cards.includes(q.cap)));
   const stored = q.source==="stored";
@@ -143,7 +147,7 @@ export function WarehouseQuery({form:q,set,config,state,busy,run,saveDays,connec
     <section className="cmx-box gw-query">
       <div className="cmx-row gw-query-title"><Search size={17}/><h3>想查什么？</h3>
         <button type="button" className="gw-text gw-go-setup" disabled={busy} onClick={connect}>
-          {options.length||history?"管理账号":"登录账号"}<ArrowRight size={14}/></button></div>
+          {options.length||history||marketHistory?"管理账号":"登录账号"}<ArrowRight size={14}/></button></div>
       {history && <p className="gw-hint">{historyLabel(history.history_reason)}。<Link to="/bi?source=web">查看经营分析</Link></p>}
       {shop && <Link className="gw-text" to="/store?source=web&tab=inventory&view=listing">{history?"查看本机已有的商品和销量":"去我的店铺，直接读取领星商品列表"}<ArrowRight size={14}/></Link>}
       <fieldset disabled={busy}>
@@ -157,10 +161,16 @@ export function WarehouseQuery({form:q,set,config,state,busy,run,saveDays,connec
               const compatible=shop===(cap==="lingxing_item") && (!!api?.capabilities.includes(cap) || (!!member && cards.includes(cap)));
               setDays("");set({...q,cap,source:compatible?q.source:"stored",query:next?.kind===spec.kind?q.query:""});
             }}/></label>
-          <label className="gw-from" hidden={!options.length && stored}>数据来源
+          <label className="gw-from" hidden={!options.length && !marketHistory && stored}>数据来源
             <FieldSelect className="gw-source" title="数据来源" value={usable?q.source:""} disabled={busy}
-              placeholder="请重新选择" onChange={source=>set({...q,source})}
+              placeholder="请重新选择" onChange={source=>{
+                if (marketHistory && source===marketHistory.value) {
+                  void loadCustomDataSources(true);
+                  navigate(marketHistory.value);
+                } else set({...q,source});
+              }}
               options={[{value:"stored",label:"本机记录",sub:"只查已保存的数据"},
+                ...(marketHistory?[marketHistory]:[]),
                 ...options.map(s=>({value:s.id,label:s.name,sub:queryTerms(s.id)})),
                 ...(canAuto?[{value:"auto",label:"自动选接口",sub:"可能扣点"}]:[])]}/></label>
           <label>站点<FieldSelect className="gw-site" title="站点" value={q.site} disabled={busy}

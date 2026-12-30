@@ -86,6 +86,12 @@ html[data-family="zhumo"] .content .dsx-head .dsx-tab:not(#zm):focus-visible {
     border-top: 1px solid var(--x-line);
     padding-top: 6px !important;
   }
+  html[data-family="zhumo"] .content :is(.bmg-page, .home-market) .dsx-head .dsx-tabs:not(#zm) {
+    justify-content: space-between;
+  }
+  html[data-family="zhumo"] .content :is(.bmg-page, .home-market) .dsx-head .dsx-tab:not(#zm):not(#zm2) {
+    padding-inline: clamp(4px, 2vw, 12px) !important;
+  }
   /* 数据仓的五个入口始终可见，小屏也留在固定页头里。 */
   html[data-family="zhumo"] .content .gw-page .dsx-head:not(#zm):not(#zm2) {
     position: sticky !important;

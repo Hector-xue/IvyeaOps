@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Icon from "./Icon";
+import { MonitorSmartphone } from "lucide-react";
 import { openSettings } from "../lib/settingsNav";
 import { THEMES, themeLabel } from "../lib/themes";
 import BrandLogo from "./BrandLogo";
@@ -132,6 +133,11 @@ export default function AccountMenu(props: AccountMenuProps) {
                 <span className="sb-menu-label">布局</span>
                 <span className="sb-menu-tail">{isConsoleShell ? "任务台" : "经典"}<Icon name="swap" size={14} /></span>
               </button>
+              <button className="sb-menu-item" onClick={run(() => navigate("/devices"))}>
+                <i className="sb-menu-ic"><MonitorSmartphone size={15} /></i>
+                <span className="sb-menu-label">设备中心</span>
+                <span className="sb-menu-tail">手机与电脑<Icon name="chev-right" size={14} /></span>
+              </button>
               {isAdmin && (
                 <button className="sb-menu-item" onClick={run(() => openSettings())}>
                   <i className="sb-menu-ic"><Icon name="settings" size={15} /></i>
@@ -151,13 +157,13 @@ export default function AccountMenu(props: AccountMenuProps) {
               <div className="sb-menu-sep" />
               {/* 版本与更新。非管理员没有更新权限，只看版本号。 */}
               <button
-                className={"sb-menu-item" + (hasUpdate ? " has-update" : "")}
+                className={"sb-menu-item sb-menu-version" + (hasUpdate ? " has-update" : "")}
                 onClick={isAdmin ? run(onUpdate) : undefined}
                 disabled={!isAdmin || updating}
                 title={updateTitle}
               >
                 <i className="sb-menu-ic"><Icon name="version" size={15} /></i>
-                <span className="sb-menu-label">版本 {versionLabel}</span>
+                <span className="sb-menu-label">版本 <span className="sb-version-id">{versionLabel}</span></span>
                 <span className="sb-menu-tail">
                   {updating ? "更新中…" : hasUpdate ? "有新版本 →" : isAdmin ? "检查更新" : ""}
                 </span>

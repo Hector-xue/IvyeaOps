@@ -34,6 +34,8 @@ const Capabilities = lazyRetry(() => import("./pages/workbench/Capabilities"));
 const Approvals = lazyRetry(() => import("./pages/workbench/Approvals"));
 const Automation = lazyRetry(() => import("./pages/workbench/Automation"));
 const AsinDetail = lazyRetry(() => import("./pages/workbench/AsinDetail"));
+import { companionLogin } from "./features/companion/login";
+const Devices = lazyRetry(() => import("./features/companion/Devices"));
 const Inbox = lazyRetry(() => import("./pages/workbench/Inbox"));
 const BiPage = lazyRetry(() => import("./pages/workbench/bi/BiPage"));
 import { BOARDS, canSee, landingPath } from "./lib/navRegistry";
@@ -46,7 +48,7 @@ import { getSetupStatus, type SetupChecks } from "./api/setup";
 // ---------------------------------------------------------------------------
 
 export type Role = "admin" | "user";
-const AuthCtx = createContext<{ role: Role; username: string; permissions: string[] }>({ role: "user", username: "", permissions: [] });
+const AuthCtx = createContext<{ locked?:boolean; role: Role; username: string; permissions: string[] }>({ role: "user", username: "", permissions: [] });
 export const useAuth = () => useContext(AuthCtx);
 
 // ---------------------------------------------------------------------------
@@ -153,7 +155,7 @@ function RequireAuth({ children }: { children: JSX.Element }) {
       </div>
     );
   }
-  if (state === "no") return <Navigate to="/login" replace />;
+  if (state === "no") return <Navigate to={companionLogin()} replace />;
   if (state === "offline") {
     return (
       <div style={{ display: "grid", placeItems: "center", height: "100%", background: "var(--bg)", padding: 24 }}>
@@ -176,7 +178,7 @@ function RequireAuth({ children }: { children: JSX.Element }) {
     return <Navigate to="/dashboard" replace />;
   }
   return (
-    <AuthCtx.Provider value={auth}>
+    <AuthCtx.Provider value={{...auth, locked: locked !== null}}>
       {locked !== null && <div role="status" style={{ padding: 32 }}>
         {locked ? "暂时无法核对登录状态，已隐藏原窗口内容。请保持此页打开。" : "正在核对登录状态…"}
         {locked && <button className="tbtn" onClick={() => window.dispatchEvent(new Event("online"))}>重新核对</button>}
@@ -271,6 +273,7 @@ export default function App() {
             <Route path="warehouse" element={<WarehousePage />} />
             <Route path="asin/:asin" element={<AsinDetail />} />
             <Route path="inbox" element={<Inbox />} />
+            <Route path="devices" element={<Devices />} />
             <Route path="bi" element={<BiPage />} />
             <Route path="tools" element={<Tools />} />
             {/* Skill Studio 已并入能力市场「技能 → 管理」：同一批技能在两处各列一遍，

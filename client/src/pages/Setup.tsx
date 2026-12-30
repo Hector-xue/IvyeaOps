@@ -158,11 +158,13 @@ function AgentRow({
   label,
   found,
   installHint,
+  detectOnly = false,
 }: {
   name: string;
   label: string;
   found: boolean;
   installHint?: string;
+  detectOnly?: boolean;
 }) {
   const [state, setState] = useState<InstallState>(found ? "done" : "idle");
   const [log, setLog] = useState<string[]>([]);
@@ -217,9 +219,9 @@ function AgentRow({
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
         <span style={{ flex: 1, fontSize: "var(--fs-12)", color: "var(--t)" }}>{label}</span>
         <span style={S.pill(isOk)}>
-          {isOk ? "✓ 已就绪" : state === "installing" ? "⏳ 安装中…" : state === "error" ? "✗ 失败" : "✗ 未安装"}
+          {detectOnly ? (found ? "已检测到" : "未检测到") : isOk ? "✓ 已就绪" : state === "installing" ? "⏳ 安装中…" : state === "error" ? "✗ 失败" : "✗ 未安装"}
         </span>
-        {!isOk && state !== "installing" && (
+        {!detectOnly && !isOk && state !== "installing" && (
           <button
             style={{ ...S.btnPrimary, padding: "4px 12px", fontSize: "var(--fs-11)" }}
             onClick={startInstall}
@@ -319,7 +321,7 @@ function StepAgents({
   checks: SetupChecks;
   onNext: () => void;
 }) {
-  const agents: Array<{ name: string; label: string; hint?: string }> = [
+  const agents: Array<{ name: string; label: string; hint?: string; detectOnly?: boolean }> = [
     {
       name: "ivyea-agent",
       label: "IvyeaAgent（默认 · Agent + 知识库 + 本地检索）",
@@ -335,11 +337,17 @@ function StepAgents({
       label: "Claude Code（可选 · 外部代码 Agent）",
       hint: "通过 npm 自动安装，需要本机有 Node.js 18+。",
     },
+    {
+      name: "dsh",
+      label: "DeepSeek Harness（dsh，可选）",
+      detectOnly: true,
+      hint: "在运行 Ops 的电脑上安装并配置 dsh，之后可在「全局智能体」里重新探测。",
+    },
   ];
 
   return (
     <>
-      <div style={S.title}>IvyeaAgent 检测</div>
+      <div style={S.title}>智能体检测</div>
       <div style={S.sub}>
         新版本默认使用内置 IvyeaAgent 驱动对话、知识库和本地检索。Codex / Claude
         仍可作为代码任务增强项安装，但不再是部署 IvyeaOps 的必要条件。
@@ -351,6 +359,7 @@ function StepAgents({
           label={a.label}
           found={!!checks.agents[a.name]}
           installHint={a.hint}
+          detectOnly={a.detectOnly}
         />
       ))}
       <div style={{ ...S.hint, marginTop: 4 }}>

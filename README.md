@@ -4,9 +4,11 @@
 
 # IvyeaOps · 亚马逊 AI 运营工作台
 
+[下载手机和桌面客户端](https://github.com/Hector-xue/IvyeaOps/releases/tag/v1.14.3) · [多设备使用指南](docs/decisions/0143-companion.md) · [Android 客户端](apps/android/README.md) · [桌面客户端](apps/desktop/README.md)（Android 和 Windows x64 支持应用内使用，多台电脑可独立登录。需连接已运行的工作台）
+
 **开源，可自托管。** 卖家和运营团队可以在自己的电脑或服务器上复盘店铺，用自然语言派任务，核对原始报表、工具调用和待复核的工单。
 
-[Windows x64](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.2/IvyeaOps-Windows-x64-v1.14.2.zip) · [macOS（Apple Silicon）](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.2/IvyeaOps-macOS-v1.14.2.zip) · [Linux](#linux) · [v1.14.2 发行说明](https://github.com/Hector-xue/IvyeaOps/releases/tag/v1.14.2) · [AGPL-3.0](LICENSE)
+[Windows x64](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.3/IvyeaOps-Windows-x64-v1.14.3.zip) · [macOS（Apple Silicon）](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.3/IvyeaOps-macOS-v1.14.3.zip) · [Linux](#linux) · [v1.14.3 发行说明](https://github.com/Hector-xue/IvyeaOps/releases/tag/v1.14.3) · [AGPL-3.0](LICENSE)
 
 <a href="https://ivyea.com/ivyea-v31/ops/a3c0ad0445146baeb79b/media/ops-demo.mp4"><picture><source media="(max-width: 540px)" srcset="docs/demo/ops-phone.webp"><img alt="经营分析 · 30 天销售趋势 · 30-day sales trends" src="docs/demo/ops-bi.webp"></picture></a>
 
@@ -52,18 +54,18 @@
 
 ## 第一次运行
 
-从 [v1.14.2](https://github.com/Hector-xue/IvyeaOps/releases/tag/v1.14.2) 下载并完整解压，核对 [SHA256SUMS.txt](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.2/SHA256SUMS.txt)。Windows x64 双击 `IvyeaOpsServer.exe`，保持控制窗口开启。Apple Silicon Mac 打开 `IvyeaOps.app`，按系统提示确认来源。预构建桌面包无需单独安装 Python 或 Node。
+从 [v1.14.3](https://github.com/Hector-xue/IvyeaOps/releases/tag/v1.14.3) 下载并完整解压，核对 [SHA256SUMS.txt](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.3/SHA256SUMS.txt)。Windows x64 双击 `IvyeaOpsServer.exe`，保持控制窗口开启。Apple Silicon Mac 打开 `IvyeaOps.app`，按系统提示确认来源。预构建桌面包无需单独安装 Python 或 Node。
 
 ### Linux
 
 在空目录运行。准备 Python 3.9+（建议 3.12）、venv、curl、unzip 和 sha256sum，安装依赖需要联网。
 
 ```bash
-base=https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.2
-curl -fL "$base/IvyeaOps-v1.14.2.zip" -o IvyeaOps-v1.14.2.zip &&
+base=https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.3
+curl -fL "$base/IvyeaOps-v1.14.3.zip" -o IvyeaOps-v1.14.3.zip &&
 curl -fL "$base/SHA256SUMS.txt" -o SHA256SUMS.txt &&
 grep '  IvyeaOps-v1\.14\.2\.zip$' SHA256SUMS.txt | sha256sum -c - &&
-unzip IvyeaOps-v1.14.2.zip &&
+unzip IvyeaOps-v1.14.3.zip &&
 cd IvyeaOps &&
 IVYEA_GH_PROXY=none bash scripts/install.sh &&
 bash scripts/start.sh
@@ -104,7 +106,7 @@ bash scripts/start.sh
 
 ![工作台架构示意，实线为本机组件，外部服务须另行配置](docs/brand/architecture.svg)
 
-React、TypeScript 与 Vite 构建浏览器端，FastAPI 托管前端及业务接口。发行包内置 [IvyeaAgent](https://github.com/Hector-xue/ivyea-agent) v1.17.1。先用知识库组织团队资料，在能力市场管理 Skills 和 MCP，按需接入外部 CLI。不同引擎的工具、审批和会话能力各有差异。
+React、TypeScript 与 Vite 构建浏览器端，FastAPI 托管前端及业务接口。发行包内置 [IvyeaAgent](https://github.com/Hector-xue/ivyea-agent) v1.17.2。先用知识库组织团队资料，在能力市场管理 Skills 和 MCP，按需接入外部 CLI。不同引擎的工具、审批和会话能力各有差异。[接入 DeepSeek Harness](docs/decisions/0142-dsh-acp.md) 后，可在同一 DSH 资料目录查看任务台持久对话。
 
 从 [CONTRIBUTING](CONTRIBUTING.md) 准备隔离环境和前后端依赖，开发入口为 `bash scripts/dev.sh`。容器部署先审阅 [Dockerfile](Dockerfile)、[Compose](docker-compose.yml) 的端口、环境文件和持久卷。另见 [AGENTS.md](AGENTS.md) 和[设计决策](docs/decisions/)。
 

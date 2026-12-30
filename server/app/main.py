@@ -59,6 +59,7 @@ from app.routers import help as help_router
 from app.routers import hub_settings as hub_settings_router
 from app.routers import global_agent as global_agent_router
 from app.routers import data_sources as data_sources_router
+from app.routers import companion
 from app.routers import desk as desk_router
 from app.routers import projects as projects_router
 from app.routers import git as git_router
@@ -814,6 +815,7 @@ _ADMIN = [Depends(require_admin)]
 
 app.include_router(health.router, prefix="/api", tags=["health"])
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
+app.include_router(companion.router, prefix="/api/companion", tags=["companion"])
 # --- Admin-only (code-exec / filesystem / config / server) ---
 # Grantable modules: admin OR a user granted the matching module key. The four
 # "分析工具" backends share the "tools" key.

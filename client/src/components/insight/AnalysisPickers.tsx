@@ -5,6 +5,8 @@
  * 不让用户以为「没有这个选项」，也不让他选了一个跑起来才报错的。
  */
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useSpriteHistoryOption } from "../../lib/spriteHistory";
 import { MultiSelect, Select } from "../ds";
 import { insightKinds, insightOptions, type InsightChoice, type InsightKind, type InsightOptions } from "../../api/insight";
 
@@ -34,10 +36,16 @@ export function SourcePicker({ opts, value, onChange, list: own, disabled }: {
   opts: InsightOptions | null; value: string; onChange: (id: string) => void; list?: InsightChoice[]; disabled?: boolean;
 }) {
   const list = own || opts?.sources || [{ id: "sorftime", label: "Sorftime", ready: true, note: "" }];
+  const navigate = useNavigate();
+  const history = useSpriteHistoryOption();
+  const options = list.filter(s => !history || s.id !== "web:sellersprite")
+    .map(s => ({ value: s.id, label: s.label, disabled: !s.ready, sub: s.ready ? s.sub : s.note }));
+  const shown = history && value === "web:sellersprite" ? history.label : list.find(s => s.id === value)?.label || value;
   return (
-    <Select<string> icon="report" disabled={disabled} value={value} onChange={onChange}
-      label={<><span className="dsx-picker-cap">数据源</span>{list.find((s) => s.id === value)?.label || value}</>}
-      options={list.map((s) => ({ value: s.id, label: s.label, disabled: !s.ready, sub: s.ready ? s.sub : s.note }))} />
+    <Select<string> icon="report" disabled={disabled} value={value}
+      onChange={id => history && id === history.value ? navigate(history.value) : onChange(id)}
+      label={<><span className="dsx-picker-cap">数据源</span>{shown}</>}
+      options={history ? [...options, history] : options} />
   );
 }
 

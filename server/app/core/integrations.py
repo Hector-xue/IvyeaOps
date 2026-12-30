@@ -131,4 +131,5 @@ def all_status() -> dict:
         "kiro_cli_db":          _path_row("kiro_cli_db", kiro_cli_db()),
         "kiro_cli_sessions_dir": _path_row("kiro_cli_sessions_dir", kiro_cli_sessions_dir()),
         "claude_projects_dir":  _path_row("claude_projects_dir", claude_projects_dir()),
+        "dsh_sessions_dir":     _path_row("dsh_sessions_dir", dsh_sessions_dir()),
     }

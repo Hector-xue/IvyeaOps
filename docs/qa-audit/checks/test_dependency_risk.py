@@ -75,7 +75,14 @@ class RiskChecks(unittest.TestCase):
 
     def test_image_review_must_match_every_field(self):
         approved = risk.reviewed_os()
-        self.assertEqual(len(approved), 111)
+        self.assertEqual(len(approved), 109)
+        scoped = {row for row in approved if row[0] in {"libcryptsetup12", "libsqlite3-0"}}
+        self.assertEqual(scoped, {
+            ("libsqlite3-0", "3.45.1-1ubuntu2.15", "CVE-2026-145576", "MEDIUM"),
+            ("libsqlite3-0", "3.45.1-1ubuntu2.15", "CVE-2026-145577", "MEDIUM"),
+            ("libcryptsetup12", "2:2.7.0-1ubuntu4.4", "CVE-2026-154195", "MEDIUM"),
+            ("libcryptsetup12", "2:2.7.0-1ubuntu4.4", "CVE-2026-154197", "MEDIUM"),
+        })
         names = {"libxml2", "libsqlite3-0", "libexpat1", "python3.12", "google-chrome-stable",
                  "login", "passwd", "dpkg", "perl-base", "libc6", "libc-bin"}
         system = dict.fromkeys(names, "1")
@@ -95,7 +102,37 @@ class RiskChecks(unittest.TestCase):
                   "Results": [os_group, py_group]}
         with redirect_stdout(StringIO()) as out:
             risk.image(report, "same", lambda: None)
-        self.assertEqual(out.getvalue().count(" WARN"), 112)
+        self.assertEqual(out.getvalue().count(" WARN"), 110)
+        for name, old in (("libsqlite3-0", "3.45.1-1ubuntu2.12"), ("libcryptsetup12", "2:2.7.0-1ubuntu4.2")):
+            pkg = next(p for p in os_group["Packages"] if p["Name"] == name)
+            version = pkg["Version"]
+            pkg["Version"] = old
+            with redirect_stdout(StringIO()), self.assertRaises(ValueError):
+                risk.image(report, "same", self.fail)
+            pkg["Version"] = version
+            issue = next(row for row in os_group["Vulnerabilities"] if row["PkgName"] == name)
+            issue["InstalledVersion"] = old
+            with redirect_stdout(StringIO()), self.assertRaises(ValueError):
+                risk.image(report, "same", self.fail)
+            issue["InstalledVersion"] = version
+        # Trivy emits separate dpkg fields in Packages and a formatted version in Vulnerabilities.
+        for pkg in os_group["Packages"]:
+            epoch, _, version = pkg["Version"].rpartition(":")
+            upstream, _, release = version.rpartition("-")
+            if epoch:
+                pkg["Epoch"] = int(epoch)
+            if upstream:
+                pkg.update(Version=upstream, Release=release)
+        with redirect_stdout(StringIO()) as out:
+            risk.image(report, "same", lambda: None)
+        self.assertEqual(out.getvalue().count(" WARN"), 110)
+        crypt = next(p for p in os_group["Packages"] if p["Name"] == "libcryptsetup12")
+        for field, value in (("Epoch", 1), ("Release", "1ubuntu4.2"), ("Version", "2.6.0")):
+            original = crypt[field]
+            crypt[field] = value
+            with redirect_stdout(StringIO()), self.assertRaises(ValueError):
+                risk.image(report, "same", self.fail)
+            crypt[field] = original
         with self.assertRaises(ValueError):
             risk.image(report, "other", self.fail)
         for change in ({"FixedVersion": "next"}, {"Severity": "HIGH"}, {"Severity": "CRITICAL"},

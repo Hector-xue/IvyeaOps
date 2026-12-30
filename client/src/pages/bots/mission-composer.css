@@ -1,0 +1,116 @@
+.bx-composer.bmc {
+  box-sizing:border-box; min-width:0; width:100%; margin:0; padding:12px 16px;
+  background:var(--x-card); color:var(--x-ink); border:1px solid var(--x-line-2);
+  border-radius:var(--x-r-card); container:mission-editor / inline-size;
+}
+.bmc .bmc-head, .bmc .bmc-modes, .bmc .bmc-tool, .bmc .bmc-modes button, .bmc .bmc-drafts {
+  display:flex; align-items:center; gap:6px; min-width:0;
+}
+.bmc .bmc-head { gap:12px; flex-wrap:wrap; }
+.bmc .bmc-head > .dsx-btn { margin-left:auto; color:var(--x-ink-2); box-shadow:none; }
+.bmc .bmc-hint, .bmc .bmc-model, .bmc .bmc-materials, .bmc .bmc-drafts {
+  font-size:12px; line-height:1.55; color:var(--x-ink-2); overflow-wrap:anywhere;
+}
+.bmc .bmc-modes { gap:2px; border-radius:10px; padding:3px; background:var(--x-wash); }
+.bmc .bmc-modes button, .bmc .bmc-tool, .bmc .bmc-drafts button, .bmc .bmc-source-remove {
+  border:0; background:none; cursor:pointer; color:var(--x-ink-2); font:inherit; font-size:13px;
+  padding:5px 9px; min-height:30px; border-radius:8px; justify-content:center;
+}
+.bmc .bmc-modes button[aria-pressed=true] {
+  background:var(--x-card); color:var(--x-ink); font-weight:600; box-shadow:0 1px 3px #0001, 0 0 0 1px var(--x-line);
+}
+.bmc .bmc-modes button[aria-pressed=true] svg { color:var(--x-data,var(--x-brand)); }
+.bmc .bmc-tool:is([aria-expanded=true],[aria-pressed=true]),
+.bmc .bmc-drafts .bmc-accept, .bmc a, .bmc .bmc-source summary:hover { color:var(--x-brand); }
+.bmc .bmc-tool:hover, .bmc .bmc-drafts button:hover, .bmc .bmc-source-remove:hover { background:var(--x-wash); }
+.bmc .bmc-tool:disabled { opacity:.5; cursor:not-allowed; }
+.bmc .bmc-drafts { flex-wrap:wrap; margin-top:8px; gap:2px 8px; }
+.bmc .bmc-drafts button { padding-inline:3px; font-weight:500; }
+.bmc .bw-goal { margin:12px 0 0; }
+.bmc .bw-mention.bw-goal textarea {
+  border:0; box-shadow:none; background:transparent; color:var(--x-ink); padding:1px 0;
+  font-size:16px; line-height:24px; min-height:50px; max-height:40dvh; border-radius:0;
+}
+.bmc:has(.bw-goal textarea:focus) {
+  border-color:color-mix(in srgb, var(--x-brand) 48%, var(--x-line-2));
+  box-shadow:0 0 0 2px var(--x-brand-soft);
+}
+.bmc .bx-examples { margin:0; gap:0 14px; font-size:12px; }
+.bmc .bx-examples .bx-ex { min-height:28px; text-decoration:none; color:var(--x-ink-2); }
+.bmc .bx-examples .bx-ex:hover { color:var(--x-brand); }
+.bmc .bmg-setup, .bmc .bx-ws { margin-top:8px; }
+.bmc .bmg-setup { gap:6px 12px; }
+.bmc .bmg-leader { max-width:310px; }
+.bmc .bmc-model { min-width:0; max-width:32%; }
+.bmc .bmg-public { margin-left:auto; max-width:330px; }
+.bmc .bmc-search-off { display:none; }
+.bmc .bmg-setup :is(.dsx-field-select, input), .bmc .bmc-executor .dsx-field-select {
+  border-radius:8px; box-shadow:none; min-height:34px; font-size:13px; border-color:var(--x-line);
+}
+.bmc .bmg-options, .bmc .bx-composer-foot, .bmc .bmc-materials {
+  border-top:1px solid var(--x-line); margin-top:10px; padding-top:9px;
+}
+.bmc .bmg-options { display:flex; flex-wrap:wrap; align-items:center; gap:8px 18px; }
+.bmc .bmg-options .bx-auto { min-width:0; color:var(--x-ink-2); font-size:13px; }
+.bmc .bmg-options .bx-auto button { flex:none; }
+.bmc .bmg-options small { flex-basis:100%; font-size:12px; }
+.bmc .bmg-options .bmc-executor { flex:1 1 240px; max-width:310px; gap:8px; flex-wrap:nowrap; }
+.bmc .bmc-executor > span { flex:none; }
+.bmc .bx-composer-foot { gap:4px; }
+.bmc .bmc-tool, .bmc .cc-chip.cc-effort { padding:6px 8px; min-height:34px; }
+.bmc .cc-chip.cc-effort { color:var(--x-ink-2); border:0; background:transparent; }
+.bmc .cc-chip.cc-effort:hover { background:var(--x-wash); }
+.bmc .bx-composer-foot > .dsx-btn { min-height:36px; border-radius:9px; }
+.bmc .bmc-source, .bmc .bmc-file {
+  display:flex; gap:8px; align-items:baseline; color:var(--x-ink); font-size:13px; line-height:1.5;
+}
+.bmc .bmc-source details, .bmc .bmc-file > span { min-width:0; flex:1; }
+.bmc .bmc-source summary { cursor:pointer; padding:6px 0; }
+.bmc .bmc-source pre {
+  font:inherit; margin:0 0 6px; padding:8px 10px; background:var(--x-wash); border-radius:7px;
+  white-space:pre-wrap; overflow-wrap:anywhere; max-height:28dvh; overflow:auto;
+}
+.bmc .bmc-source a, .bmc .bmc-file small { color:var(--x-ink-2); font-size:12px; max-width:48%; }
+.bmc .bmc-source > svg, .bmc .bmc-file > svg { transform:translateY(3px); color:var(--x-ink-3); flex:none; }
+.bmc .bmc-source-remove { display:inline-grid; place-items:center; flex:none; min-width:32px; }
+.bmc .bmc-truncated { color:var(--x-warn); }
+
+@container mission-editor (max-width:660px) {
+  .bmc .bmc-head { gap:6px; }
+  .bmc .bmc-hint { order:1; flex-basis:100%; }
+  .bmc .bmc-model { max-width:100%; }
+  .bmc .bmg-leader, .bmc .bmg-public { max-width:none; }
+  .bmc .bmc-tool { min-width:36px; min-height:36px; }
+  .bmc .bmc-tool span { display:none; }
+  .bmc .bmg-public input, .bmc .bx-ws input { font-size:16px; }
+  .bmc .bmg-public input::placeholder { font-size:13px; }
+  .bmc .bx-composer-foot { gap:3px; }
+  .bmc .bx-composer-foot > .dsx-btn { padding-inline:10px; }
+}
+@container mission-editor (max-width:380px) {
+  .bmc .bmc-modes button { min-height:32px; padding-inline:6px; }
+  .bmc .bmc-head > .dsx-btn { padding-inline:7px; font-size:12px; }
+  .bmc .bmc-model { flex-basis:100%; }
+  .bmc .bx-examples { gap:0 10px; }
+  .bmc .cc-chip.cc-effort { font-size:12px; gap:3px; padding-inline:3px; }
+  .bmc .cc-chip.cc-effort svg:first-child { display:none; }
+  .bmc .bmg-setup { gap:4px; }
+}
+@container mission-editor (max-width:520px) {
+  .bmc .bmg-setup:has(.bmc-search-off) .bmg-leader { flex-basis:100%; }
+  .bmc .bmg-setup:has(.bmc-search-off) .bmc-model { flex:0 1 auto; }
+  .bmc .bmg-public:has(.bmc-search-off) { flex:0 0 auto; margin-left:0; }
+  .bmc .bmg-public:has(.bmc-search-off) :is(svg,input) { display:none; }
+  .bmc .bmc-search-off { display:block; color:var(--x-ink-3); font-size:12px; line-height:1.55; }
+}
+@container mission-editor (max-width:308px) {
+  .bmc .bmc-modes svg, .bmc .bmc-head > .dsx-btn svg { display:none; }
+  .bmc .bx-composer-foot > .dsx-btn { flex-basis:100%; margin-top:3px; }
+  .bmc .bmc-tool span { display:inline; }
+  .bmc .bmc-tool:not(.bmg-options-trigger) span { display:none; }
+  .bmc .bmc-tool { padding-inline:4px; }
+  .bmc .bx-examples > span { display:none; }
+}
+@media (max-width:680px) {
+  .bx-composer.bmc { padding:10px 12px; }
+}

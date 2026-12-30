@@ -21,6 +21,7 @@ import { HistoryPanel, type HistoryRow } from "../../../components/ReportHistory
 import { stepProgress, taskStatus } from "../../../lib/reportHistory";
 import { ALL_SOURCES, allSourcesChoice } from "../../../lib/sourceScope";
 import { getDataSource } from "../../../lib/dataSource";
+import { useSpriteHistoryOption } from "../../../lib/spriteHistory";
 
 const MODES: { value: DiscoverMode; label: string; ph: string }[] = [
   { value: "name", label: "品类词", ph: "比如 silicone baking mat、yoga mat" },
@@ -80,6 +81,7 @@ export default function SelectionPanel() {
   const [keyword, setKeyword] = useState("");
   const [agent, setAgent] = useState("");              // 写解读的智能体；"" = 跟随全局
   const [sourcePick, setSourcePick] = useState(()=>getDataSource()==="web:sellersprite"?"web:sellersprite":"");
+  const history = useSpriteHistoryOption();
   // 勾上的附加项（这家登记的、要额外花钱的数据，cfg.options）；换数据源清空 —— 附加项是各家自己的
   const [opts, setOpts] = useState<string[]>([]);
   const agentOpts = useInsightOptions();
@@ -165,6 +167,7 @@ export default function SelectionPanel() {
   };
 
   const find = async () => {
+    if (history && fromWeb) return;
     setFindErr("");
     if (mode !== "filter" && !query.trim()) { setFindErr(mode === "asin" ? "先输入 ASIN" : "先输入要找的品类"); return; }
     if (mode === "filter" && Object.keys(activeFilters()).length === 0) { setFindErr("选一个预设，或至少填一个条件"); return; }
@@ -277,6 +280,7 @@ export default function SelectionPanel() {
       {noSource && (
         <Notice tone="warn" action={<Link className="dsx-btn secondary sm" to="/hub-settings">去配置</Link>}>
           可在本机数据仓登录卖家精灵，或在系统配置接入 Sorftime、Helium 10 或西柚。
+          {history && <Link to={history.value}>{history.label} · {history.sub}</Link>}
         </Notice>
       )}
 
@@ -317,7 +321,7 @@ export default function SelectionPanel() {
                      onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !finding) find(); }}
                      maxLength={mode === "asin" ? 10 : 120} />
               {mode === "top" && <PagesPick pages={pages} setPages={setPages} />}
-              <Button kind="primary" icon="search" onClick={find} disabled={finding || !cfg}>{finding ? "查找中…" : "找机会"}</Button>
+              <Button kind="primary" icon="search" onClick={find} disabled={finding || !cfg || (!!history && fromWeb)}>{finding ? "查找中…" : "找机会"}</Button>
             </div>
           ) : (
             <>

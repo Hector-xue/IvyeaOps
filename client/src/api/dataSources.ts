@@ -51,7 +51,8 @@ export type TestResult = {
 
 export async function listDataSources(): Promise<{
   sources: CustomDataSource[];
-  member_views?: {id:string;name:string;on_demand?:boolean;direct?:boolean}[];
+  member_views?: {id:string;name:string;on_demand?:boolean;direct?:boolean;history_only?:boolean;
+    history_reason?:HistoryReason;requires_login?:boolean}[];
   capabilities: string[];
   surfaces: string[];
   surface_requires: Record<string, string[]>;
@@ -268,6 +269,7 @@ export type MarketPanel = {
   coverage?:{pages:number; scanned:number; available:number; positions?:number; missing?:number[]; changing?:boolean};
 };
 export type WebRefresh = MarketPanel & {
+  history_only?: boolean;
   scope:WebRefreshScope; site:string; rev:string; enabled:boolean; clock:string; zone:string; due:number;
   status:"idle"|"queued"|"running"|"done"|"partial"|"failed"|"stopped"; updated?:number;
   total?:number; done?:number; failed?:number; detail?:string;

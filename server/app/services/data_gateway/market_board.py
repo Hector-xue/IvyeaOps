@@ -45,7 +45,8 @@ def choose(rev, site, query, path):
     if not pair or path not in {c["path"] for c in pair[0]["choices"]}:
         raise ServiceError(409, "当前站点的类目候选已变化，请刷新")
     with state.db(True) as c:
-        if member._get(c, member.SPRITE)["rev"] != rev:
+        grant = member._get(c, member.SPRITE)
+        if not grant["enabled"] or grant["node"] != member.BUILTIN or grant["rev"] != rev:
             raise ServiceError(409, "账号已更换，请刷新页面")
         if c.execute("SELECT 1 FROM web_refresh WHERE rev=? AND site=? AND scope='market' AND status IN ('running','queued')",
                      (rev, site)).fetchone():
@@ -148,9 +149,14 @@ def snapshot(result, query, saved):
     if not query or not warehouse.enabled():
         return
     result["query"] = query
-    key = cache.address(member.SPRITE, rev, routing.KEYWORD, query, site)[0]
-    volumes = {_day(stamp): _volume(data["data"]) for data, stamp in store.observations(key, days=365)}
-    terms = store.observations(address(rev, site, query)[0], days=365)
+    def observations(addr):
+        if result.get("history_only"):
+            return cache.saved_sprite(addr, rev, series=True)
+        return store.observations(addr[0], days=365)
+
+    key = cache.address(member.SPRITE, rev, routing.KEYWORD, query, site)
+    volumes = {_day(stamp): _volume(data["data"]) for data, stamp in observations(key)}
+    terms = observations(address(rev, site, query))
     groups = _groups(rev, site)
     path = ""
     if terms:
@@ -158,16 +164,16 @@ def snapshot(result, query, saved):
         path = _path(rev, site, query, batch)
         result["choices"] = batch["choices"]
         result["exact"] = _panel(terms, groups, volumes, path, keyword=True)
-        if not _fresh(rev, site, query):
+        if not result.get("history_only") and not _fresh(rev, site, query):
             result["expired"] = True
-    history = store.observations(address(rev, site, path, True)[0], days=365) if path else []
+    history = observations(address(rev, site, path, True)) if path else []
     result.update(_panel(history, groups, volumes, path))
     if path:
         result["node_path"] = path
         result["node_id"] = path.split(":")[-1]
         name = next((c["name"] for c in batch["choices"] if c["path"] == path), "")
         result["category_name"] = name or next((r["category_name"] for r in result.get("sample", [])), "")
-        if history and not _fresh(rev, site, path, True):
+        if history and not result.get("history_only") and not _fresh(rev, site, path, True):
             result["expired"] = True
 
 

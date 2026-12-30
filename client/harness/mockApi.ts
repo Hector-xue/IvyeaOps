@@ -2,7 +2,7 @@ import { mockAgents } from "./mockAgents";
 import { digitalMock, employeeHistory, sampleSpec } from "./mockDigital";
 import { memberViews, mockGateway } from "./mockGateway";
 import { mockAds, mockCommerce } from "./mockCommerce";
-import { deskMock } from "./mockDesk";
+import { deskMock, phoneMock } from "./mockDesk";
 // 验证台的假后端。
 //
 // ── 为什么要有这个东西 ────────────────────────────────────────────────────
@@ -889,7 +889,10 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     ? { needs_setup: true, setup_done: false,
         checks: { password_set: true, any_agent_found: true, agents: { "ivyea-agent": true }, image_set: false } }
     : { needs_setup: false, checks: {} })],
-  ["/setup/update-info", {
+  ["/setup/update-info", () => location.search.includes("longVersion=1") ? {
+    current: "1.14.2+dsh.37c3f689", latest: "", update_available: false,
+    release_url: "", platform_update_supported: true, detail: "",
+  } : {
     current: "1.6.1", latest: "1.7.0", update_available: true,
     release_url: "", platform_update_supported: true, detail: "发现新版本 1.7.0",
   }],
@@ -2382,14 +2385,15 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   ["/ivyea-agent/console/agent", () => {
     const cur = GA_VIEW().items.find((r) => r.selected)!;
     const model = GA.models[cur.id] || String(cur.model || "");
+    const codexDefault = location.search.includes("wideModel=1") ? "gpt-6.3-astra" : "demo-main";
     return { agent: cur.id, label: cur.label, chip: model || cur.label, display: model ? `${cur.label} · ${model}` : cur.label,
              tuning: cur.id === "codex" ? {
-               levels: ["low","medium","high","xhigh","max"], current:"demo-main", default_effort:"max",
-               models: {"demo-main":["low","medium","high","xhigh","max"],"demo-fast":["low","medium"],"demo-fixed":[]},
+               levels: ["low","medium","high","xhigh","max"], current:codexDefault, default_effort:"max",
+               models: {[codexDefault]:["low","medium","high","xhigh","max"],"demo-fast":["low","medium"],"demo-fixed":[]},
              } : {levels: [], current: model, default_effort:"", models:{}},
              per_turn_model: !!cur.capabilities.native_console, ready: cur.ready };
   }],
-  ["/health", { version: "1.6.1" }],
+  ["/health", () => ({ version: location.search.includes("longVersion=1") ? "1.14.2+dsh.37c3f689" : "1.6.1" })],
 ];
 
 const VIDEO_POLLS: Record<string, number> = {};
@@ -2805,6 +2809,7 @@ export function installMockApi(): void {
         : full.startsWith("/lingxing/ads/") ? mockAds(full,body,(config as any).params)
         : /^\/(data-sources\/(gateway|store-preference|health|operations|members|refresh|ad-advice|ad-tasks|lingxing-products|lingxing-reports|lingxing-boards|shop-bridge|warehouse|helium10|oauth\/start)|data\/)/.test(full) ? mockGateway(full,body,(config as any).params,String(config.method).toLowerCase())
         : full === "/automation/reminders" && post ? AUTO(body)
+        : full.startsWith("/companion/") ? phoneMock(full, String(config.method).toLowerCase())
         : full.startsWith("/desk") ? deskMock(full, String((config as any).method).toLowerCase(), body)
         : full === "/insight/estimate"
         ? { estimate: (INS_DONE.find((j) => j.kind === body.kind) || INS_DONE[0]).estimate }
@@ -3017,6 +3022,12 @@ export function installMockApi(): void {
       const params = (config as any).params;
       const url = full + (params ? "?" + new URLSearchParams(Object.entries(params)
         .filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => [k, String(v)])).toString() : "");
+      const state = window as any;
+      const thread = await state.__threadSnapshot?.(full, params || {}, config);
+      if (thread) return { data: thread, status: 200, statusText: "OK", headers: {}, config } as never;
+      if (state.__studioEmpty && full === "/bots/missions") return { data: { items: [] }, status: 200, headers: {}, config } as never;
+      if (state.__studioDelay && full === "/bots/missions/" + state.__studioDelay) await new Promise(r => setTimeout(r, 1350));
+      if (state.__studioFail && full === "/bots/missions/" + state.__studioFail) throw new Error("模拟工作单读取失败");
       return { data: botsMock(url, String((config as any).method || "get").toLowerCase(), body),
                status: 200, statusText: "OK", headers: {}, config } as never;
     }

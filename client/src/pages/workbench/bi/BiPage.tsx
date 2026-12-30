@@ -1,4 +1,5 @@
 import "./history.css";
+import { ReportWarnings, ReportNotice, RestoreWarnings, useWarning } from "../home/ReportWarnings";
 import StoreSource, { useStoreSource, StoreSourceError } from "../home/StoreSource";
 import WarehouseStore from "../home/WarehouseStore";
 import WarehouseRefresh from "../home/WarehouseRefresh";
@@ -107,11 +108,14 @@ type DashboardProps = {
 };
 
 function HistoryStatus({reason}:{reason?:HistoryReason}) {
+  const {hidden, close} = useWarning(["history", reason]);
+  if (hidden) return null;
   return <span className="bi-history-status" role="status"
-    title="同步已暂停，仍可按日期和店铺查询已保存的数据。">领星{historyLabel(reason)}</span>;
+    title="同步已暂停，仍可按日期和店铺查询已保存的数据。">{close}领星{historyLabel(reason)}</span>;
 }
 
 function Dashboard({offline,historyReason,revision,checkAccount}: DashboardProps) {
+  const {username} = useAuth();
   const [status, setStatus] = useState<BiStatus | null>(null);
   const [statusErr, setStatusErr] = useState("");
   const statusSeq=useRef(0);
@@ -146,7 +150,7 @@ function Dashboard({offline,historyReason,revision,checkAccount}: DashboardProps
 
   if (!status) return <div className="bi-page dsx-enter">
     <PageHeader title="经营分析" actions={<StoreSource web={!!revision}/>}/>
-    {offline && <div className="bi-evidence"><HistoryStatus reason={historyReason}/></div>}
+    {offline && statusErr && <div className="bi-evidence"><HistoryStatus reason={historyReason}/></div>}
     {statusErr ? <Notice tone="bad">{statusErr} {!revision && statusErr.includes("归属") && <>
       旧库请先保留副本，由管理员离线核对来源和店铺。<Link to="/store?panel=config">核对领星授权</Link>后重新同步。
     </>} <Button onClick={()=>void loadStatus()}>重试</Button></Notice> : <Skeleton rows={4}/>}
@@ -155,8 +159,12 @@ function Dashboard({offline,historyReason,revision,checkAccount}: DashboardProps
   const account = revision || status.account_id;
   const prefsKey = status.actor_id && account ?
     LS + JSON.stringify([status.actor_id, revision ? "web" : "api", account]) : "";
-  return <Report key={prefsKey} {...{prefsKey, offline, historyReason, revision, checkAccount, status, loadStatus}} />;
+  return <ReportWarnings scope={["bi", username, revision ? "web" : "api", account || ""]}>
+    <Report key={prefsKey} {...{prefsKey, offline, historyReason, revision, checkAccount, status, loadStatus}} />
+  </ReportWarnings>;
 }
+
+type RenderReport = (overview: BiOverview | null, body?: React.ReactNode) => JSX.Element;
 
 function Report({prefsKey, offline, historyReason, revision, checkAccount, status, loadStatus}: DashboardProps & {
   prefsKey:string; status:BiStatus; loadStatus:()=>Promise<void>;
@@ -226,6 +234,48 @@ function Report({prefsKey, offline, historyReason, revision, checkAccount, statu
   const webRefresh=!offline && expected>0 && r.end<=today && expected*(compare?2:1)<=60 && revision && <WarehouseRefresh key={revision+period} scope="performance" revision={revision}
     period={period} reload={()=>{void loadStatus();void checkAccount?.();setDataTick(n=>n+1);}}/>;
 
+  // 仓内有记录的日期和当前筛选的完整日可能不同。只有两者一致才合并提示。
+  const render: RenderReport = (ov, body) => {
+    const partial = ov && !noSnapshot(ov) && (ov.complete_days !== ov.days || (ov.quality && ov.quality !== "complete")) ? ov : null;
+    const lastRead = partial ? Math.max(0, ...partial.series.map(day => day.fetched || 0)) : 0;
+    const sameCoverage = partial && partial.complete_days === confirmed && partial.days === expected &&
+      partial.series.every(day => day.complete === (covered.includes(day.day) && !pending.has(day.day)));
+    return <>
+      <div className="bi-evidence">
+        {offline ? <HistoryStatus reason={historyReason}/> :
+          <span>本机数据仓 · {revision?"网页授权 · 会话待验证":"领星 API"}</span>}
+        <RestoreWarnings/>
+        {!revision ? <SyncMeta status={status}/> : !sameCoverage &&
+          <span>{partial && "仓内"}已确认 {confirmed}/{expected} 天</span>}
+        {!!spans.length && <details className="bi-warehouse-dates">
+          <summary>仓内日期</summary>
+          <span>{spans.map(s=>s.first).sort()[0]} 至 {spans.map(s=>s.last).sort().at(-1)}</span>
+        </details>}
+        <span className="bi-period">{r.start} 至 {r.end} · 含首尾{days.length>1?" · 跨时区按共同业务日":""}</span>
+        {fetched > 0 && fetched !== lastRead && <span>最近成功 {new Date(fetched*1000).toLocaleString()}</span>}
+        <span className="bi-money-info">
+          {currency?<><span>ECB 历史参考价</span>
+            {!offline && <button className="dsx-btn sm" disabled={rateMsg==="更新中"} onClick={async()=>{
+              setRateMsg("更新中");
+              try{const v=await updateRates();setRateMsg("报价至 "+v.through);setDataTick(n=>n+1);}
+              catch(e){setRateMsg(errText(e,"汇率更新失败"));}
+            }}>更新汇率</button>}<span role="status">{rateMsg}</span></>:<span>原报表 {original||"币种待核实"}</span>}
+          <InfoTip>同一期间按报表币种分别查看。折算优先取业务日，休市最多回溯四天。汇率仅供分析。页面金额按币种舍入，JPY 显示整数，其余可选币种保留两位小数。CSV 保留按显示精度舍入前的计算值。不同站点的日期按各店当地日历计算，跨店以最晚结束的站点为准。</InfoTip>
+        </span>
+        {revision&&!webRefresh&&!offline&&<Link to="/warehouse?tab=records">分批回补</Link>}
+        {partial && <CoverageWarning ov={partial} fetched={lastRead}/>}
+      </div>
+      {(status.progress?.last_error || status.coverage.last_error?.error) &&
+        <Notice tone="bad">{status.progress?.last_error ? "最近一次同步失败 · " + status.progress.last_error :
+          status.coverage.last_error?.day + " 同步失败 · " + status.coverage.last_error?.error}</Notice>}
+      <div className="dsx-stack dsx-enter">
+        {ov && <Coverage ov={ov}/>}
+        {body}
+      </div>
+    </>;
+  };
+  const tabProps = { render, offline, filter, tick: dataTick };
+
   return (
     <div className="bi-page dsx-enter">
       <PageHeader<Tab>
@@ -256,43 +306,20 @@ function Report({prefsKey, offline, historyReason, revision, checkAccount, statu
 
       {/* 页头一行吸顶，其余整页滚（ds-craft §2 / §39） */}
       <div className="bi-scroll">
-      <div className="bi-evidence">
-        {offline ? <HistoryStatus reason={historyReason}/> :
-          <span>本机数据仓 · {revision?"网页授权 · 会话待验证":"领星 API"}</span>}
-        {revision?<span>已确认 {confirmed}/{expected} 天</span>:<SyncMeta status={status}/>}
-        <span>{r.start} 至 {r.end} · 含首尾{days.length>1?" · 跨时区按共同业务日":""}</span>
-        {!!spans.length && <span>仓内 {spans.map(s=>s.first).sort()[0]} 至 {spans.map(s=>s.last).sort().at(-1)}</span>}
-        {fetched>0 && <span>最近成功 {new Date(fetched*1000).toLocaleString()}</span>}
-        {currency?<><span>ECB 历史参考价</span>
-          {!offline && <button className="dsx-btn sm" disabled={rateMsg==="更新中"} onClick={async()=>{
-            setRateMsg("更新中");
-            try{const v=await updateRates();setRateMsg("报价至 "+v.through);setDataTick(n=>n+1);}
-            catch(e){setRateMsg(errText(e,"汇率更新失败"));}
-          }}>更新汇率</button>}<span role="status">{rateMsg}</span></>:<span>原报表 {original||"币种待核实"}</span>}
-        <InfoTip>同一期间按报表币种分别查看。折算优先取业务日，休市最多回溯四天。汇率仅供分析。页面金额按币种舍入，JPY 显示整数，其余可选币种保留两位小数。CSV 保留按显示精度舍入前的计算值。不同站点的日期按各店当地日历计算，跨店以最晚结束的站点为准。</InfoTip>
-        {revision&&!webRefresh&&!offline&&<Link to="/warehouse?tab=records">分批回补</Link>}
-      </div>
-      {(status.progress?.last_error || status.coverage.last_error?.error) &&
-        <Notice tone="bad">{status.progress?.last_error ? "最近一次同步失败 · " + status.progress.last_error :
-          status.coverage.last_error?.day + " 同步失败 · " + status.coverage.last_error?.error}</Notice>}
-      {expected<1||expected>366||r.end>today ? <Notice tone="warn">请选取截至业务今日的 1 至 366 天。</Notice> : unavailable ? (
-        <Notice tone="warn">原筛选包含当前不可用的店铺，已暂停查询。
-          <Button onClick={()=>setSids([])}>查看当前全部店铺</Button>
-        </Notice>
-      ) : revision && !covered.length ? (
-        <Card><EmptyState icon="bi" title="所选日期暂无产品表现"
-          desc={offline?"请在本机已保存的日期范围内查询。":"此期间尚无可核对的本地日表。请确认账号及采集范围，缺失日期可分批回补。"}/></Card>
-      ) : status && !hasData && !revision ? (
-        <Onboarding status={status} onEnable={async () => { await biSync(true); await loadStatus(); }} />
-      ) : status && (
-        <div className="dsx-stack dsx-enter" key={tab}>
-          {tab === "overview" && <OverviewTab offline={offline} filter={filter} tick={dataTick} />}
-          {tab === "sales" && <FocusTab offline={offline} filter={filter} tick={dataTick} focus="sales" />}
-          {tab === "ads" && <FocusTab offline={offline} filter={filter} tick={dataTick} focus="ads" />}
-          {tab === "profit" && <FocusTab offline={offline} filter={filter} tick={dataTick} focus="profit" />}
-          {tab === "detail" && <DetailTab offline={offline} filter={filter} tick={dataTick} />}
-        </div>
-      )}
+        {expected<1||expected>366||r.end>today ? render(null,
+          <Notice tone="warn">请选取截至业务今日的 1 至 366 天。</Notice>
+        ) : unavailable ? render(null,
+          <Notice tone="warn">原筛选包含当前不可用的店铺，已暂停查询。
+            <Button onClick={()=>setSids([])}>查看当前全部店铺</Button>
+          </Notice>
+        ) : revision && !covered.length ? render(null,
+          <Card><EmptyState icon="bi" title="所选日期暂无产品表现"
+            desc={offline?"请在本机已保存的日期范围内查询。":"此期间尚无可核对的本地日表。请确认账号及采集范围，缺失日期可分批回补。"}/></Card>
+        ) : !hasData && !revision ? render(null,
+          <Onboarding status={status} onEnable={async () => { await biSync(true); await loadStatus(); }} />
+        ) : tab === "overview" ? <OverviewTab {...tabProps}/>
+          : tab === "detail" ? <DetailTab {...tabProps}/>
+          : <FocusTab key={tab} {...tabProps} focus={tab}/>}
       </div>
     </div>
   );
@@ -407,13 +434,38 @@ function noSnapshot(ov:BiOverview) {
     (!ov.quality && ov.complete_days===0 && !ov.series.some(d=>d.synced_stores));
 }
 
+function CoverageWarning({ov, fetched}: {ov: BiOverview; fetched: number}) {
+  const pending = ov.series.filter(d => d.quality === "unconfirmed" || d.quality === "provisional");
+  const lastRead = new Date(fetched * 1000);
+  const states: Record<string, string> = {
+    failed: "采集失败", partial: "不完整", stale: "旧快照", provisional: "当日未结束", unconfirmed: "待确认",
+  };
+  const gaps = ov.series.filter(d => !d.complete);
+  const state = ["coverage", ov.start, ov.end, ov.quality, ov.complete_days, ov.days,
+    gaps.map(d => [d.day, d.quality])];
+  const { hidden, close } = useWarning(state);
+  if (hidden) return <span>已确认 {ov.complete_days}/{ov.days} 天</span>;
+  return <Notice tone="warn">
+    {close}
+    <div className="bi-coverage">
+      <span><strong>已确认 {ov.complete_days}/{ov.days} 天</strong>。仅计已取回的记录，<span className="bi-pause">暂停环比和归因。</span>
+        {pending.length > 0 && "当日暂估或跨日待确认 " + pending.map(d => d.day).join("、") + "。"}
+        {ov.quality === "stale" && "最近刷新失败，展示旧快照。"}
+      </span>
+      {fetched > 0 && Number.isFinite(lastRead.getTime()) &&
+        <time dateTime={lastRead.toISOString()}>最近读取 {lastRead.toLocaleString()}</time>}
+      {gaps.length > 0 && <details className="bi-gap-dates">
+        <summary>核对未完整日期</summary>
+        {gaps.map(d => <div key={d.day}>{d.day} · {states[d.quality || ""] || "未采集"}</div>)}
+      </details>}
+      <Link to="/warehouse?tab=health">查看数据健康</Link>
+    </div>
+  </Notice>;
+}
+
 function Coverage({ov}:{ov:BiOverview}) {
   if(noSnapshot(ov))return <Card><EmptyState icon="bi" title={ov.quality==="failed"?"获取失败":"待获取经营数据"}
     desc={ov.start+" 至 "+ov.end+" 暂无可核对的日表。请点刷新重试。"}/></Card>;
-  const pending=ov.series.filter(d=>d.quality==="unconfirmed"||d.quality==="provisional");
-  const fetched=Math.max(0,...ov.series.map(d=>d.fetched||0));
-  const lastRead = new Date(fetched * 1000);
-  const incomplete=ov.complete_days!==ov.days || (ov.quality && ov.quality!=="complete");
   const missing=ov.missing_fields ?? ov.totals.missing_fields ?? [];
   const labels:Record<string,string> = {
     net_amount:"净销售额", b2b_amount:"B2B 销售额", promotion_amount:"促销销售额",
@@ -423,25 +475,13 @@ function Coverage({ov}:{ov:BiOverview}) {
   };
   const gaps = missing.map(k=>M[k]?.label || labels[k] || k);
   return <>
-    {ov.source_warning && <Notice tone="warn">{ov.source_warning}</Notice>}
-    {incomplete && <Notice tone="warn">
-      <div className="bi-coverage">
-        <span>已确认 {ov.complete_days}/{ov.days} 天，以下合计仅含已取回的记录，暂停环比和归因。
-          {pending.length>0 && "当日暂估或跨日待确认 "+pending.map(d=>d.day).join("、")+"。"}
-          {ov.quality==="stale"&&"最近刷新失败，展示旧快照。"}
-        </span>
-        {fetched > 0 && Number.isFinite(lastRead.getTime()) &&
-          <time dateTime={lastRead.toISOString()}>最近读取 {lastRead.toLocaleString()}</time>}
-        <Link to="/warehouse?tab=health">查看数据健康</Link>
-      </div>
-    </Notice>}
+    {ov.source_warning && <ReportNotice state={["source", ov.source_warning]}>{ov.source_warning}</ReportNotice>}
     {ov.fx && <details className="bi-fx"><summary>ECB 参考汇率 · {ov.fx.target} · 含所选对比期 · 缺失 {ov.fx.missing} 项</summary>
       {ov.fx.quotes.map(x=><div key={x.day+x.original}>{x.day} · {x.original} → {ov.fx?.target} · {x.rate?Number(x.rate).toPrecision(8)+"（"+x.rate_day+"）":"缺少汇率"}</div>)}</details>}
-    {!!ov.fx?.missing && <Notice tone="warn">缺少历史汇率，相关金额和比率不显示。可更新汇率或切回原币。</Notice>}
-    {incomplete && <details><summary>核对未完整日期</summary>{ov.series.filter(d=>!d.complete).map(d=><div key={d.day}>{d.day} · {({failed:"采集失败",partial:"不完整",stale:"旧快照",provisional:"当日未结束",unconfirmed:"待确认"} as Record<string,string>)[d.quality||""]||"未采集"}</div>)}</details>}
-    {!ov.currency && <Notice tone="warn">报表币种待核实，金额不可用于经营判断。</Notice>}
+    {!!ov.fx?.missing && <ReportNotice state={["fx", ov.fx?.target, ov.fx?.missing]}>缺少历史汇率，相关金额和比率不显示。可更新汇率或切回原币。</ReportNotice>}
+    {!ov.currency && <ReportNotice state={["currency"]}>报表币种待核实，金额不可用于经营判断。</ReportNotice>}
     {(gaps.length>0 || ov.metric_quality==="partial" || ov.metric_quality==="missing") &&
-      <Notice tone="warn">字段不全{gaps.length>0 && " · "+gaps.join("、")}。缺项和无法计算的指标显示为 —，请核对原报表。</Notice>}
+      <ReportNotice state={["fields", ov.metric_quality, gaps]}>字段不全{gaps.length>0 && " · "+gaps.join("、")}。缺项和无法计算的指标显示为 —，请核对原报表。</ReportNotice>}
   </>;
 }
 
@@ -461,16 +501,16 @@ const OVERVIEW_KPIS: MetricGroup[] = [
   { label: "广告与利润", defs: [M.spend, M.tacos, M.predict_gross_profit, M.margin] },
 ];
 
-function OverviewTab({ filter, tick, offline }: { offline?:boolean; filter: BiFilter; tick: number }) {
+type TabProps = { render: RenderReport; offline?: boolean; filter: BiFilter; tick: number };
+
+function OverviewTab({ filter, tick, offline, render }: TabProps) {
   const { data: ov, err, loading } = useLoad(() => biOverview(filter), [filter, tick]);
-  if (err) return <Notice tone="bad">{err}</Notice>;
-  if (loading && !ov) return <LoadingBoard />;
-  if (!ov) return null;
-  if(noSnapshot(ov))return <Coverage ov={ov}/>;
+  if (err) return render(null, <Notice tone="bad">{err}</Notice>);
+  if (!ov) return render(null, loading && <LoadingBoard/>);
+  if (noSnapshot(ov)) return render(ov);
   const cur = ov.currency;
-  return (
+  return render(ov,
     <>
-      <Coverage ov={ov}/>
       <OverviewHero ov={ov} />
       <BiMetricBoard groups={OVERVIEW_KPIS} cur={ov.totals} prev={ov.prev?.totals} series={ov.series}
                      prevSeries={ov.prev?.series} currency={cur} footnote={<Incomplete ov={ov} />} />
@@ -613,7 +653,7 @@ function useBiSort(overview: BiOverview | null, defaultSort: string, defaultDesc
   return { sort, desc, onSort };
 }
 
-function FocusTab({ filter, tick, focus, offline }: { offline?:boolean; filter: BiFilter; tick: number; focus: "sales" | "ads" | "profit" }) {
+function FocusTab({ filter, tick, focus, offline, render }: TabProps & { focus: "sales" | "ads" | "profit" }) {
   const cfg = FOCUS[focus];
   const ov = useLoad(() => biOverview(filter), [filter, tick]);
   const { sort, desc, onSort } = useBiSort(ov.data, cfg.sort, cfg.desc);
@@ -621,14 +661,12 @@ function FocusTab({ filter, tick, focus, offline }: { offline?:boolean; filter: 
   const description = sort === cfg.sort && desc === cfg.desc ? cfg.tableDesc
     : `按${label}从${desc ? "高到低" : "低到高"}`;
   const tb = useLoad(() => biTable(filter, { dim: "asin", sort, desc, limit: 50 }), [filter, tick, sort, desc]);
-  if (ov.err) return <Notice tone="bad">{ov.err}</Notice>;
-  if (ov.loading && !ov.data) return <LoadingBoard />;
-  if (!ov.data) return null;
-  if(noSnapshot(ov.data))return <Coverage ov={ov.data}/>;
+  if (ov.err) return render(null, <Notice tone="bad">{ov.err}</Notice>);
+  if (!ov.data) return render(null, ov.loading && <LoadingBoard/>);
+  if (noSnapshot(ov.data)) return render(ov.data);
   const cur = ov.data.currency;
-  return (
+  return render(ov.data,
     <>
-      <Coverage ov={ov.data}/>
       {focus==="profit" && <Notice tone="neutral">订单毛利按下单时预计，结算毛利按实际结算入账，结算日期可能晚于订单日期。
         <Link to={"/store?tab=profit&source="+(filter.revision?"web":"api")}>查看结算及费用明细</Link></Notice>}
       <BiMetricBoard groups={cfg.kpis} cur={ov.data.totals} prev={ov.data.prev?.totals} series={ov.data.series}
@@ -655,7 +693,7 @@ const DETAIL_COLS: MetricDef[] = [
   M.spend, M.ad_sales_amount, M.acos, M.tacos, M.roas, M.predict_gross_profit, M.margin, M.gross_profit, M.refund_rate,
 ];
 
-function DetailTab({ filter, tick, offline }: { offline?:boolean; filter: BiFilter; tick: number }) {
+function DetailTab({ filter, tick, offline, render }: TabProps) {
   const [dim, setDim] = useState<BiTable["dim"]>("asin");
   // ASIN 详情页「在经营分析里看」带着 ?q=<ASIN> 进来
   const [params, setParams] = useSearchParams();
@@ -698,12 +736,10 @@ function DetailTab({ filter, tick, offline }: { offline?:boolean; filter: BiFilt
           </span> },
     ] : []),
   ];
-  if(ov.err)return <Notice tone="bad">{ov.err}</Notice>;
-  if(!ov.data)return <LoadingBoard/>;
-  if(noSnapshot(ov.data))return <Coverage ov={ov.data}/>;
-  return (
-    <>
-    <Coverage ov={ov.data}/>
+  if (ov.err) return render(null, <Notice tone="bad">{ov.err}</Notice>);
+  if (!ov.data) return render(null, <LoadingBoard/>);
+  if (noSnapshot(ov.data)) return render(ov.data);
+  return render(ov.data, <>
     {dim !== "store" && <Notice tone="neutral">FBA 可售取筛选范围内最后匹配日的库存快照，早于截止日时标注日期。缺失显示为 —。商品详情按来源和站点分店展示，不继承单店筛选。</Notice>}
     <Card flush title="明细" desc={tb.data ? `共 ${tb.data.total} 行${tb.data.total > tb.data.rows.length ? `，显示前 ${tb.data.rows.length} 行` : ""}` : undefined}
           actions={

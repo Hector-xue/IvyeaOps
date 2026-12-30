@@ -17,11 +17,11 @@ const T0 = now() - 1800;
 const ROSTER = [
   { id: "ops", engine: "ops", label: "IvyeaOps 程序", kind: "program", ready: true, problem: "", caps: {}, primary: false,
     role: "直接调 ops 已有功能取数据：类目、竞品、关键词、店铺报表", enabled: true },
-  { id: "ivyea", engine: "ivyea", label: "IvyeaAgent", kind: "agent", ready: true, problem: "", caps: { text: true, tools: true, vision: true }, primary: true,
+  { id: "ivyea", engine: "ivyea", label: "IvyeaAgent", kind: "agent", ready: true, problem: "", caps: { text: true, isolated_text: true, tools: true, vision: true }, primary: true,
     role: "亚马逊运营分析、报告撰写", enabled: true, model: "deepseek-chat" },
-  { id: "claude", engine: "claude", label: "Claude Code", kind: "agent", ready: true, problem: "", caps: { text: true, tools: true, vision: true }, primary: false,
+  { id: "claude", engine: "claude", label: "Claude Code", kind: "agent", ready: true, problem: "", caps: { text: true, isolated_text: true, tools: true, vision: true }, primary: false,
     role: "写代码、做网页和表格", enabled: true, model: "sonnet" },
-  { id: "codex", engine: "codex", label: "Codex", kind: "agent", ready: true, problem: "", caps: { text: true, tools: true }, primary: false,
+  { id: "codex", engine: "codex", label: "Codex", kind: "agent", ready: true, problem: "", caps: { text: true, isolated_text: true, public_research: true, workspace_write: true, tools: true }, primary: false,
     role: "", enabled: true, model: "gpt-5-codex" },
   { id: "hermes", engine: "hermes", label: "Hermes", kind: "agent", ready: true, problem: "", caps: { text: true, tools: true },
     primary: false, role: "", enabled: true },
@@ -256,6 +256,14 @@ const S: { missions: any[]; events: Record<string, any[]> } = { missions: [], ev
 function reset() {
   seq = 0;
   S.missions = [mkMain(), mkDone(), mkDraft(), mkCode(), mkExtras()];
+  if ((window as any).__longBotHistory) {
+    for (let n = 0; n < 36; ++n) {
+      const sample = mkDone();
+      sample.cards[0].status = "failed";
+      sample.cards[1].status = "skipped";
+      S.missions.push({ ...sample, id: "m10" + String(n).padStart(8, "0"), title: "显卡调研 " + n, updated_at: T0 - 90000 - n });
+    }
+  }
   resetTriggers();
   resetExtras();
   resetPersonas();
@@ -277,7 +285,11 @@ const progress = (m: any) => {
   for (const c of m.cards) p[c.status] += 1;
   return p;
 };
-const view = (m: any) => ({ ...m, progress: progress(m), estimate: m.cards.length * 2, looping: m.status === "running", seq: (S.events[m.id] || []).length });
+const view = (m: any) => {
+  const snapshot = { ...m, progress: progress(m), estimate: m.cards.length * 2, looping: m.status === "running", seq: (S.events[m.id] || []).length };
+  // 模拟 HTTP 的独立快照，撤回排队问题等后续操作不能反过来修改组件已收到的消息。
+  return m.manager ? structuredClone(snapshot) : snapshot;
+};
 /** 「此刻」一行（后端 service._now_line：最近一张在跑的卡的最后一步） */
 const nowLine = (m: any) => {
   for (const c of m.cards) {
@@ -288,7 +300,8 @@ const nowLine = (m: any) => {
   }
   return "";
 };
-const summary = (m: any) => ({ id: m.id, title: m.title, status: m.status, goal: m.goal, progress: progress(m),
+const summary = (m: any) => ({ manager_busy: !!m.manager?.busy,
+  manager_discussion: !!(m.manager && m.status === "draft" && !m.manager.proposal), id: m.id, title: m.title, status: m.status, goal: m.goal, progress: progress(m),
   needs: m.cards.filter((c: any) => c.status === "needs_you").length, created_at: m.created_at, updated_at: m.updated_at, error: m.error, owner: m.owner,
   now: nowLine(m), running: m.cards.filter((c: any) => c.status === "running" || c.status === "review").length,
   workspace: m.workspace ? String(m.workspace).split("/").filter(Boolean).pop() : "" });
@@ -371,6 +384,37 @@ export function botsMock(full: string, method: string, body: any): unknown {
     Object.assign(t, body);
     return { trigger: t };
   }
+  if (parts[1] === "manager" && method === "post") {
+    const proposal = {goal: "核对美国站广告花费", scope: "只分析已上传的报表，不调整出价或预算。",
+      checks: ["按站点和币种分开汇总", "从销售额和花费复算 ACOS，标记分母为零的记录"]};
+    (window as any).__managerBody = body;
+    const g = { public_query: body.public_query, business: body.business,
+      leader_source: body.leader ? "manual" : "global", leader: body.leader || "ivyea", executor: body.executor || "claude", revision: 1, confirmed: 0,
+      messages: [{role: "user", text: body.goal, at: now()}], busy: "处理中", rounds: [], proposal: null };
+    const x: any = { ...mkDraft(), id: "mmanager002", title: proposal.goal, goal: body.goal, manager: g, cards: [] };
+    S.missions.unshift(x);
+    event(x, "开始讨论");
+    S.events[x.id].push({seq:2, ts:now(), kind:"note", stage:"讨论", model:"demo-research-model",
+      effort:"high", bot:g.leader, text:"讨论 · 测试引擎 · demo-research-model · 推理 high"});
+    const respond = () => {
+      Object.assign(g, { proposal, busy: "" });
+      x.cards = [card({ title: "复算广告成本销售比", goal: "按站点复算", accept: proposal.checks, assignee: g.executor })];
+      if ((window as any).__longManagerReply) {
+        Object.assign(g, {proposal:null});
+        x.cards = [];
+        g.messages.push({role:"research", by:"研究未取得资料", text:"HTTP 402，配额不足。", at:now()} as any);
+        g.messages.push({role:"manager", text:"## 核实情况\n公开查询失败。请保留现有配置。\n\n" +
+          "先核实客户端版本和设备支持范围，再对照桌面端的连接状态。\n\n".repeat(24), at:now()});
+      } else {
+        g.messages.push({role: "manager", text: "建议先确认归因窗口。最近几天的订单可能还没计入，直接据此否词会误判。", at: now()});
+      }
+      event(x, "已有初步方案");
+    };
+    // 浏览器测试需要先检查等待状态，避免首次加载页面慢于模拟回复。
+    if ((window as any).__holdManagerReply) window.addEventListener("qa-manager-reply", respond, { once: true });
+    else setTimeout(respond, 1400);
+    return view(x);
+  }
   if (parts[1] !== "missions") return {};
   if (parts.length === 2) {
     if (method === "post") {
@@ -388,6 +432,40 @@ export function botsMock(full: string, method: string, body: any): unknown {
     return view(m);
   }
   const sub = parts[3];
+  if (sub === "manager" && m.manager) {
+    const g = m.manager, c = m.cards[0];
+    const say = (role: string, text: string) => g.messages.push({role, text, at: now()});
+    if (body.action === "enqueue") g.queue = body.text;
+    if (body.action === "dequeue") g.queue = "";
+    if (body.action === "say") {
+      g.revision++;
+      say("user", body.text);
+      say("manager", "已排除最近 7 天。销售额为零的记录单列，保留实际花费。");
+      g.proposal.scope = "仅复核美国站美元报表，排除最近 7 天。";
+    }
+    if (body.action === "confirm") {
+      g.confirmed = g.revision;
+      m.status = c.status = "running";
+      m.live[c.id] = {step: "核对广告花费", text: "按站点汇总"};
+      say("user", "确认执行第 " + g.revision + " 版");
+    }
+    if (body.action === "pause") m.status = "paused";
+    if (body.action === "resume") {
+      m.status = c.status = "done";
+      const result = "广告花费 20 美元，销售额 100 美元，复算 ACOS 为 20%。";
+      const row = {revision: g.revision, card: c.id, by: g.executor, reviewer:g.leader, instruction:c.goal, commands:[]};
+      g.rounds.push({...row, attempt:1, passed:false, reason:"未区分归因窗口", fix:"排除尚未成熟的 7 天数据，重新复算"},
+        {...row, attempt:2, passed:true, reason:"按原始报表复算一致", checks:g.proposal.checks, summary:result});
+      g.proposal.goal = "修复 Bot 短编号解析函数 find_code 的上标数字转换异常，复核广告工作单、卡片定位和排序兼容性，保留原有编号的路由规则和回归测试。";
+      m.title = g.proposal.goal.slice(0, 60);
+      const proof = "已核对 server/app/services/bots/model.py 中的编号路由。最终提交为 aabbccddffeeaabbccddffeeaabbccddffeeaabb。";
+      m.report = {text:result + "\n\n" + proof + "\n\n## 验收依据\n\n- 核对 `campaign_attribution_window_regression_check_us_202612` 的复算结果。", partial:false, at:now()};
+      c.summary = result;
+      say("decision", result);
+    }
+    event(m, body.action);
+    return touch();
+  }
   if (sub === "knowledge") return { ok: true, title: `Bot 工作单：${m.title}` };
   if (sub === "events") {
     const after = Number(q.get("after") || 0);
@@ -460,10 +538,13 @@ export function botsMock(full: string, method: string, body: any): unknown {
       c.needs = null;
       return { n: kids.length, mission: touch() };
     }
-    if (act === "diff") return { git: c.git, diff: DIFF };
+    if (act === "diff") return { git: c.git, diff: DIFF, review_version: 2 };
     if (act === "merge") { c.git.merged = "f00dbabe12"; event(m, "合并进工作区", c.id); return touch(); }
     if (act === "pr") { c.git.pr = "https://github.com/example/demo-repo/pull/7"; return { url: c.git.pr, mission: touch() }; }
     if (act === "comments") {
+      (window as any).__reviewBody = body;
+      if ((window as any).__reviewConflict || body.expected_commit && body.expected_commit !== c.git?.commit)
+        throw new Error("代码版本已更新，请重新核对批注对应的行");
       c.status = "ready";
       c.notes.push({ text: body.comments.map((x: any) => `${x.file}:${x.line} ${x.text}`).join("\n"), at: now() });
       event(m, `你写了 ${body.comments.length} 条意见，发回去改`, c.id);

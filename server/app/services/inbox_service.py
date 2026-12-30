@@ -9,13 +9,14 @@
 * 数据源连不上（这次领星就是）—— 哪儿都不说，面板静静地空着
 * AI 命令行的订阅额度快用完了 —— 服务器监控 → AI 额度
 
-这里只做**聚合与已读**，不复制任何一份数据：每次打开都从各自的真相源现读。
+这里只做聚合、已读和个人提醒，不复制任何一份数据：每次打开都从各自的真相源现读。
 各来源读失败互不影响 —— 收件箱本身不能因为某一路坏了就打不开。
 
-已读状态按用户存在 ``user_data_dir()/inbox_state.json``，只存 id，不存内容。
+已读和忽略状态按用户存在 ``user_data_dir()/inbox_state.json``，只存 id，不存内容。
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 import hashlib
 import json
 import logging
@@ -53,24 +54,32 @@ def _state_path() -> Path:
     return Path(user_data_dir()) / "inbox_state.json"
 
 
-def _read_ids(*, for_update: bool = False) -> List[str]:
+def _read_state(*, for_update: bool = False) -> Dict[str, Any]:
     try:
         data = json.loads(_state_path().read_text("utf-8"))
         ids = data.get("read") if isinstance(data, dict) else None
         if not isinstance(ids, list):
             raise ValueError("已读标记格式错误")
-        return [str(x) for x in ids]
+        ignored = data.get("ignored", [])
+        if not isinstance(ignored, list) or not all(isinstance(x, str) for x in ignored):
+            raise ValueError("忽略标记格式错误")
+        return {**data, "read": [str(x) for x in ids], "ignored": ignored}
     except FileNotFoundError:
-        return []
+        return {"read": [], "ignored": []}
     except (OSError, ValueError) as exc:
         # 展示时容许回退，更新时绝不能把读取失败当作第一条标记。
         if for_update:
             raise ServiceError(503, "无法读取已有的已读状态，未保存更新，请稍后重试") from exc
         logger.warning("收件箱已读状态读取失败，按全部未读处理", exc_info=True)
-        return []
+        return {"read": [], "ignored": []}
 
 
-def mark_read(ids: List[str]) -> int:
+def _read_ids(*, for_update: bool = False) -> List[str]:
+    return _read_state(for_update=for_update)["read"]
+
+
+@contextmanager
+def _update_state():
     p = _state_path()
     # 两个窗口可能同时提交同一收件箱。锁文件不参与原子替换，覆盖整个读改写过程。
     with p.with_suffix(".lock").open("a+b") as lock:
@@ -81,13 +90,51 @@ def mark_read(ids: List[str]) -> int:
         else:
             import fcntl
             fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
-        current = dict.fromkeys(_read_ids(for_update=True))
-        added = dict.fromkeys(i for i in map(str, ids) if i and i not in current)
-        merged = [*current, *added][-_READ_CAP:]
+        state = _read_state(for_update=True)
+        yield state
         tmp = p.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps({"read": merged}, ensure_ascii=False), "utf-8")
+        tmp.write_text(json.dumps(state, ensure_ascii=False), "utf-8")
         tmp.replace(p)
+
+
+def mark_read(ids: List[str]) -> int:
+    with _update_state() as state:
+        current = dict.fromkeys(state["read"])
+        added = dict.fromkeys(i for i in map(str, ids) if i and i not in current)
+        state["read"] = [*current, *added][-_READ_CAP:]
     return len(added)
+
+
+def _reminder_key(owner: str, it: dict) -> str:
+    # 连接探测时间、邮件及桌面确认的倒计时每次刷新都在变。
+    # 同一张 Bot 卡可能再次要求确认，按本次请求的时间和内容区分。
+    event = [it["id"], it["kind"], it["level"], it.get("source"), it.get("title")]
+    if it["kind"] in ("bot", "desk_confirm", "approval", "mail") or it["id"].startswith(("ad-report:", "ad-result:")):
+        event.append(it.get("ts"))
+    if it["kind"] not in ("mail", "desk_confirm"):
+        event.append(it.get("body"))
+    prefix = "conn" if it["id"].startswith("conn:") else "item"
+    return f"{owner}:{prefix}:" + hashlib.sha256(json.dumps(event).encode()).hexdigest()
+
+
+def set_reminders(principal: str, is_admin: bool, keys: List[str], ignored: bool) -> int:
+    # 仅允许修改当前本人能看到的待处理项。绝不向业务来源提交决定。
+    if not principal or not keys:
+        raise ServiceError(422, "请选择要更新的提醒")
+    snapshot = collect(principal, is_admin)
+    visible = {it["reminder_key"] for it in snapshot["items"] + snapshot["ignored"] if it.get("sticky")}
+    if not set(keys) <= visible:
+        raise ServiceError(409, "提醒已变化，请刷新后重试")
+    with _update_state() as state:
+        current = dict.fromkeys(state["ignored"])
+        before = len(current)
+        for key in keys:
+            if ignored:
+                current[key] = None
+            else:
+                current.pop(key, None)
+        state["ignored"] = list(current)[-_READ_CAP:]
+        return abs(len(current) - before)
 
 
 # ── 各来源 ───────────────────────────────────────────────────────────────────
@@ -350,13 +397,29 @@ def collect(principal: str, is_admin: bool) -> Dict[str, Any]:
     run("bots", lambda: _bots(principal, is_admin))
     run("bot_patrol", lambda: _bot_patrol(principal))
 
-    read = set(_read_ids())
+    state = _read_state()
+    owner = hashlib.sha256(json.dumps([principal, is_admin]).encode()).hexdigest()[:24]
+    read, hidden = set(state["read"]), set(state["ignored"])
     for it in items:
         it["read"] = (not it.get("sticky")) and it["id"] in read
+        if it.get("sticky"):
+            it["reminder_key"] = _reminder_key(owner, it)
+    # 连接恢复后，即使下次遇到相同错误也要重新提醒。来源读取失败不当作恢复。
+    if "connections" not in errors:
+        expired = {k for k in hidden if k.startswith(owner + ":conn:")} - {it.get("reminder_key") for it in items}
+        if expired:
+            try:
+                with _update_state() as current:
+                    current["ignored"] = [k for k in current["ignored"] if k not in expired]
+            except (OSError, ServiceError):
+                errors["reminders"] = "连接提醒未能重置"
     level_rank = {"crit": 0, "warn": 1, "info": 2}
     items.sort(key=lambda x: (x["read"], level_rank.get(x["level"], 3), -int(x.get("ts") or 0)))
+    ignored = [it for it in items if it.get("reminder_key") in hidden]
+    items = [it for it in items if it.get("reminder_key") not in hidden]
     return {
         "items": items[:200],
+        "ignored": ignored[:200],
         "unread": sum(1 for x in items if not x["read"]),
         "errors": errors,
     }

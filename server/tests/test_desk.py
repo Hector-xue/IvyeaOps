@@ -54,6 +54,25 @@ def _node_client(token: str) -> TestClient:
 
 # ── 纯函数 ────────────────────────────────────────────────────────────────
 
+
+def test_overview_keeps_pending_task_beyond_recent_page(admin):
+    node_id, node = _add(admin)
+    task = svc.create("desk.ping", {}, node_id=node_id)
+    tid = task["id"]
+    assert node.post("/api/desk-node/poll?wait=0").json()["task"]["id"] == tid
+    url = f"/api/desk-node/tasks/{tid}/report"
+    assert node.post(url, json={"kind": "start"}).status_code == 200
+    cid = node.post(url, json={"kind": "confirm", "body": {"summary": "核对步骤"}}).json()["confirm_id"]
+    for _ in range(32):
+        svc.create("desk.ping", {})
+    data = admin.get("/api/desk").json()
+    assert [c["id"] for c in data["confirms"]] == [cid]
+    assert [t["node_id"] for t in data["tasks"] if t["id"] == tid] == [node_id]
+    assert len(data["tasks"]) == len({t["id"] for t in data["tasks"]}) == 31
+    assert admin.post(f"/api/desk/confirms/{cid}", json={"approve": False}).status_code == 200
+    assert len(admin.get("/api/desk").json()["tasks"]) == 30
+
+
 def test_only_registered_task_types_and_params_get_through():
     out = TT.clean("desk.goal", {"app": "lingxing", "goal": "查 B0TEST 的广告", "shell": "rm -rf /"})
     assert out == {"app": "lingxing", "goal": "查 B0TEST 的广告", "mode": "background", "max_steps": 40}

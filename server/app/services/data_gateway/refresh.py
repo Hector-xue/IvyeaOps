@@ -53,6 +53,16 @@ def _grant(c, source):
 def get(scope, site, query=""):
     source = _scope(scope, site)
     with state.db() as c:
+        if source == member.SPRITE and scope not in sprite_batch.METHODS:
+            cfg = member._get(c, source)
+            if local_history.sprite_available(c, cfg):
+                result = {"scope": scope, "site": site, "rev": cfg["rev"], "history_only": True,
+                          "enabled": False, "clock": "", "zone": "", "status": "stopped", "due": 0}
+                if scope == "market":
+                    saved = c.execute("SELECT query FROM web_market WHERE site=? AND rev=?",
+                                      (site, cfg["rev"])).fetchone()
+                    market_board.snapshot(result, query, saved)
+                return result
         cfg = sprite_batch.grant(c) if scope in sprite_batch.METHODS else _grant(c, source)
         row = c.execute("SELECT * FROM web_refresh WHERE scope=? AND site=? AND rev=?",
                         (scope, site, cfg["rev"])).fetchone()

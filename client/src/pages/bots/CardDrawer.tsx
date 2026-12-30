@@ -19,6 +19,7 @@ import CardShare from "./CardShare";
 import GitPanel from "./GitPanel";
 import { CiFailed, CiLine, LimitWait, PromptReview } from "./NeedsExtra";
 import LivePanel from "./LivePanel";
+import { cardTrace } from "./flow/model";
 import StepList from "./StepList";
 import RacePanel from "./RacePanel";
 import WebLinks from "./WebLinks";
@@ -213,7 +214,7 @@ export default function CardDrawer({ mission, card, roster, events, label, act, 
   const code = mission.codes?.[card.id];
   const [splitting, setSplitting] = useState(false);
   const [splitErr, setSplitErr] = useState("");
-  const canSplit = !card.program && !card.integrator && (card.depth || 0) < 2 && ["ready", "needs_you", "failed"].includes(card.status);
+  const canSplit = !mission.manager && !card.program && !card.integrator && (card.depth || 0) < 2 && ["ready", "needs_you", "failed"].includes(card.status);
   const split = async () => {
     setSplitting(true);
     setSplitErr("");
@@ -242,7 +243,7 @@ export default function CardDrawer({ mission, card, roster, events, label, act, 
           {!card.program && <span>推理 · {effortLabel(card.reasoning_effort || mission.reasoning_effort || "default")}</span>}
           {!card.program && card.goal_mode !== false && <span>目标模式 · 独立验收</span>}
           {card.step_approve && <span>逐步审批</span>}
-          {code && <span className="bx-muted" title="飞书里用 /bot 回 编号 … 处理这张卡">编号 {code}</span>}
+          {code && !mission.manager && <span className="bx-muted" title="飞书里用 /bot 回 编号 … 处理这张卡">编号 {code}</span>}
         </div>
         {(parent || kids.length > 0) && (
           <div className="bx-family">
@@ -251,9 +252,15 @@ export default function CardDrawer({ mission, card, roster, events, label, act, 
           </div>
         )}
 
-        {card.status === "needs_you" && <NeedsBox mission={mission} card={card} roster={roster} act={act} />}
+        {mission.manager && card.needs?.text && <Notice tone="warn">{card.needs.text}</Notice>}
+        {!mission.manager && card.status === "needs_you" && <NeedsBox mission={mission} card={card} roster={roster} act={act} />}
 
-        {running && <LivePanel key={"live-" + card.id} mission={mission} card={card} roster={roster} act={act} />}
+        {running && mission.manager && <section className="bx-sec">
+          <h3>{mission.live[card.id]?.step || card.last_step || st.label}</h3>
+          <StepList steps={cardTrace(mission, card)} live keep={12} />
+          {mission.live[card.id]?.text && <div className="bx-code">{mission.live[card.id].text}</div>}
+        </section>}
+        {running && !mission.manager && <LivePanel key={"live-" + card.id} mission={mission} card={card} roster={roster} act={act} />}
 
         {!running && (card.trace?.length || 0) > 0 && (
           <section className="bx-sec">
@@ -269,14 +276,14 @@ export default function CardDrawer({ mission, card, roster, events, label, act, 
             </h3>
             <div ref={resultRef} className={"bx-result" + (full ? " full" : "") + (clipped ? " clipped" : "")}>
               <MarkdownReport text={card.summary} artifacts /></div>
-            <CardShare mission={mission} card={card} />
+            {!mission.manager && <CardShare mission={mission} card={card} />}
           </section>
         )}
 
-        <RacePanel key={"race-" + card.id} mission={mission} card={card} label={label} act={act} />
+        {!mission.manager && <RacePanel key={"race-" + card.id} mission={mission} card={card} label={label} act={act} />}
         {card.git && <GitPanel key={"git-" + card.id} mission={mission} card={card} act={act} />}
         {card.git && <CiLine card={card} />}
-        {card.summary && <WebLinks key={"web-" + card.id} text={card.summary} />}
+        {!mission.manager && card.summary && <WebLinks key={"web-" + card.id} text={card.summary} />}
 
         {card.outputs.length > 0 && (
           <section className="bx-sec">
@@ -323,22 +330,22 @@ export default function CardDrawer({ mission, card, roster, events, label, act, 
 
         <section className="bx-sec">
           <h3>任务说明
-            {!running && mission.status !== "draft" && (
+            {!mission.manager && !running && mission.status !== "draft" && (
               <button type="button" className="bx-link" onClick={() => setEditing(!editing)}>{editing ? "不改了" : "修改"}</button>
             )}
           </h3>
-          {editing && !running ? (
+          {!mission.manager && editing && !running ? (
             <Editor mission={mission} card={card} roster={roster} act={act} onDeleted={onClose} />
           ) : (
             <div className="bx-spec">
               <p>{card.goal || card.title}</p>
               {card.accept.length > 0 && <ol>{card.accept.map((a, i) => <li key={i}>{a}</li>)}</ol>}
               {card.program && <code className="bx-code">ops 功能：{card.program.tool}</code>}
-              {card.notes.length > 0 && <div className="bx-notes">{card.notes.map((n, i) => <p key={i}>你说：{n.text}</p>)}</div>}
+              {!mission.manager && card.notes.length > 0 && <div className="bx-notes">{card.notes.map((n, i) => <p key={i}>你说：{n.text}</p>)}</div>}
               {!!card.qa?.length && <div className="bx-notes">{card.qa.map((x, i) => <p key={i}>它问：{x.q}<br />你答：{x.a || "（还没答）"}</p>)}</div>}
             </div>
           )}
-          {running && <Notice>正在跑，停下来之后才能改（要改方向就用上面的「插话」）。</Notice>}
+          {!mission.manager && running && <Notice>正在跑，停下来之后才能改（要改方向就用上面的「插话」）。</Notice>}
           {canSplit && (
             <div className="bx-split">
               <Button size="sm" icon="regenerate" disabled={splitting} onClick={() => void split()}>

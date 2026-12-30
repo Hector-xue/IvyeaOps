@@ -23,7 +23,7 @@
 
 ## 选择配套版本
 
-维护者在同一份 Ops 源码的 `.github/agent-release.json` 中核对 Agent 的正式标签和完整提交 SHA。IvyeaOps v1.14.2 配套 [IvyeaAgent v1.17.2](https://github.com/Hector-xue/ivyea-agent/releases/tag/v1.17.2)，对应 `c426d9b0f0006fc04b2313e86b99dde43c7bcfb5`。已安装的早期候选即使版本号相同，也须核对源码和安装记录。Linux 离线依赖包中包含 Pillow 13.0.0，受 [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) 影响。修复版本通过复核前，避免向 ImageMath 提供不可信图像。原生图像路径验证与容器限制仅覆盖受测场景。运行自定义插件、脚本和旧版离线环境时需另行核实依赖风险。
+维护者在同一份 Ops 源码的 `.github/agent-release.json` 中核对 Agent 的正式标签和完整提交 SHA。IvyeaOps v1.14.3 配套 [IvyeaAgent v1.17.2](https://github.com/Hector-xue/ivyea-agent/releases/tag/v1.17.2)，对应 `c426d9b0f0006fc04b2313e86b99dde43c7bcfb5`。已安装的早期候选即使版本号相同，也须核对源码和安装记录。Linux 离线依赖包中包含 Pillow 13.0.0，受 [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) 影响。修复版本通过复核前，避免向 ImageMath 提供不可信图像。原生图像路径验证与容器限制仅覆盖受测场景。运行自定义插件、脚本和旧版离线环境时需另行核实依赖风险。
 
 - 正式打包前必须有同名的已发布稳定 Release，轻量或附注标签最终指向锁定提交。仓库变量 `IVYEA_AGENT_REF` 如已设置，必须与锁定标签一致。正式流程检查通用包内 Agent 源码的 Git 提交、Windows 与 macOS 安装来源和版本。验证配套时检查安装来源、正式标签及锁定提交，工具和经营指标专项还需核对实际源码。
 - 如果合入 Agent 主线后实际发布的提交不同，先复核差异、更新锁、重新验证实际配套。需要现场专项时，可用 `python docs/qa-audit/checks/release.py "$OPS_TAG" "$AGENT_TAG" --plan` 在完整 Ops 源码树生成检查清单。只复用同版且适用的实测结果，未测项保持未测。

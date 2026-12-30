@@ -33,6 +33,7 @@ const imageRefStub = {
 
 export default defineConfig({
   root: "harness",
+  optimizeDeps: {include:["qrcode-generator"]},
   build: {target:"esnext"},
   plugins: [react(), {...imageRefStub, configurePreviewServer:imageRefStub.configureServer}, {
     // 验证台使用虚构 ASIN，缩略图同样离线，避免把样例发送给外站。

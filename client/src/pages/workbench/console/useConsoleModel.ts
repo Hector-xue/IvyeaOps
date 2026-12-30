@@ -19,7 +19,7 @@ export type ModelLock = { hint: string; section?: string };
 
 const OLD_VERSION_LOCK: ModelLock = { hint: "当前 IvyeaAgent 版本不支持按会话切换" };
 
-export function useConsoleModel(sessionId: string) {
+export function useConsoleModel(sessionId: string, busy: boolean) {
   const [source, setSource] = useState<{ sid: string; brief: ConsoleAgent }>();
   const [model, setModel] = useState("");
   /** agent 认不认 payload.model（≥ v1.15.4）。老版本会忽略它 —— 那就别给假开关。 */
@@ -54,7 +54,10 @@ export function useConsoleModel(sessionId: string) {
     if (!b.per_turn_model) {
       setModel(b.chip || b.label);
       setModelSwitchable(false);
-      setModelLock({ hint: `这条由 ${b.display} 来跑，它用哪个模型在「系统配置 → 全局智能体 → 各家用哪个模型」里指定`, section: "agents" });
+      const hint = b.native_session_id
+        ? `这条对话沿用 ${b.label} 原生会话的模型。在「系统配置 → 全局智能体」里指定的模型用于新对话。`
+        : `这条由 ${b.display} 来跑，它用哪个模型在「系统配置 → 全局智能体 → 各家用哪个模型」里指定`;
+      setModelLock({ hint, section: "agents" });
       return;
     }
     // 说原生协议的那家：显示它的主脑；≥ v1.15.4 认 payload.model，那枚 chip 才是真的选择器。
@@ -68,5 +71,15 @@ export function useConsoleModel(sessionId: string) {
   useEffect(() => onAgentChanged(() => void load(sessionId)), [load, sessionId]);
 
   const brief = source?.sid === sessionId ? source.brief : undefined;
+  // 第一次拿到 Ops 会话编号时，原生编号可能还没落库。只在这一轮结束后补查一次。
+  const pending = useRef("");
+  useEffect(() => {
+    if (busy) { pending.current = sessionId; return; }
+    if (!sessionId || pending.current !== sessionId) { pending.current = ""; return; }
+    if (!brief) return;
+    pending.current = "";
+    if (brief.capabilities?.native_text_chat && !brief.native_session_id) void load(sessionId);
+  }, [busy, sessionId, brief, load]);
+
   return { model, setModel, brief, modelSwitchable: !!brief && modelSwitchable, agentTakesAttachments, modelLock };
 }

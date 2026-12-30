@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from app.core.errors import ServiceError
 from app.services.custom_source_provider import CustomProvider
-from . import cache, member, routing, service
+from . import cache, local_history, member, routing, service
 from app.services.warehouse import policy
 
 
@@ -15,20 +15,34 @@ class Preview:
         self.source = source
         self.method = method
         self.revision = ""
+        self.history = False
         try:
             self.revision = member.permission(source)["rev"]
             self.ttl = cache.schedule()[method] * policy.DAY
         except ServiceError:
-            pass
+            if source == member.SPRITE:
+                with member._db() as db:
+                    cfg = member._get(db, source)
+                    if local_history.sprite_available(db, cfg):
+                        self.revision = cfg["rev"]
+                        self.history = True
 
     def verify(self):
-        if self.revision and member.permission(self.source)["rev"] != self.revision:
+        if self.history:
+            # 同一次页面请求在响应前再验证授权、账号及工作台会话。
+            if not local_history.sprite_bound(self.revision):
+                raise ServiceError(409, "会员账号已变更，请刷新列表")
+        elif self.revision and member.permission(self.source)["rev"] != self.revision:
             raise ServiceError(409, "会员账号已变更，请刷新列表")
 
     def read(self, query, site):
         if self.revision:
             address = cache.address(self.source, self.revision, self.method, query, site)
-            hit = cache.get(address, self.ttl)
+            if self.history:
+                saved = cache.saved_sprite(address, self.revision)
+                hit = saved[0] if saved else None
+            else:
+                hit = cache.get(address, self.ttl)
             if hit:
                 self.verify()
                 return hit[0]["data"], int(hit[1] * 1000)

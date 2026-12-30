@@ -10,6 +10,9 @@
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
+import os
 import re
 import shutil
 import subprocess
@@ -26,11 +29,38 @@ class GitError(RuntimeError):
     """给用户看的一句话。"""
 
 
-def _git(cwd: Path | str, *args: str, timeout: int = GIT_TIMEOUT, check: bool = True) -> str:
-    from app.core.proc import no_window_kwargs
+_local = ContextVar("bot_local_git", default=False)
 
+
+@contextmanager
+def local_only():
+    """仅总管单。限定仓库和协议，不影响普通手动合并与 PR。"""
+    token = _local.set(True)
     try:
-        r = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, timeout=timeout,
+        yield
+    finally:
+        _local.reset(token)
+
+
+def require_local_repo(root: str) -> None:
+    names = _git(root, "config", "--null", "--list", "--name-only").lower().split("\0")
+    if any(re.fullmatch(r"core\.(?:hookspath|fsmonitor)|filter\..*\.(?:clean|smudge|process)|"
+                        r"diff\.(?:external|.*\.(?:command|textconv))|commit\.gpgsign", name) for name in names):
+        raise GitError("存在外部 Git 处理程序或签名策略，请使用专用测试仓库")
+    hooks = Path(_git(root, "rev-parse", "--path-format=absolute", "--git-path", "hooks").strip())
+    if hooks.is_dir() and any(not f.name.endswith(".sample") and os.access(f, os.X_OK) for f in hooks.iterdir()):
+        raise GitError("仓库配置了 Git 钩子，请使用专用测试仓库")
+
+
+def _git(cwd: Path | str, *args: str, timeout: int = GIT_TIMEOUT, check: bool = True) -> str:
+    from app.core.proc import child_env, no_window_kwargs
+
+    env = None
+    if _local.get():
+        env = {k: v for k, v in child_env().items() if not k.startswith("GIT_")}
+        env.update(GIT_ALLOW_PROTOCOL="", GIT_NO_LAZY_FETCH="1", GIT_NO_REPLACE_OBJECTS="1", GIT_TERMINAL_PROMPT="0")
+    try:
+        r = subprocess.run(["git", "-C", str(cwd), *args], env=env, capture_output=True, text=True, timeout=timeout,
                            encoding="utf-8", errors="replace", **no_window_kwargs())
     except FileNotFoundError as exc:
         raise GitError("这台机器上没有 git") from exc
@@ -170,6 +200,22 @@ def gh(workspace: str, *args: str, timeout: int = 120) -> tuple[int, str, str]:
     except subprocess.TimeoutExpired as exc:
         raise GitError(f"gh {args[0]} 超时") from exc
     return r.returncode, r.stdout, r.stderr
+
+
+def remove_card(workspace: str, folder: Path, mid: str, cid: str) -> None:
+    """严格按单清理。不能顺便 prune 其他仓库副本，也不能猜测分支归属。"""
+    wt = worktree_path(folder, cid)
+    if not wt.exists() and not wt.is_symlink():
+        return
+    require_local_repo(workspace)
+    branch = branch_name(mid, cid)
+    if wt.is_symlink() or _git(wt, "branch", "--show-current").strip() != branch:
+        raise GitError("副本与分支不匹配，未清理")
+    _git(workspace, "worktree", "remove", "--force", str(wt))
+    _git(workspace, "branch", "-D", branch)
+    for parent in (wt.parent, folder):
+        if parent.is_dir() and not any(parent.iterdir()):
+            parent.rmdir()
 
 
 def cleanup(workspace: str, mission_dir: Path, mid: str) -> None:

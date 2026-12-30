@@ -1,3 +1,4 @@
+import { useCurrentEntry } from "../../lib/useCurrentEntry";
 import { readPreference } from "../../lib/devicePrefs";
 import Icon from "../Icon";
 /**
@@ -89,6 +90,7 @@ export default function SessionRail({
   compact?: boolean;
 }) {
   const navigate = useNavigate();
+  const isCurrent = useCurrentEntry();
   const [rows, setRows] = useState<ConsoleSessionRow[]>([]);
   const [spaces, setSpaces] = useState<ConsoleWorkspace[]>([{ name: DEFAULT_WS, path: "", builtin: true }]);
   const [loaded, setLoaded] = useState(false);
@@ -247,7 +249,7 @@ export default function SessionRail({
     setRows((prev) => prev.filter((r) => r.id !== row.id));
     try {
       await consoleSessionDelete(row.id);
-      if (row.id === activeSessionId) navigate("/console");
+      if (isCurrent() && row.id === activeSessionId) navigate("/console");
     } catch {
       void load();
     }

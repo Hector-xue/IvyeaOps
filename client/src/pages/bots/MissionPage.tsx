@@ -5,6 +5,7 @@
  *
  * 数据全来自服务端：每来一批动态就重取整份工作单，前端不重放状态机。
  */
+import { useCurrentEntry } from "../../lib/useCurrentEntry";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Button, EmptyState, MetaItem, Notice, PageHeader, Pill, Segmented } from "../../components/ds";
@@ -17,6 +18,7 @@ import {
   addCard, deleteMission, missionAction, missionFollowup,
   type Mission, type MissionAction, type MissionEvent,
 } from "../../api/bots";
+import ManagerMission from "./ManagerMission";
 import LaunchMission from "./LaunchMission";
 import Board from "./Board";
 import CardDrawer from "./CardDrawer";
@@ -25,7 +27,7 @@ import DelegationMap from "./flow/DelegationMap";
 import Lanes from "./flow/Lanes";
 import MissionRail from "./flow/MissionRail";
 import { isRunning, layers } from "./flow/model";
-import { MISSION_STATUS, NEEDS_LABEL, ago, duration, isActive, requestedByText } from "./labels";
+import { lastDispatch, MISSION_STATUS, NEEDS_LABEL, ago, duration, isActive, requestedByText } from "./labels";
 import { announceBots, useBotsOverview, useMission } from "./useBots";
 import PlanningStage from "./PlanningStage";
 import { useStickySide } from "./useStickySide";
@@ -132,8 +134,13 @@ function EventLog({ events, mission, onCard }: { events: MissionEvent[]; mission
 
 export default function MissionPage() {
   const { id = "" } = useParams();
+  return <MissionDetail key={id} id={id} />;
+}
+
+function MissionDetail({ id }: { id: string }) {
   const [params, setParams] = useSearchParams();
   const nav = useNavigate();
+  const isCurrent = useCurrentEntry();
   const confirm = useConfirm();
   const { mission, setMission, events, err, reload } = useMission(id);
   const { roster } = useBotsOverview(15000);
@@ -191,6 +198,12 @@ export default function MissionPage() {
   }
 
   if (mission.workflow) return <LaunchMission key={mission.id} mission={mission} flow={mission.workflow} reload={reload} />;
+  if (mission.manager) return <ManagerMission mission={mission} manager={mission.manager} events={events} roster={roster || []}
+    setMission={setMission} reload={reload} error={err} label={label} current={current} onOpen={open}
+    log={<EventLog events={events} mission={mission} onCard={open} />}
+    drawer={card && <CardDrawer key={card.id} mission={mission} card={card} roster={roster || []}
+      events={events} label={label} act={act} onClose={() => open("")} />} />;
+  const planner = lastDispatch(events, "拆解");
   const st = MISSION_STATUS[mission.status];
   const p = mission.progress;
   const settled = (p.done || 0) + (p.skipped || 0) + (p.failed || 0);
@@ -225,7 +238,7 @@ export default function MissionPage() {
           try {
             await deleteMission(mission.id);
             announceBots();
-            nav("/bots");
+            if (isCurrent()) nav("/bots");
           } catch (e) {
             setMsg(errText(e, "删除失败"));
           }
@@ -241,6 +254,9 @@ export default function MissionPage() {
         meta={(
           <>
             <MetaItem tone={st.tone === "good" ? "good" : st.tone === "warn" ? "warn" : st.tone === "bad" ? "bad" : "idle"}>{st.label}</MetaItem>
+            {planner && <MetaItem>拆解 · {label(planner.bot)}
+              {bot(planner.bot)?.primary && "（当前全局）"}{planner.model && " · " + planner.model}
+              {planner.effort && " · 推理 " + planner.effort}</MetaItem>}
             {running > 0 && <MetaItem tone="good">{running} 个在干活</MetaItem>}
             {p.needs_you > 0 && <MetaItem tone="warn">{p.needs_you} 个等你</MetaItem>}
             {p.total > 0 && <MetaItem>{settled}/{p.total} 张</MetaItem>}

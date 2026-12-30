@@ -53,11 +53,14 @@ class PermissionBody(BaseModel):
 
 class LineComment(BaseModel):
     file: str = Field(default="", max_length=400)
-    line: int = 0
+    line: int = Field(default=0, ge=0)
+    start_line: Optional[int] = Field(default=None, ge=1)
+    side: str = Field(default="new", pattern="^(old|new)$")
     text: str = Field(default="", max_length=1000)
 
 
 class CommentsBody(BaseModel):
+    expected_commit: str = Field(default="", max_length=80)
     comments: List[LineComment] = Field(default_factory=list, max_length=60)
     text: str = Field(default="", max_length=2000)
 
@@ -184,6 +187,35 @@ def persona_delete(pid: str, info: Dict[str, Any] = Depends(require_user_info)) 
 
 # ── 工作单 ───────────────────────────────────────────────────────────────────
 
+class ManagerBody(BaseModel):
+    business: bool = Field(default=False, strict=True)
+    public_research: bool = Field(default=False, strict=True)
+    public_query: str = Field(default="", max_length=160, strict=True)
+    goal: str = Field(min_length=1, max_length=6000)
+    workspace: str = Field(default="", max_length=500)
+    reasoning_effort: str = Field(default="adaptive", max_length=16)
+    attachments: List[AttachmentBody] = Field(default_factory=list, max_length=6)
+    leader: str = Field(default="", max_length=60)
+    executor: str = Field(default="", max_length=60)
+
+
+class ManagerAction(BaseModel):
+    action: str = Field(max_length=16)
+    revision: int = Field(ge=1, strict=True)
+    decision: str = Field(default="", max_length=20)
+    text: str = Field(default="", max_length=6000)
+
+
+@router.post("/manager")
+async def manager_create(body: ManagerBody, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    return await svc.create_manager(info, **body.model_dump())
+
+
+@router.post("/missions/{mid}/manager")
+async def manager_command(mid: str, body: ManagerAction, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    return await svc.manager_command(mid, info, **body.model_dump())
+
+
 @router.get("/missions")
 def missions(info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
     return svc.list_missions(info)
@@ -309,7 +341,8 @@ async def card_pr(mid: str, cid: str, info: Dict[str, Any] = Depends(require_use
 
 @router.post("/missions/{mid}/cards/{cid}/comments")
 async def card_comments(mid: str, cid: str, body: CommentsBody, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
-    return await svc.review_comments(mid, cid, [c.model_dump() for c in body.comments], body.text, info)
+    return await svc.review_comments(mid, cid, [c.model_dump() for c in body.comments], body.text, info,
+                                     expected_commit=body.expected_commit)
 
 
 # ── 触发器（定时 / Webhook / 飞书）────────────────────────────────────────────

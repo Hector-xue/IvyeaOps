@@ -212,7 +212,7 @@ def test_guard_actually_sees_the_codebase():
 # 不认**是哪一家**。以前「全局是不是 ivyea」散在知识库、连接中心、对话桥、审计里，换一家就有
 # 地方悄悄不对（知识库新上传的进不了索引就是这么来的）。
 
-_AGENT_LITERAL = r"[\"'](?:ivyea|ivyea-agent|claude|codex|hermes|antigravity|agy)[\"']"
+_AGENT_LITERAL = r"[\"'](?:ivyea|ivyea-agent|claude|codex|hermes|antigravity|agy|grok|dsh)[\"']"
 _ID_BRANCH = re.compile(
     rf"(?:current_id\(\)|\.id|agent_id|agent|provider|runner)\s*(?:==|!=)\s*{_AGENT_LITERAL}"
     rf"|registry\.get\(\s*{_AGENT_LITERAL}"
@@ -292,7 +292,7 @@ def test_agent_neutral_modules_name_no_agent():
 
 def test_id_branch_guard_bites():
     """守卫自己的正则得真能抓到老写法（抓不到等于没守）。"""
-    for code in ('if registry.current_id() == "ivyea":', "if agent_id != 'claude':",
+    for code in ('if registry.current_id() == "ivyea":', "if agent_id != 'claude':", "if agent_id == 'dsh':",
                  'b = registry.get("hermes")', 'if registry.current_id() in ("codex", "claude"):'):
         assert _ID_BRANCH.search(code), code
     for code in ('if caps.native_knowledge:', 'registry.get(det.id)', 'x = "ivyea-agent"'):

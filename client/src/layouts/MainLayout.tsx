@@ -3,6 +3,8 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSPr
 import { lazyRetry } from "../lib/lazyRetry";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { canSignOut } from "../api/sessionContext";
+import { MonitorSmartphone } from "lucide-react";
+import { CompanionNotifier, publishInboxSnapshot } from "../features/companion/notifications";
 import { logout } from "../api/client";
 import { useAuth } from "../App";
 import { resetBodyScrollLock } from "../lib/scrollLock";
@@ -438,9 +440,14 @@ export default function MainLayout() {
   const [inboxUnread, setInboxUnread] = useState(0);
   useEffect(() => {
     let alive = true;
+    let request = 0;
     const pull = () => {
       if (document.visibilityState !== "visible") return;
-      fetchInbox().then((d) => { if (alive) setInboxUnread(d.unread || 0); }).catch(() => { /* 徽标拿不到就不显示 */ });
+      const seq = ++request;
+      fetchInbox().then((d) => { if (alive && seq === request) {
+        setInboxUnread(d.unread || 0);
+        publishInboxSnapshot(d, username);
+      } }).catch(() => { /* 徽标拿不到就不显示 */ });
     };
     pull();
     const t = window.setInterval(pull, 60000);
@@ -452,7 +459,7 @@ export default function MainLayout() {
       window.removeEventListener(INBOX_CHANGED_EVENT, pull);
       document.removeEventListener("visibilitychange", pull);
     };
-  }, []);
+  }, [username]);
 
   const [lastConsoleSession, setLastConsoleSession] = useState("");
   useEffect(() => {
@@ -515,6 +522,7 @@ export default function MainLayout() {
 
   return (
     <div className="app">
+      <CompanionNotifier />
       {/* SIDEBAR */}
       {isMobile && mobileMenu && <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.5)", zIndex: 998 }} onClick={() => setMobileMenu(false)} />}
       <aside
@@ -524,7 +532,10 @@ export default function MainLayout() {
           // 桌面字号上调之后这个宽度装不下导航项（实测右边缘 204 > 196，溢出 8px），
           // 而位移一旦和宽度对不上，抽屉收起时还会露出一条边。
           // 用 -100% 而不是具体像素，宽度以后再改也不会脱节。
-          ? { position: "fixed", zIndex: 999, height: "100%", width: MOBILE_SB_W, minWidth: MOBILE_SB_W, overflow: "auto", left: 0, transform: mobileMenu ? "translateX(0)" : "translateX(-100%)", transition: "transform .22s cubic-bezier(.4,0,.2,1)", willChange: "transform" }
+          ? { position: "fixed", zIndex: 999, height: "100%", width: MOBILE_SB_W, minWidth: MOBILE_SB_W, overflow: "auto", left: 0, transform: mobileMenu ? "translateX(0)" : "translateX(-100%)",
+              visibility: mobileMenu ? "visible" : "hidden",
+              transition: "transform .22s cubic-bezier(.4,0,.2,1), visibility 0s " + (mobileMenu ? "0s" : ".22s"),
+              willChange: "transform" }
           // 收起态的宽度归 CSS 的 .collapsed 管，这里只在展开时给宽度，
           // 否则拖过的宽度会把 52px 的收起态顶开。
           : (railCollapsed ? undefined : { width: sbWidth, minWidth: sbWidth })}
@@ -701,6 +712,10 @@ export default function MainLayout() {
           {/* 属于当前这一页的动作挂这里（lib/uiSlots）。没人挂时是个空 div，不占位置。
               这条注释以前描述的 lib/topbarSlot 其实从没建起来 —— 于是各板块只能
               自己再画一行工具条，把同一个板块名写两遍、白占 44px。 */}
+          {isMobile && location.pathname === "/console" && <button className="tbtn"
+            type="button" title="设备中心" aria-label="设备中心" onClick={() => navigate("/devices")}>
+            <MonitorSmartphone size={18} />
+          </button>}
           <TopbarSlotHost />
         </div>
         <div className={"content" + (isFullPage(location.pathname) ? " content-fullpage" : "") + (location.pathname === "/terminal" ? " content-terminal" : "")}
@@ -769,7 +784,7 @@ export default function MainLayout() {
           其余板块保留 —— 在那儿它是"随手问一句"的快捷方式，仍然有用。 */}
       {/* 悬浮助手：任务台、外部智能体本身就是对话页，不挂。终端页挂（2026-12-10 用户：手机终端页「没有对话标」）——
           以前怕压住终端底部的工具条，现在球和额度小标都能拖开、位置记住。 */}
-      {(isAdmin || permissions.includes("agents")) && !["/console", "/agents"].includes(location.pathname) && <IvyeaAgentDock />}
+      {(isAdmin || permissions.includes("agents")) && !["/console", "/agents", "/devices"].includes(location.pathname) && <IvyeaAgentDock />}
       <FabAccessoryHost ctx={visibility} />
       {/* 产物预览（对话里的代码块 / 表格、Bot 工作单的产出）：全局一份，见 lib/artifactPreview */}
       <PreviewHost />

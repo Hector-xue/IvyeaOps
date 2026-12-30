@@ -600,17 +600,13 @@ export default function Composer({
         onDragOver={(e) => e.preventDefault()}
         onBlur={() => window.setTimeout(() => setMenu(null), 120)}
       />
-      {/*
-        * 底栏分左右两组：左边是"这一轮怎么跑"（工作区 / 审批档位 / 人设），
-        * 右边是"用谁跑、发不发"（模型 / 发送）。此前它们挤在一条 flex 里靠一个
-        * spacer 分开，芯片一多就换行、发送键被顶到第二行 —— 对标图里那条底栏
-        * 永远是一行，因为两组各自成块。
-        */}
+      {/* 桌面端左右分组，手机任务台两组上下排在发送键左侧。 */}
       <div className="cc-bar">
         <div className="cc-bar-left">
           <button
             type="button"
             className="cc-chip cc-chip-icon"
+            aria-label="添加附件"
             title="选图片就直接给我看（和粘贴一样），选文档就带进这轮对话；想长期留着再点附件上的「收进知识库」"
             onClick={() => fileRef.current?.click()}
             disabled={!onAttach || attaching}
@@ -665,7 +661,7 @@ export default function Composer({
              */
             <span className="cc-chip cc-chip-preset" title={value.system || value.preset}>
               <i>◉</i>
-              {value.preset}
+              <span>{value.preset}</span>
               <button
                 type="button"
                 className="cc-chip-x"

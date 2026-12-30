@@ -1,4 +1,4 @@
-"""当前部署的管理员可单独获准查看本机存档，不授予任何领星在线能力。"""
+"""原管理员的本机历史浏览权限。与在线查询、后台作业和智能体严格分开。"""
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -20,10 +20,30 @@ from . import accounts, routing, site_browser, state
 class _View:
     actor: str
     binding: str
-    version: tuple | None = None
+    sprite: bool = False
+    lx_version: tuple | None = None
+    sprite_version: tuple | None = None
+
+    @property
+    def version(self):
+        # 同一个账号管理页可同时展示领星和卖家精灵，两个归属都须在响应前重验。
+        return self.lx_version or self.sprite_version
 
 
 _view: ContextVar[_View | None] = ContextVar("lx_local_view", default=None)
+_SPRITE_PAGES = {"/api/data-sources", "/api/data-sources/refresh", "/api/home/keywords",
+                 "/api/home/watch-snapshots"}
+# 旧版遇到这些固定登录提示会清除 browser_grants，保留原管理员和已核验的账号分区。
+# 不接受模糊匹配。手动断开、限流、账号更换和不明错误不应借此获得历史权限。
+_SPRITE_LOGIN_FAILURES = {
+    "卖家精灵要求登录或验证，请本人确认",
+    "卖家精灵要求登录或验证，请在我的账号重新授权",
+    "卖家精灵要求登录，请重新授权",
+    "卖家精灵要求登录，请在「我的账号」重新授权",
+    "卖家精灵未能恢复登录，请在「我的账号」重新登录并授权",
+    "网站要求登录或验证，请在「我的账号」重新登录后再查",
+    "网站要求重新登录，请在我的账号重新授权",
+}
 _PAGES = re.compile(
     r"/api/(?:bi/(?:status|overview|table|export)|data-sources/(?:lingxing-products|reports|members"
     r"|lingxing-boards/(?:ads|profit|inventory|promo)|lingxing-reports/[a-z0-9_]+))"
@@ -51,12 +71,16 @@ def page_scope(request, bound):
     """只在已验证会话的页面 GET 内有效。拒绝无用户的后台和工具内部请求。"""
     principal = current_user.get() or {}
     scope = None
-    if (bound and current_session.get() and request.method == "GET" and _PAGES.fullmatch(request.url.path)
+    if (bound and current_session.get() and request.method == "GET"
             and not request.headers.get("x-ivyea-caller") and principal.get("role") == "admin"
             and principal.get("id") == "admin" and principal.get("email")):
-        value = _policy()
-        if value:
-            scope = _View(principal["email"], value)
+        if request.url.path in _SPRITE_PAGES:
+            scope = _View(principal["email"], "", sprite=True)
+        elif _PAGES.fullmatch(request.url.path):
+            value = _policy()
+            members = request.url.path == "/api/data-sources/members"
+            if value or members:
+                scope = _View(principal["email"], value, sprite=members)
     token = _view.set(scope)
     try:
         yield scope
@@ -66,7 +90,60 @@ def page_scope(request, bound):
 
 def bound_view():
     view = _view.get()
-    return bool(view and view.version)
+    return bool(view and view.lx_version)
+
+
+def sprite_owner(cfg):
+    view = _view.get()
+    return bool(view and view.sprite and cfg["source"] == state.SPRITE and cfg["actor"] == view.actor
+                and cfg["node"] == state.BUILTIN and cfg["rev"] and not cfg["enabled"] and cfg["reason"])
+
+
+def sprite_available(c, cfg):
+    """仅本人工作台查看同一账号的快照。登录过期不授权接口、智能体或新抓取。"""
+    from app.services import warehouse
+
+    view = _view.get()
+    if not sprite_owner(cfg) or not warehouse.enabled():
+        return False
+    row = c.execute(
+        """SELECT a.identity,g.session,h.actor IS NOT NULL AS expired
+           FROM permissions p JOIN web_accounts a USING(source,rev)
+           LEFT JOIN browser_grants g USING(source)
+           LEFT JOIN web_history_grant h USING(source)
+           WHERE p.source=? AND p.rev=? AND p.actor=? AND p.changed=? AND p.node=?
+             AND (g.source IS NULL OR g.rev=p.rev)
+             AND (h.source IS NULL OR (h.rev=p.rev AND h.actor=p.actor AND h.changed=p.changed))
+             AND p.enabled=0 AND p.reason=?""",
+        (state.SPRITE, cfg["rev"], view.actor, cfg["changed"], state.BUILTIN, cfg["reason"]),
+    ).fetchone()
+    if not row or not re.fullmatch("[0-9a-f]{64}", row[0] or ""):
+        return False
+    version = (cfg["rev"], cfg["changed"], row[0], cfg["reason"], row[1] is None)
+    if view.sprite_version is not None and view.sprite_version != version:
+        return False
+    if row[1] is None:
+        if row[2] or cfg["reason"] not in _SPRITE_LOGIN_FAILURES:
+            return False
+        view.sprite_version = version
+        return True
+    if not secrets.is_encrypted(row[1]):
+        return False
+    session = secrets.decrypt(row[1])
+    identity = accounts.identity(state.SPRITE, session, include_expired=True)
+    if not identity or not hmac.compare_digest(identity, row[0]):
+        return False
+    # 旧版把身份 Cookie 自然过期归为暂停。必须用原加密记录证明只有过期才导致无法识别。
+    if not row[2] and (cfg["reason"] != "授权账号身份暂时无法核实，已暂停查询并保留会话，请本人核对"
+                       or accounts.identity(state.SPRITE, session)):
+        return False
+    view.sprite_version = version
+    return True
+
+
+def sprite_bound(revision):
+    view = _view.get()
+    return bool(view and view.sprite_version and view.sprite_version[0] == revision)
 
 
 def retained(c, cfg):
@@ -83,12 +160,12 @@ def retained(c, cfg):
 
 def available(conn, cfg, *, expired=False):
     view = _view.get()
-    if (not view or cfg["source"] != routing.LX or cfg["node"] != state.BUILTIN
+    if (not view or not view.binding or cfg["source"] != routing.LX or cfg["node"] != state.BUILTIN
             or cfg["enabled"] or not cfg["rev"] or cfg["actor"] != view.actor
             or (not expired and cfg["reason"] != site_browser.LX_PERMISSION_REVIEW)):
         return False
     version = (cfg["rev"], cfg["changed"])
-    if view.version is not None and view.version != version:
+    if view.lx_version is not None and view.lx_version != version:
         return False
     row = conn.execute(
         """SELECT a.identity, g.session FROM permissions p
@@ -105,7 +182,7 @@ def available(conn, cfg, *, expired=False):
     identity = accounts.identity(routing.LX, secrets.decrypt(row[1]), include_expired=True)
     if not identity or not hmac.compare_digest(row[0], identity):
         return False
-    view.version = version
+    view.lx_version = version
     return True
 
 
@@ -121,5 +198,9 @@ def still_current():
     if user.get("role") != "admin" or user.get("id") != "admin" or user.get("email") != view.actor:
         return False
     with state.db() as c:
+        if view.sprite_version and not sprite_available(c, state.permission_row(c, state.SPRITE)):
+            return False
+        if not view.lx_version:
+            return True
         cfg = state.permission_row(c, routing.LX)
         return warehouse.enabled() and available(c, cfg, expired=retained(c, cfg))

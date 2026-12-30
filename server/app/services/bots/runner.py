@@ -11,11 +11,12 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass, replace
+from contextlib import contextmanager
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Optional
 
 from app.services.agent_backends import limits, registry, steps, tuning
-from app.services.agent_backends.protocol import AgentError, ChatRequest, TaskRequest, TextRequest
+from app.services.agent_backends.protocol import AgentError, ChatRequest, TaskRequest, TextRequest, WorkspaceWriter, PublicResearch
 from app.services.bots import personas
 
 #: 程序 Bot 的档位：只读 + 生成类（R0/R1），R2/R3 拒绝 —— 无人值守不做改动
@@ -33,6 +34,8 @@ class RunOutcome:
     cost_usd: float = 0.0
     cost_cny: float = 0.0
     engine: str = ""
+    checks: list[dict[str, Any]] = field(default_factory=list)
+    model: str = ""
 
 
 def program_tools(principal: dict[str, Any]) -> list[dict[str, Any]]:
@@ -55,6 +58,21 @@ def _engine(bot_id: str, system: str) -> tuple[Any, str]:
     return backend, (personas.system_for(p, system) if p else system)
 
 
+def review_pair(engine: str) -> Optional[dict[str, str]]:
+    """同一执行器可显式锁定两个不同型号时才启用跨模型复核。"""
+    backend = registry.get(engine)
+    caps = backend.capabilities()
+    if not (caps.isolated_text and caps.workspace_write and caps.model_override):
+        return None
+    opts = tuning.options(backend)
+    if not opts.current or opts.current not in opts.models:
+        return None
+    other = next((name for name in opts.models if name and name.casefold() != opts.current.casefold()), "")
+    if not other:
+        return None
+    return {"engine": engine, "worker": opts.current, "reviewer": other}
+
+
 async def _route(backend: Any, bot_id: str, mission: Optional[dict], card: Optional[dict],
                  stage: str) -> dict[str, str]:
     """每次真正派发时根据实际引擎选档。重试、改派、赛跑都重新计算，旧工作单不变。"""
@@ -64,11 +82,23 @@ async def _route(backend: Any, bot_id: str, mission: Optional[dict], card: Optio
     if not pref:
         return {}
     goal = f"{c.get('title', '')} {c.get('goal', '')}" if c else str(m.get("goal") or "")
+    if stage == "讨论":
+        messages = (m.get("manager") or {}).get("messages", [])
+        latest = next((x["text"] for x in reversed(messages) if x["role"] == "user"), "")
+        if latest and latest != goal:
+            goal += "\n" + latest
     override = c.get("prompt_override") or {}
     if stage == "执行" and override.get("text") and override.get("attempt") == c.get("attempts"):
         goal = str(override["text"])
+    pair = (m.get("manager") or {}).get("review_pair") or {}
+    model = ""
+    if pair.get("engine") == backend.id:
+        model = pair["reviewer"] if stage == "独立验收" else pair["worker"]
+        if not model or pair["reviewer"].casefold() == pair["worker"].casefold():
+            raise AgentError(backend.id, "执行、复核模型未分离，暂停本轮")
     choice = await asyncio.to_thread(
-        tuning.resolve, backend, pref, goal, bot=True, task=stage == "执行",
+        tuning.resolve, backend, pref, goal, model=model, bot=True, task=stage == "执行",
+        lead=stage in ("讨论", "拆解", "公开检索"),
         write=bool(c.get("write") or (not c and m.get("workspace"))),
         retry=int(c.get("attempts") or 0) > 1, checks=len(c.get("accept") or []),
         dependencies=len(c.get("deps") or []) if c else len(m.get("cards") or []),
@@ -76,8 +106,19 @@ async def _route(backend: Any, bot_id: str, mission: Optional[dict], card: Optio
     effort = choice["reasoning_effort"] or "默认"
     if m.get("id"):
         state.event(m["id"], "note", f"{stage} · {backend.label} · {choice['display_model']} · "
-                    f"推理 {effort}（{choice['reason']}）", card=c.get("id", ""), bot=bot_id)
+                    f"推理 {effort}（{choice['reason']}）", card=c.get("id", ""), bot=bot_id,
+                    stage=stage, model=choice["display_model"], effort=effort)
     return {"reasoning_effort": choice["reasoning_effort"], "model": choice["model"]}
+
+
+async def public_research(mission: dict, query: str) -> str:
+    """仅单独发送用户在公开检索栏确认的词。禁止模型临时构造联网参数。"""
+    bid = mission["manager"]["leader"]
+    backend, _ = _engine(bid, "")
+    if not isinstance(backend, PublicResearch) or not backend.capabilities().public_research:
+        raise ValueError("该总管暂不支持公开检索")
+    opts = await _route(backend, bid, mission, None, "公开检索")
+    return await backend.search_public(query, **opts)
 
 
 async def generate(bot_id: str, system: str, prompt: str, timeout: float = TEXT_TIMEOUT, *,
@@ -85,10 +126,14 @@ async def generate(bot_id: str, system: str, prompt: str, timeout: float = TEXT_
     """让一家智能体（或分身）写一段字。失败抛 AgentError（str 是给人看的原因）。"""
     backend, system = _engine(bot_id, system)
 
+    managed = bool(mission and mission.get("manager"))
+    if managed and (not backend.capabilities().isolated_text or
+                    (card and card.get("engine") != backend.id)):
+        raise AgentError(bot_id, "文字引擎或隔离能力已变化，暂停本轮", kind="unavailable")
     opts = await _route(backend, bot_id, mission, card, stage)
 
     async def go() -> str:
-        req = TextRequest(prompt=prompt, system=system, retrieval=False, timeout=timeout, **opts)
+        req = TextRequest(prompt=prompt, system=system, retrieval=False, persist=not managed, isolated=managed, timeout=timeout, **opts)
         parts = [c async for c in backend.generate(req)]
         return "".join(parts).strip()
     try:
@@ -172,6 +217,40 @@ async def _chat_with_limits(backend: Any, req: ChatRequest,
     raise AssertionError("unreachable")
 
 
+async def run_workspace(bot_id: str, system: str, prompt: str, *, cwd: str,
+                        on_progress: Optional[Callable[[str, str], None]] = None,
+                        mission: Optional[dict] = None, card: Optional[dict] = None) -> RunOutcome:
+    """只允许已授权的引擎执行一次。常规 run_task 可换号、接共享层，不用于工作树。"""
+    backend = registry.get(bot_id)
+    if (backend.id != bot_id or personas.is_persona(bot_id)
+            or not backend.capabilities().workspace_write or not isinstance(backend, WorkspaceWriter)):
+        raise AgentError(bot_id, "这个智能体不能在隔离工作树中执行，请重新选择", kind="unavailable")
+    opts = await _route(backend, bot_id, mission, card, "执行")
+    req = TaskRequest(prompt=prompt, system=system, max_steps=TASK_MAX_STEPS, cwd=cwd, write=True,
+                      timeout=TASK_TIMEOUT, persist=False, on_progress=on_progress, **opts)
+    res = await backend.run_workspace(req)
+    if not res.text.strip() or not res.checks or any(
+            not c.get("command") or type(c.get("exit_code")) is not int
+            or not isinstance(c.get("output"), str) or type(c.get("before_edit")) is not bool for c in res.checks):
+        raise AgentError(bot_id, "未收到完整的工作树命令回执，请先核对现场", kind="unconfirmed")
+    return RunOutcome(text=res.text.strip(), engine=backend.id, checks=res.checks, model=opts.get("model", ""))
+
+
+@contextmanager
+def _mission_access(backend: Any, mission: Optional[dict]):
+    """后台派卡只用工作单所有者的只读工具。管理员代为启动也不出借浏览器身份。"""
+    if not hasattr(backend, "capabilities") or not backend.capabilities().transient_shared:
+        yield
+        return
+    from app.core.errors import ServiceError
+    from app.services.shared_layer import business
+    try:
+        with business.scheduled_access((mission or {}).get("owner") or {}):
+            yield
+    except ServiceError as exc:
+        raise AgentError(backend.id, f"无法核实工作单所有者的工具授权：{exc}", kind="unconfirmed") from exc
+
+
 async def run_agent(bot_id: str, system: str, prompt: str, *, cwd: str, write: bool,
                     on_progress: Optional[Callable[[str, str], None]] = None,
                     ask: Optional[Callable[[dict], Any]] = None, approve_writes: bool = False,
@@ -183,13 +262,14 @@ async def run_agent(bot_id: str, system: str, prompt: str, *, cwd: str, write: b
     """
     backend, system = _engine(bot_id, system)
     opts = await _route(backend, bot_id, mission, card, "执行")
-    if (inbox is not None or approve_writes) and hasattr(backend, "chat"):
-        req_c = ChatRequest(message=prompt, system=system, cwd=cwd, write=write, timeout=TASK_TIMEOUT,
-                            ask=ask, approve_writes=bool(approve_writes and write), inbox=inbox, goal_mode=goal_mode, **opts)
-        return replace(await _chat_with_limits(backend, req_c, on_progress), engine=backend.id)
-    req = TaskRequest(prompt=prompt, system=system, max_steps=TASK_MAX_STEPS, cwd=cwd, write=write,
-                      timeout=TASK_TIMEOUT, retrieval=True, on_progress=on_progress, goal_mode=goal_mode, **opts)
-    res = await limits.run_task(backend, req)
+    with _mission_access(backend, mission):
+        if (inbox is not None or approve_writes) and hasattr(backend, "chat"):
+            req_c = ChatRequest(message=prompt, system=system, cwd=cwd, write=write, timeout=TASK_TIMEOUT,
+                                ask=ask, approve_writes=bool(approve_writes and write), inbox=inbox, goal_mode=goal_mode, **opts)
+            return replace(await _chat_with_limits(backend, req_c, on_progress), engine=backend.id)
+        req = TaskRequest(prompt=prompt, system=system, max_steps=TASK_MAX_STEPS, cwd=cwd, write=write,
+                          timeout=TASK_TIMEOUT, retrieval=True, on_progress=on_progress, goal_mode=goal_mode, **opts)
+        res = await limits.run_task(backend, req)
     from app.services.agent_backends.receipts import message_state
     names = {}
     for ev in getattr(res, "events", None) or []:

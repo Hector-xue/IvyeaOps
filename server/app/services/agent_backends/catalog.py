@@ -28,6 +28,7 @@ AGENTS: dict[str, AgentInfo] = {a.id: a for a in (
     AgentInfo("antigravity", "Antigravity", "agy", "antigravity_bin"),
     AgentInfo("hermes", "Hermes", "hermes", "hermes_bin"),
     AgentInfo("grok", "Grok", "grok", "grok_bin"),
+    AgentInfo("dsh", "DeepSeek Harness (DSH)", "dsh", "dsh_bin"),
 )}
 
 

@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 
 from app.core.errors import ServiceError
 from . import web_tables, sprite_fields
+from .session_errors import LoginExpired
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +37,7 @@ def _sprite_guard(page, target, site, *, selecting=False):
         raise ReadUnavailable(409, "卖家精灵已离开查询页，请检查账号的工具权限", "navigation")
     guest = page.get_by_text("未登录", exact=True).first.is_visible()
     if guest and not selecting:
-        raise ServiceError(409, "卖家精灵要求登录，请在「我的账号」重新授权")
+        raise LoginExpired(409, "卖家精灵要求登录，请在「我的账号」重新授权")
     if not guest:
         ensure_sprite_result(page)
     return guest
@@ -54,7 +55,7 @@ def wait_for_sprite(page, target, site, check):
             return
         if time.monotonic() >= until:
             if guest:
-                raise ServiceError(409, "卖家精灵未能恢复登录，请在「我的账号」重新登录并授权")
+                raise LoginExpired(409, "卖家精灵未能恢复登录，请在「我的账号」重新登录并授权")
             raise ReadUnavailable(409, "卖家精灵工具页仍在加载，尚未提交查询。请稍后再试", "loading")
         page.wait_for_timeout(300)
 

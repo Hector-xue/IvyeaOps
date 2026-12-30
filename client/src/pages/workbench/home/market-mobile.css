@@ -1,0 +1,69 @@
+/* 桌面沿用原工具栏，窄屏将类目词和添加入口放在同一行。 */
+.mt .mt-chip-list, .mt .mt-compose { display: contents; }
+.mt .mt-toggle-add { display: none; }
+
+@media (max-width: 640px) {
+  /* 站点和来源已由选择器显示。 */
+  .home-market > .dsx-head .dsx-head-meta,
+  .home-market [data-tour="home-source"] .dsx-picker-cap { display: none; }
+  .home-market > .dsx-head :is(.dsx-head-end, .dsx-head-actions) { width: 100%; min-width: 0; }
+  .home-market > .dsx-head [data-tour="home-source"] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .home-market [data-tour="home-source"] .dsx-pop-wrap { min-width: 0; }
+  .home-market [data-tour="home-source"] .dsx-picker,
+  .mt .mt-ranks .dsx-picker { width: 100%; min-width: 0; padding-inline: 10px; gap: 5px; }
+  .home-market [data-tour="home-source"] .dsx-picker-label,
+  .mt .mt-ranks .dsx-picker-label {
+    min-width: 0; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; flex: 1; text-align: left;
+  }
+  .home-market [data-tour="home-source"] .dsx-picker > svg { flex: none; }
+
+  .mt.dsx-stack { gap: 10px; }
+  .mt > .ads-toolbar { gap: 8px; }
+  .mt .mt-baselines { width: 100%; gap: 6px; }
+  .mt .mt-chip-list {
+    display: flex; gap: 6px; flex: 1; min-width: 0;
+    overflow-x: auto; scrollbar-width: none;
+  }
+  .mt .mt-chip { flex: none; max-width: 100%; height: 36px; }
+  .mt .mt-chip-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mt .mt-chip-name:only-child { padding-right: 12px; }
+  .mt .mt-chip-del { flex: none; width: 30px; }
+  .mt .mt-toggle-add { display: inline-flex; width: 36px; height: 36px; padding: 0; }
+  .mt .mt-compose { display: none; }
+  .mt .mt-compose.open { display: flex; gap: 8px; flex: 1 0 100%; }
+  .mt .dsx-empty-action:has(.mt-onboard-add) { width: min(100%, 320px); }
+  .mt .mt-onboard-add { width: 100%; min-width: 0; }
+  .mt .mt-add { flex: 1; min-width: 0; }
+  .mt .mt-add .dsx-input { width: 100%; min-width: 0; }
+
+  /* 刷新进度和异常各占整行，操作按钮与时间粒度共享上一行。 */
+  .mt .mt-actions, .mt .mt-ranks { gap: 6px; }
+  .mt .mt-actions .wref-market,
+  .mt .mt-actions .wref-market .wref-line { display: contents; }
+  .mt .mt-actions .wref-market > :not(.wref-line) {
+    order: 2; flex-basis: 100%; min-width: 0; margin-top: 0; overflow-wrap: anywhere;
+  }
+  .mt .mt-actions .wref-status { color: var(--x-ink-2); }
+  .mt .mt-actions .wref-clock { margin-left: auto; }
+  .mt .mt-actions .dsx-btn { padding-inline: 8px; min-height: 34px; gap: 4px; }
+  .mt :is(.mt-actions, .mt-ranks) .dsx-seg button { padding-inline: 9px; height: 30px; }
+  .mt .mt-ranks .dsx-pop-wrap { flex: 1 1 110px; }
+  .mt .mt-ranks > span { flex-basis: 100%; font-size: 12px; }
+}
+
+@media (max-width: 360px) {
+  .home-market [data-tour="home-source"] .dsx-picker { padding-inline: 6px; gap: 3px; }
+  html[data-family="zhumo"] .content .home-market [data-tour="home-source"] .dsx-picker-label:not(#zm) {
+    font-size: 13px;
+  }
+  .mt .mt-chip-name { padding: 0 1px 0 8px; font-size: 13px; }
+  .mt .mt-chip-del { width: 26px; }
+  .mt .mt-actions .dsx-btn > svg,
+  .home-market [data-tour="home-source"] .dsx-picker > svg:first-child { display: none; }
+  .mt .mt-actions .dsx-btn { padding-inline: 6px; }
+  .mt :is(.mt-actions, .mt-ranks) .dsx-seg button { padding-inline: 7px; }
+}

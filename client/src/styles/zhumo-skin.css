@@ -86,6 +86,12 @@ html[data-family="zhumo"] .app > .sb :is(.sb-tools-group, .sb-menu-label):not(#z
   font-family: var(--zm-mono) !important; font-size: 10.5px !important; font-weight: 500 !important;
   letter-spacing: .12em !important; text-transform: uppercase; color: var(--x-ink-2) !important;
 }
+@media (max-width: 900px) {
+  html[data-family="zhumo"] .app > .sb .sb-menu-label:not(#zm) {
+    font-family: inherit !important; font-size: 13px !important; letter-spacing: normal !important;
+    text-transform: none;
+  }
+}
 /* 小号等宽字要站得住（≥4.5:1）：不再叠半透明，直接用二级字色 */
 html[data-family="zhumo"] .app > .sb :is(.sb-sess-time, .sb-ws-count):not(#zm) {
   font-family: var(--zm-mono) !important; font-size: 10.5px !important; color: var(--x-ink-2) !important; opacity: 1 !important;
@@ -94,6 +100,11 @@ html[data-family="zhumo"] .app > .sb :is(.sb-sess-time, .sb-ws-count):not(#zm) {
 /* ── 2. 页头：大标题 + 前面一小块朱红记号；元信息等宽 ─────────────────────── */
 html[data-family="zhumo"] .content :is(.dsx-title, .ptitle, .home-title, .market-title, .bi-title, .listing-page-title):not(#zm) {
   font-size: 22px !important; font-weight: 700 !important; letter-spacing: 0 !important; color: var(--x-ink) !important;
+}
+@media (max-width: 640px) {
+  html[data-family="zhumo"] .content :is(.bmg-page, .bi-page, .home-market) .dsx-title:not(#zm) {
+    font-size: 18px !important; line-height: 1.4;
+  }
 }
 html[data-family="zhumo"] .content .dsx-title:not(#zm)::before {
   content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 2px;

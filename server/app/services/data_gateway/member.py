@@ -64,6 +64,10 @@ def history_reason(cfg):
 
 
 def _history_mode(c, cfg):
+    if cfg["source"] == SPRITE:
+        if not local_history.sprite_available(c, cfg):
+            return ""
+        return "review" if _grant_state(c, cfg) == "disabled" else "expired"
     if local_history.retained(c, cfg):
         # 普通过期沿用原权限。仅通过额外归属校验的本人页面可查更早的存档。
         local_history.available(c, cfg, expired=True)
@@ -144,12 +148,18 @@ def views():
         return []
     with _db() as c:
         items = [_get(c, s) for s in LABELS]
-    return [
+        paused = next((row for row in items if local_history.sprite_owner(row)), None)
+        mode = _history_mode(c, paused) if paused else ""
+    result = [
         {"id": row["source"], "on_demand": row["on_demand"], "direct": direct(row["source"], row),
          "name": "本机数据仓 · 卖家精灵" if direct(row["source"], row) else
                  LABELS[row["source"]] + (" · 按需" if row["on_demand"] else " · 仅读库")}
         for row in items if row["enabled"]
     ]
+    if paused:
+        result.append({"id": SPRITE, "name": "本机数据仓 · 卖家精灵", "on_demand": False, "direct": False,
+                       "history_only": bool(mode), "history_reason": mode, "requires_login": not mode})
+    return result
 
 
 def permission(source):
@@ -315,7 +325,7 @@ def _end(source, cfg, claim, error, *, revoke=True, pause=False, expired=False):
         if error and n and (revoke or pause):
             changed = max(time.time(), math.nextafter(cfg["changed"], math.inf))
             c.execute("DELETE FROM web_history_grant WHERE source=?", (source,))
-            if expired and not revoke and source == routing.LX and cfg["node"] == BUILTIN and cfg["actor"]:
+            if expired and not revoke and source in (routing.LX, SPRITE) and cfg["node"] == BUILTIN and cfg["actor"]:
                 c.execute("INSERT INTO web_history_grant VALUES(?,?,?,?)",
                           (source, cfg["rev"], changed, cfg["actor"]))
             if revoke:
@@ -414,8 +424,9 @@ def _local(source, cfg, claim, read, timeout=TIMEOUT):
     before = accounts.identity(source, session)
     if account and not before:
         # 过期标识仅用于辨别旧会话失效。不能用它重新授权或识别新登录。
-        if source == routing.LX and accounts.identity(source, session, include_expired=True) == account[0]:
-            raise site_browser.LoginExpired(409, "领星会话已过期，请重新登录后继续采集")
+        if source in (routing.LX, SPRITE) and accounts.identity(source, session, include_expired=True) == account[0]:
+            label = "领星" if source == routing.LX else "卖家精灵"
+            raise site_browser.LoginExpired(409, label + "会话已过期，请重新登录后继续采集")
         raise site_browser.SessionReview(409, "授权账号身份暂时无法核实，已暂停查询并保留会话，请本人核对")
     if account and account[0] != before:
         raise ServiceError(409, "当前会话与授权账号不符，请本人核对")

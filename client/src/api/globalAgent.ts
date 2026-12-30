@@ -12,6 +12,10 @@ export interface AgentCaps {
   questions: boolean; rewind: boolean; inject: boolean; native_skills: boolean;
   /** 共享层（数据源 / 知识库 / 技能 / 记忆）是它自带的，不用接 */
   builtin_shared: boolean;
+  /** 共享工具随本轮调用临时挂载，不修改智能体配置。 */
+  transient_shared?: boolean;
+  /** 对话在外部智能体中有对应的原生会话。 */
+  native_text_chat?: boolean;
   /** 能在 ops 里单独指定它用哪个模型（不能的在它自己的配置里换） */
   model_override: boolean;
   /** 任务台对话走它自己的会话协议（不经外部会话桥） */
@@ -44,6 +48,8 @@ export interface AgentRow {
   provider?: string;
   /** 它在 ops 里有自己的一块设置时，那块设置的名字（settings/agents/registry 里登记的键）；没有就空 */
   settings_panel?: string;
+  notice?: string;
+  session_hint?: string;
   /** 没就绪的类别：setup（还没配，不算坏）| network | auth | other */
   problem_kind?: string;
 }
@@ -64,7 +70,7 @@ export interface GlobalAgentOverview {
   vision: VisionRoute;
 }
 
-export interface SharedState { connected: boolean; builtin?: boolean; error?: string }
+export interface SharedState { connected: boolean; builtin?: boolean; transient?: boolean; error?: string }
 
 export interface ProbePart { ok: boolean; reply?: string; error?: string; kind?: string; seconds?: number; skipped?: boolean }
 export interface ProbeResult { agent: AgentId; label: string; text: ProbePart; vision?: ProbePart }
@@ -113,6 +119,10 @@ export type ConsoleAgent = {
   /** 完整的「谁 · 模型」（悬停提示 / 悬浮球头部）。 */
   display: string;
   per_turn_model: boolean; ready: boolean;
+  capabilities?: Partial<AgentCaps>;
+  /** 已绑定且通过归属检查的原生编号，仅供用户查看，不作为请求参数。 */
+  native_session_id?: string;
+  session_hint?: string;
 };
 
 /** sessionId 空 = 新开的任务（看全局智能体）；给了 = 这条会话归哪家。 */
@@ -130,7 +140,7 @@ export async function probeAgent(agent: AgentId, vision: boolean): Promise<Probe
  *  外加老记录里的执行器名（ivyea-agent）。加一家不用改这里。 */
 const LABELS: Record<string, string> = {
   ivyea: "IvyeaAgent", "ivyea-agent": "IvyeaAgent", claude: "Claude Code", codex: "Codex",
-  antigravity: "Antigravity", hermes: "Hermes", global: "全局智能体",
+  antigravity: "Antigravity", hermes: "Hermes", dsh: "DeepSeek Harness (DSH)", global: "全局智能体",
 };
 
 function rememberLabels(rows: { id: string; label: string }[]): void {

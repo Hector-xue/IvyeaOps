@@ -112,6 +112,44 @@ def saved_lingxing(revision, method, *, key="", site=""):
     return days, rows
 
 
+def saved_sprite(address, revision, *, series=False):
+    """只回读当前账号的已存观测。按键、来源和原始参数核对，过期数据不参与在线命中。"""
+    from . import local_history, routing, state
+
+    key, ns, method, args = address
+    if (not local_history.sprite_bound(revision) or not warehouse.enabled() or ns != state.SPRITE + "#gateway"
+            or method not in {routing.ASIN, routing.KEYWORD, "market_category_bsr_v2", "market_title_exact_v2"}
+            or json.loads(args).get("revision") != revision):
+        raise ServiceError(409, "卖家精灵历史授权已变化，请刷新后再试")
+    path = store.db_path()
+    if not path.is_file():
+        return []
+    now = time.time()
+    with closing(sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True, timeout=10)) as db:
+        db.execute("PRAGMA trusted_schema=OFF")
+        db.execute("PRAGMA query_only=ON")
+        db.execute("BEGIN")
+        tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        queries = [f"SELECT body,fetched_at FROM {table} WHERE k=? AND source=? AND tool=? AND args=?"
+                   for table in ("gateway_history", "entries") if table in tables]
+        if not queries:
+            return []
+        sql = "SELECT body,fetched_at FROM (" + " UNION ALL ".join(queries) + ") WHERE fetched_at>? AND fetched_at<=?"
+        sql += " ORDER BY fetched_at" if series else " ORDER BY fetched_at DESC LIMIT 1"
+        rows = []
+        params = address * len(queries) + (now - 365 * policy.DAY if series else 0, now)
+        for blob, stamp in db.execute(sql, params):
+            if rows and stamp == rows[-1][1]:
+                continue
+            try:
+                payload = json.loads(zlib.decompress(blob))
+            except (TypeError, ValueError, zlib.error):
+                continue
+            if isinstance(payload, dict):
+                rows.append((payload, stamp))
+        return rows
+
+
 def remember(addr, payload, fetched, *, related=(), verify_previous=None):
     """同一次读取的正文和附属索引一起存储，只登记一次网站访问。"""
     if not warehouse.enabled():

@@ -1,3 +1,4 @@
+import { ReportNotice } from "./ReportWarnings";
 import { StoreRefresh, useStoreReads } from "./storeData";
 import { WARN_KEY, inventoryWarningDays } from "./inventoryPreferences";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -123,7 +124,7 @@ export default function InventoryBoard() {
 
       <StaleBanner reason={data?.stale || ""} syncedAt={data?.synced_at} fixLink={warehouse ? undefined : "/store?panel=config"} />
       {err && <Notice tone="bad">{err}</Notice>}
-      {partial && <Notice tone="warn">库存数据不完整。{data?.note || "缺项显示为 —，断货及补货统计仅含能核实的记录。"}</Notice>}
+      {partial && <ReportNotice state={["inventory", data?.note]}>库存数据不完整。{data?.note || "缺项显示为 —，断货及补货统计仅含能核实的记录。"}</ReportNotice>}
 
       {loading && !data ? <Card><Skeleton rows={4} height={20} /></Card> :
         warehouse && data && !data.synced_at ? <Card><EmptyState icon="store" title="本机暂无 FBA 库存报表"

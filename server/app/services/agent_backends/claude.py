@@ -43,7 +43,7 @@ logger = logging.getLogger("ivyea.services.agent_backends.claude")
 
 # 只声明 ops 里**真的接通了**的：续聊（--resume）、逐步审批 / 提问卡（stdin 控制协议）、
 # 跑着时插话都接上了（claude_control）。按轮回退没有：Claude 不记文件快照。
-_CAPS = Capabilities(scoped_mcp=True, text=True, vision=True, tools=True, sessions=True, permissions=True,
+_CAPS = Capabilities(isolated_text=True, scoped_mcp=True, text=True, vision=True, tools=True, sessions=True, permissions=True,
                      questions=True, rewind=False, inject=True, native_skills=True)
 #: claude 要用的凭据变量（child_env 默认会剥掉所有像凭据的名字）
 _ALLOW_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL",

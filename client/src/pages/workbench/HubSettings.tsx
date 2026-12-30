@@ -211,6 +211,7 @@ function HealthPanel() {
       { label: "Hermes", key: "runners", nested: "hermes", install: "hermes", need: "optional" },
       { label: "Codex", key: "runners", nested: "codex", install: "codex", need: "optional" },
       { label: "Claude", key: "runners", nested: "claude", install: "claude", need: "optional" },
+      { label: "DeepSeek Harness（dsh）", key: "runners", nested: "dsh", need: "optional" },
       { label: "Kiro", key: "runners", nested: "kiro", need: "optional" },
     ] },
   ];
@@ -415,6 +416,7 @@ const EMPTY: HubSettings = {
   alert_threshold: 80, alert_sustain: 5, alert_cooldown: 30,
   terminal_url: "",
   hermes_bin: "", codex_bin: "", claude_bin: "", kiro_cli_bin: "",
+  dsh_bin: "", dsh_sessions_dir: "",
   hermes_db: "", codex_db: "", feishu_codex_db: "",
   kiro_gateway_db: "", kiro_cli_db: "", kiro_cli_sessions_dir: "",
   claude_projects_dir: "", hermes_node_bin: "", bun_bin: "",
@@ -1171,16 +1173,18 @@ export default function HubSettings({ focusSection = "" }: { focusSection?: stri
         <Section
           title="路径"
           desc="全部留空就是自动查找。只有自动查不到时才需要填。"
-          keys={["hermes_bin", "codex_bin", "claude_bin", "kiro_cli_bin", "hermes_node_bin", "bun_bin", "brain_root",
+          keys={["hermes_bin", "codex_bin", "claude_bin", "dsh_bin", "dsh_sessions_dir", "kiro_cli_bin", "hermes_node_bin", "bun_bin", "brain_root",
             "terminal_url", "hermes_db", "codex_db", "claude_projects_dir", "kiro_gateway_db", "kiro_cli_db",
             "kiro_cli_sessions_dir", "feishu_codex_db"]}
           vals={vals} onSave={save}
         >
           {([
             ["外部 CLI", [["claude_bin", "Claude", "PATH 自动查找"], ["codex_bin", "Codex", "PATH 自动查找"],
+              ["dsh_bin", "DeepSeek Harness（dsh）", "自动查找 dsh"],
               ["hermes_bin", "Hermes", "PATH 自动查找"], ["kiro_cli_bin", "Kiro", "PATH 自动查找"],
               ["hermes_node_bin", "Hermes 的 Node 目录", "~/.hermes/node/bin"], ["bun_bin", "Bun 目录", "~/.bun/bin"]]],
             ["用量监控读哪些库", [["claude_projects_dir", "Claude 会话目录", "~/.claude/projects"],
+              ["dsh_sessions_dir", "dsh 会话目录（用量统计）", "~/.dsh/sessions"],
               ["codex_db", "Codex 数据库", "~/.codex/state_5.sqlite"], ["hermes_db", "Hermes 数据库", "~/.hermes/state.db"],
               ["kiro_cli_db", "Kiro CLI 数据库", "~/.local/share/kiro-cli/data.sqlite3"],
               ["kiro_gateway_db", "Kiro Gateway 数据库", "~/kiro-gateway/usage.db"],

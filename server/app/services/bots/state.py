@@ -24,6 +24,7 @@ STEP_EVERY = 1.5
 locks: dict[str, asyncio.Lock] = {}
 loops: dict[str, asyncio.Task] = {}
 card_tasks: dict[tuple[str, str], asyncio.Task] = {}
+managed_cards: set[tuple[str, str]] = set()
 #: 在跑的卡占着哪几个引擎（赛跑时一张卡占好几家；分身占它落到的那家引擎）
 card_bots: dict[tuple[str, str], list[str]] = {}
 #: 每个引擎正在跑几张（按引擎记，不按分身：同一个登录同时只能跑一张）
@@ -99,7 +100,7 @@ def poke_all() -> None:
 
 
 def running_cards() -> list[tuple[str, str]]:
-    return list(card_tasks.keys())
+    return [*card_tasks, *managed_cards]
 
 
 def is_looping(mid: str) -> bool:

@@ -2,7 +2,7 @@
 import { api } from "./client";
 import type { ArtifactPayload } from "../lib/artifactPreview";
 
-export type BotCaps = Partial<Record<"text" | "vision" | "tools" | "sessions" | "permissions" | "questions", boolean>>;
+export type BotCaps = Partial<Record<"text" | "vision" | "tools" | "sessions" | "permissions" | "questions" | "workspace_write" | "isolated_text" | "public_research", boolean>>;
 
 /** 自建 Bot（分身）：跑在某一家智能体（引擎）上的一个角色（ADR-0082） */
 export type PersonaInfo = {
@@ -144,6 +144,8 @@ export type MissionCard = {
 export type Progress = Record<CardStatus, number> & { total: number };
 
 export type MissionSummary = {
+  manager_busy?: boolean;
+  manager_discussion?: boolean;
   workflow?: string;
   id: string; title: string; status: MissionStatus; goal: string; progress: Progress;
   needs: number; created_at: number; updated_at: number; error: string; owner: string;
@@ -155,7 +157,30 @@ export type MissionSummary = {
   workspace?: string;
 };
 
+export type ManagerState = {
+  leader_source?: "manual" | "global" | "workspace" | "fallback";
+  public_query?: string;
+  queue?: string;
+  review_pair?: { engine: string; worker: string; reviewer: string } | null;
+  business?: boolean;
+  revision: number;
+  leader: string;
+  decision?: string;
+  executor: string;
+  busy: string;
+  messages: { role: "user" | "manager" | "research" | "decision"; text: string; at: number; by?: string; revision?: number }[];
+  proposal?: { goal: string; checks: string[]; scope: string } | null;
+  confirmed: number;
+  base: string;
+  rounds: { card: string; revision: number; instruction: string;
+    commands: { command: string; exit_code: number; output: string; before_edit?: boolean }[]; attempt: number; by: string; summary: string; reason: string; fix: string;
+    passed: boolean; reviewer: string; reviewer_model?: string; executor_model?: string; commit: string; checks: string[] }[];
+};
+
+export type ManagerAction = "enqueue" | "dequeue" | "say" | "revise" | "confirm" | "pause" | "resume" | "retry" | "cancel";
+
 export type Mission = {
+  manager?: ManagerState;
   reasoning_effort?: string;
   workflow?: import("./digital").Workflow;
   id: string;
@@ -201,7 +226,9 @@ export type Mission = {
   source?: { id: string; kind: string; ref: string; url: string } | null;
 };
 
-export type MissionEvent = { seq: number; ts: number; kind: string; text: string; card?: string; bot?: string };
+export type MissionEvent = {
+  model?: string; effort?: string; stage?: string;
+  seq: number; ts: number; kind: string; text: string; card?: string; bot?: string };
 
 export async function botRoster(fresh = false) {
   const { data } = await api.get<{ bots: Bot[] }>("/bots/roster", { params: fresh ? { fresh: 1 } : undefined });
@@ -245,6 +272,17 @@ export async function createMission(goal: string, autoStart: boolean,
                                     extra: { attachments?: Attachment[]; workspace?: string; confirm_prompts?: boolean;
                                              reasoning_effort?: string; from_session?: string; from_console?: boolean } = {}) {
   const { data } = await api.post<Mission>("/bots/missions", { goal, auto_start: autoStart, ...extra });
+  return data;
+}
+
+export async function discussGoal(body: { goal: string; attachments: Attachment[]; workspace: string;
+  reasoning_effort: string; leader: string; executor: string; business: boolean; public_research?: boolean; public_query?: string }) {
+  const { data } = await api.post<Mission>("/bots/manager", body);
+  return data;
+}
+
+export async function managerAction(id: string, revision: number, action: ManagerAction, text?: string, decision?: string) {
+  const { data } = await api.post<Mission>(`/bots/missions/${encodeURIComponent(id)}/manager`, { action, revision, text, decision });
   return data;
 }
 
@@ -339,7 +377,7 @@ export async function splitCard(id: string, cid: string) {
 // ── 代码类：看改动 / 合并 / 开 PR ─────────────────────────────────────────────
 
 export async function cardDiff(id: string, cid: string) {
-  const { data } = await api.get<{ git: CardGit; diff: string }>(`${cardUrl(id, cid)}/diff`);
+  const { data } = await api.get<{ git: CardGit; diff: string; review_version?: number }>(`${cardUrl(id, cid)}/diff`);
   return data;
 }
 
@@ -353,10 +391,10 @@ export async function openPr(id: string, cid: string) {
   return data;
 }
 
-export type LineComment = { file: string; line: number; text: string };
+export type LineComment = { file: string; line: number; start_line?: number; side?: "old" | "new"; text: string };
 
-export async function commentCard(id: string, cid: string, comments: LineComment[], text = "") {
-  const { data } = await api.post<Mission>(`${cardUrl(id, cid)}/comments`, { comments, text });
+export async function commentCard(id: string, cid: string, comments: LineComment[], text = "", expected_commit = "") {
+  const { data } = await api.post<Mission>(`${cardUrl(id, cid)}/comments`, { comments, text, expected_commit });
   return data;
 }
 

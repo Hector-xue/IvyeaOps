@@ -94,7 +94,7 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "", fixedCha
   // 技能 / 预设 / 主脑与 agent 版本能力 / @ 资料 / 工作区：见 console/useConsoleCatalog
   const catalog = useConsoleCatalog(notify);
   const { workspaces } = catalog;
-  const agentModel = useConsoleModel(sessionId);
+  const agentModel = useConsoleModel(sessionId, busy);
   const { model, setModel, modelSwitchable, agentTakesAttachments } = agentModel;
   const input = useComposerState(notify, setModel);
   const { composer, setComposer, patch } = input;
@@ -115,7 +115,7 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "", fixedCha
 
   // ── 跟随滚动 ── 判据在 lib/useStickToBottom：**按用户意图（wheel/touch/键）判，不按滚动位置判**。
   const bodyRef = useRef<HTMLDivElement>(null);
-  const { atBottom, scrollToBottom, scrollTo, setFollow } = useStickToBottom(bodyRef, [turns, follow.items]);
+  const { atBottom, scrollToBottom, scrollTo, setFollow } = useStickToBottom(bodyRef, [turns, follow.items, agentModel.brief?.native_session_id]);
 
   // ── 新建工作区（从输入框那个下拉里进来）── 选一个目录就够了，名字取目录名。
   const [pickingWs, setPickingWs] = useState(false);
@@ -164,7 +164,7 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "", fixedCha
   const composerNode = (compact: boolean) => (
     <Composer
       value={composer}
-      placeholder={fixedChat ? `给${fixedChat.label}发消息…` : undefined}
+      placeholder={fixedChat ? `给${fixedChat.label}发消息…` : !compact && !embedded ? "告诉 Ivyea 你想做什么…" : undefined}
       onChange={patch}
       onSubmit={() => void send()}
       onBot={(goal) => void bot.submit(goal)}
@@ -231,6 +231,7 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "", fixedCha
                        onScene={(prompt) => patch({ text: prompt })} />
         ) : (
           <ConsoleThread turns={turns} earlier={session.earlier} sessionId={sessionId} busy={busy}
+                         agent={agentModel.brief}
                          filesByTurn={session.filesByTurn} follow={follow} atBottom={atBottom} bodyRef={bodyRef}
                          liveTurn={session.liveTurn} todos={session.todos} ctxUsage={session.ctxUsage}
                          sessionStats={session.sessionStats} composer={composerNode(true)} act={act} />

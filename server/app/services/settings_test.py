@@ -406,7 +406,10 @@ async def test_value(key: str, value: Optional[str]) -> Dict[str, Any]:
         # Test the whole bundle together — single field alone isn't useful.
         return await _probe_feishu_app()
 
-    if key in ("hermes_bin", "codex_bin", "claude_bin", "kiro_cli_bin"):
+    if key == "dsh_bin" and not val:
+        from app.services.agent_backends import locate
+        val = locate.find("dsh") or ""
+    if key in ("hermes_bin", "codex_bin", "claude_bin", "kiro_cli_bin", "dsh_bin"):
         return _probe_bin(val)
     if key.endswith("_db"):
         return _probe_db(val)
@@ -505,6 +508,16 @@ def autodetect() -> Dict[str, Any]:
                 if Path(c).is_file():
                     suggestions[key] = c
                     break
+
+    # 与全局智能体探测共用路径规则。会话目录只给管理员建议，不自动启用统计。
+    if not current.get("dsh_bin"):
+        from app.services.agent_backends import locate
+        binary = locate.find("dsh")
+        if binary:
+            _suggest_first("dsh_bin", [binary])
+    if not _hs.get("dsh_sessions_dir"):
+        dsh_home = Path(os.getenv("DSH_HOME") or home / ".dsh").expanduser()
+        _suggest_first("dsh_sessions_dir", [str(dsh_home / "sessions")])
 
     # claude: avoid the broken .exe shim, walk for a real platform binary
     if not current.get("claude_bin"):

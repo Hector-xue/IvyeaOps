@@ -5,7 +5,7 @@
 - :func:`get`     按 id 取某一家（审计页可以单独指定）
 - :func:`builtin` 随 ops 打包的那一家（看图兜底等「不管全局选谁都由它来」的事）
 - :func:`knowledge_home` 全局 Agent 若是知识库的家就返回它，否则 None
-- :func:`detect_all` 五家的真实状态（缓存 20 秒；``fresh=True`` 强刷）
+- :func:`detect_all` 各家的真实状态（缓存 20 秒；``fresh=True`` 强刷）
 - :func:`select`  改全局选择（校验 + 落配置）。接入共享层是上层（services.global_agent）的事，
   这里不碰 —— 注册表在最底下，不认识共享层。
 
@@ -28,6 +28,7 @@ from typing import Optional
 from .antigravity import AntigravityBackend
 from .claude import ClaudeBackend
 from .codex import CodexBackend
+from .dsh import DshBackend
 from .grok import GrokBackend
 from .hermes import HermesBackend
 from .ivyea import IvyeaBackend
@@ -40,7 +41,7 @@ logger = logging.getLogger("ivyea.services.agent_backends.registry")
 
 #: 顺序 = 界面上的顺序。IvyeaAgent 排第一：它随 ops 打包，也是知识库和记忆的家。
 _BACKENDS: dict[str, AgentBackend] = {
-    b.id: b for b in (IvyeaBackend(), ClaudeBackend(), CodexBackend(), AntigravityBackend(), GrokBackend(), HermesBackend())
+    b.id: b for b in (IvyeaBackend(), ClaudeBackend(), CodexBackend(), AntigravityBackend(), GrokBackend(), HermesBackend(), DshBackend())
 }
 
 _custom: tuple[str, dict[str, AgentBackend]] = ("", {})
@@ -115,7 +116,7 @@ def knowledge_home() -> Optional[KnowledgeHome]:
 
 
 def detect_all(*, fresh: bool = False) -> list[Detection]:
-    """五家并行探测（每家都可能要跑一次 --version）。"""
+    """各家并行探测（每家都可能要跑一次 --version）。"""
     global _detect_cache
     with _detect_lock:
         stamp, cached = _detect_cache

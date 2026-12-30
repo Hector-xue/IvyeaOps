@@ -24,3 +24,16 @@
 /* 页面底部有自己的工具条（标了 data-fab-avoid，比如手机终端的「复制 / 粘贴 / 快捷键」）：
    悬浮球和小标没被拖过时，默认位置整体往上让一条工具条的高度。拖过就按拖到的位置，不管这个 */
 body:has([data-fab-avoid]) { --fab-lift: 60px; }
+
+/* 只在实测顶栏有空位时临时停靠。保持原始尺寸，避免干扰拖动预留量。 */
+@media (max-width: 640px) {
+  body[data-fab-header] > button.ivyea-agent-fab {
+    left: auto !important; right: 4px !important; top: -2px !important; bottom: auto !important;
+    scale: .8;
+  }
+  body[data-fab-header] > .fab-acc-host {
+    left: auto !important; right: 10px !important; top: 22px !important; bottom: auto !important;
+    transform: translateY(-50%) !important;
+  }
+  body[data-fab-header]:has(> button.ivyea-agent-fab) > .fab-acc-host { right: 56px !important; }
+}

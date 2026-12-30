@@ -82,9 +82,24 @@ class Capabilities:
     image_generation: bool = False
     #: 支持只读任务临时挂载本轮 MCP，不依赖长期登记或用户预配置的工具。
     scoped_mcp: bool = False
+    #: 独立工作树沙箱写入。禁用命令联网、共享工具和额外授权，要求完整的命令回执。
+    workspace_write: bool = False
+    #: generate 禁用执行工具，允许受控讨论和文字复核。
+    isolated_text: bool = False
+    #: 仅接受用户提供的公开关键词，独立请求，验证检索事件。
+    public_research: bool = False
+    #: 仅按当前授权临时挂载共享层，不向用户配置写入永久凭据。
+    transient_shared: bool = False
+    #: 关闭工具仍可使用原生会话，适配器强制工具白名单为空。
+    native_text_chat: bool = False
 
     def to_dict(self) -> dict[str, bool]:
         return asdict(self)
+
+
+@runtime_checkable
+class PublicResearch(Protocol):
+    async def search_public(self, query: str, *, model: str, reasoning_effort: str) -> str: ...
 
 
 @runtime_checkable
@@ -107,6 +122,8 @@ class TextRequest:
     reasoning_effort: str = ""
     #: 显式一次性请求不要由外部 CLI 在本机另建会话。
     persist: bool = True
+    #: 只接受纯文字的完整终帧，不能使用工具。
+    isolated: bool = False
 
 
 @dataclass
@@ -221,6 +238,19 @@ class TaskResult:
 
 
 @dataclass
+class WorkspaceResult:
+    """完整一轮写入的终稿和命令回执。非零退出码保留给审查者判断。"""
+    text: str
+    checks: list[dict[str, Any]]
+
+
+@runtime_checkable
+class WorkspaceWriter(Protocol):
+    """单次派发，不换号重放。工具结果不明或没有终帧必须拒收。"""
+    async def run_workspace(self, req: TaskRequest) -> WorkspaceResult: ...
+
+
+@dataclass
 class Detection:
     """一家 Agent 在本机的真实状态。全部来自探测，不来自配置里写了什么。"""
 
@@ -253,6 +283,7 @@ class Detection:
     #: 界面按名字从设置面板注册表里取（client/src/lib/agentSettingsPanels），没有就空。
     #: 「全局智能体」卡只管选谁、实测、共享层，这一家自己的设置在它自己的卡里。
     settings_panel: str = ""
+    session_hint: str = ""
     capabilities: Capabilities = field(default_factory=Capabilities)
 
     def to_dict(self) -> dict[str, Any]:
@@ -289,6 +320,7 @@ class SharedServer:
     name: str
     url: str
     token: str
+    tool_names: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -259,6 +259,7 @@ i.del{font-style:normal;color:var(--x-bad)}
 .bw-who-main{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}
 .bw-who-hd{display:flex;align-items:center;gap:6px;min-width:0;font-size:var(--fs-11)}
 .bw-who-hd b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.bw-who-row:not(.sub) .bw-who-hd > b{white-space:normal;overflow-wrap:anywhere;line-height:1.35;text-wrap:balance}
 .bw-who-st{display:inline-flex;align-items:center;gap:5px;margin-left:auto;flex:none;font-size:var(--fs-9);color:var(--t3);font-variant-numeric:tabular-nums}
 .bw-who-st.busy{color:var(--x-info)}
 .bw-who-st.bad{color:var(--x-bad)}

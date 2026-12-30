@@ -1,3 +1,4 @@
+import { ReportNotice } from "./ReportWarnings";
 import "./stock-detail.css";
 import { useEffect, useState } from "react";
 import { shopReport, type AdDetailScope, type CampaignDays, type StoreReport } from "../../../api/dataSources";
@@ -46,10 +47,10 @@ export function AdRows({scope,store,campaignWindow}:{scope:AdDetailScope;store?:
     actions={<StoreRefresh scope={scope}>{null}</StoreRefresh>}>
     {error?<Notice tone="bad">{error}</Notice>:!report?<Skeleton rows={3}/>:!report.fetched?
       <EmptyState compact icon="flag" title="本机暂无该时段明细" desc={warehouse?.historyOnly?"可切换时段查看已有记录。":"可在上方查看逐店读取进度。"}/>:<>
-      {!report.period?.length ? <Notice tone="warn">明细日期未知，无法与活动数据比较。</Notice> :
+      {!report.period?.length ? <ReportNotice state={["detail-dates", scope, store]}>明细日期未知，无法与活动数据比较。</ReportNotice> :
         campaignWindow && campaignWindow!==report.period.join(" 至 ") &&
-          <Notice tone="warn">活动与明细日期不同，请按各自日期单独查看。</Notice>}
-      {report.note && <Notice tone="warn">{report.note}</Notice>}
+          <ReportNotice state={["dates", scope, store, report.period, campaignWindow]}>活动与明细日期不同，请按各自日期单独查看。</ReportNotice>}
+      {report.note && <ReportNotice state={["detail", scope, store, report.note]}>{report.note}</ReportNotice>}
       <div className="stock-count">
         <input className="dsx-input" type="search" aria-label="筛选关键词或用户搜索词" placeholder={terms?"搜索词 / 店铺":"关键词 / 活动 / 广告组"} value={q} onChange={e=>setQuery(e.target.value)}/>
         <span>{report.period?.length?report.period.join(" 至 ")+" · ":""}{rows.length} 条 · 按币种及{labels[by]}排序{unpriced&&monetary.has(by)?"，未标币种的行保留原序":""}{report.stale?" · 已超过 24 小时":""}</span>

@@ -1,0 +1,41 @@
+.iav-alerts, .iav-alert-banner {
+  color: var(--t); background: var(--bg1); border: 1px solid var(--b); border-radius: 18px;
+  --iav-accent: var(--zm-vermilion, #df482d);
+}
+.iav-alerts { padding: 16px 18px; min-width: 0; text-align: left; }
+.iav-alerts button, .iav-alert-banner button {
+  background: none; border: 0; text-align: left; cursor: pointer; color: inherit; padding: 0; font: inherit;
+}
+.iav-head, .iav-row, .iav-options summary, .iav-alert-banner, .iav-view {
+  display: flex; align-items: center; gap: 10px;
+}
+.iav-icon, .iav-alert-banner .iav-dismiss {
+  width: 36px; height: 36px; display: grid; place-items: center; border-radius: 12px; flex: none;
+}
+.iav-icon { color: var(--iav-accent); background: color-mix(in srgb, var(--iav-accent) 9%, transparent); }
+.iav-head .iav-row { font-size: 15px; font-weight: 600; }
+.iav-alerts .iav-row { width: 100%; justify-content: space-between; min-height: 42px; min-width: 0; }
+.iav-alerts .iav-row > span { min-width: 0; overflow-wrap: anywhere; }
+.iav-row i { width: 36px; height: 21px; border-radius: 13px; background: color-mix(in srgb, var(--t2) 35%, transparent); flex: none; padding: 3px; box-sizing: border-box; }
+.iav-row i::after { content: ""; width: 15px; height: 15px; display: block; border-radius: 50%; background: white; box-shadow: 0 1px 3px #0002; }
+.iav-row[aria-checked="true"] i { background: var(--iav-accent); }
+.iav-row[aria-checked="true"] i::after { transform: translateX(15px); }
+.iav-alerts small, .iav-alerts p, .iav-alert-banner small { display: block; font-size: 12px; color: var(--t2); font-weight: 400; line-height: 1.6; margin: 2px 0 0; }
+.iav-alerts p { margin-top: 10px; }
+.iav-options { border-top: 1px solid var(--b); margin-top: 12px; padding-top: 6px; font-size: 13px; }
+.iav-options .iav-row { padding-block: 6px; }
+.iav-options summary { list-style: none; min-height: 40px; cursor: pointer; }
+.iav-options summary::-webkit-details-marker { display: none; }
+.iav-options summary span { margin-left: auto; color: var(--t2); }
+.iav-options details[open] summary svg:last-child { transform: rotate(90deg); }
+.iav-alerts .iav-foot button { display: inline-flex; align-items: center; color: var(--t); font-weight: 500; min-height: 24px; }
+.iav-alert-banner {
+  position: fixed; z-index: 990; right: 16px; top: calc(env(safe-area-inset-top, 0px) + 14px);
+  width: min(355px, calc(100vw - 32px)); padding: 10px; box-shadow: 0 8px 36px #0002; gap: 4px;
+}
+.iav-alert-banner .iav-view { min-width: 0; flex: 1; padding: 4px; font-size: 13px; }
+.iav-view svg { flex: none; color: var(--iav-accent); }
+.iav-view span { flex: 1; min-width: 0; }
+.iav-view small { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.iav-alert-banner .iav-dismiss { color: var(--t2); }
+.iav-alert-banner .iav-dismiss:hover { background: var(--bg2); }

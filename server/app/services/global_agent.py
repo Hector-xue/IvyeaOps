@@ -9,6 +9,7 @@ import asyncio
 import base64
 import json
 import logging
+import re
 import struct
 import time
 import zlib
@@ -54,7 +55,7 @@ def model_display(det: Detection) -> str:
     return f"{det.label} · {model}" if model else det.label
 
 
-def console_brief(session_id: str = "", model: str = "") -> dict[str, Any]:
+def console_brief(session_id: str = "", model: str = "", *, principal: str = "") -> dict[str, Any]:
     """任务台模型位：这条会话（没给 = 新开的任务）由谁跑、显示成什么、能不能逐轮选模型。
 
     会话在哪家就由哪家接着聊（见 console_bridge.turns.handles）：外部会话看它记下的那家，原生会话看
@@ -64,16 +65,29 @@ def console_brief(session_id: str = "", model: str = "") -> dict[str, Any]:
     """
     from app.services.console_bridge import store
     agent_id = registry.current_id()
+    row = None
     if session_id and store.is_external(session_id):
-        agent_id = registry.normalize((store.session(session_id) or {}).get("agent") or agent_id)
+        row = store.session(session_id)
+        agent_id = registry.normalize((row or {}).get("agent") or agent_id)
     elif session_id:
         agent_id = next((i for i in registry.ids() if registry.get(i).capabilities().native_console), agent_id)
     det = registry.detect(agent_id)
     backend = registry.get(agent_id)
     caps = backend.capabilities()
     opts = tuning.options(backend, model if caps.native_console else "")
-    return {"agent": agent_id, "label": det.label, "tuning": opts.public(), "chip": model_chip(det), "display": model_display(det),
-            "per_turn_model": bool(caps.native_console), "ready": det.ready}
+    brief = {"agent": agent_id, "label": det.label, "tuning": opts.public(), "chip": model_chip(det),
+             "display": model_display(det), "per_turn_model": bool(caps.native_console), "ready": det.ready,
+             "capabilities": caps.to_dict(), "session_hint": det.session_hint or getattr(backend, "session_hint", "")}
+    # 只展示适配器在本条会话中回传的原生编号。即使管理员能看别人的历史，也不能拿走其原生编号。
+    if row and principal and principal == row["principal"] and caps.native_text_chat:
+        from app.services import console_sessions
+        native_id = str(row["native_id"] or "")
+        if (row["agent"] and re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", native_id, re.I)
+                and console_sessions.can_access(session_id, principal, is_admin=False)):
+            # 续聊使用原生会话已选的模型，不能把新设的全局默认模型当作它的当前值。
+            brief.update(native_session_id=native_id, chip=det.label, display=det.label)
+            brief["tuning"]["current"] = ""
+    return brief
 
 
 def shared_status(agent_id: str) -> dict[str, Any]:

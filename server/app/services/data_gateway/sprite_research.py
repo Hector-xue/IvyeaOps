@@ -83,8 +83,9 @@ def _lookup(page, query, site, check):
         except browser.Halt as exc:
             site_browser.check_warning(exc)
             raise ServiceError(409, "卖家精灵要求登录或验证，请本人确认") from None
-        if verify and (page.get_by_text("未登录", exact=True).first.is_visible() or
-                       any(not active(btn) for btn in (place, recent))):
+        if verify and page.get_by_text("未登录", exact=True).first.is_visible():
+            raise site_browser.LoginExpired(409, "卖家精灵要求登录，请重新授权")
+        if verify and any(not active(btn) for btn in (place, recent)):
             raise ReadUnavailable(409, "无法确认选产品的站点和周期，已停止")
 
     def active(btn):
@@ -100,6 +101,8 @@ def _lookup(page, query, site, check):
                 and not page.get_by_text("未登录", exact=True).first.is_visible()):
             break
         if time.monotonic() >= end:
+            if page.get_by_text("未登录", exact=True).first.is_visible():
+                raise site_browser.LoginExpired(409, "卖家精灵要求登录，请重新授权")
             raise ReadUnavailable(409, "未找到选产品的站点、包含关键词或开始筛选控件，请核对网页权限", "controls")
         page.wait_for_timeout(350)
     for btn in (place, recent):

@@ -99,7 +99,7 @@ export interface WatchSnapshot {
 
 /** Latest stored snapshot per watched ASIN — NO Sorftime call (cache-first). */
 export async function fetchWatchSnapshots(dataSource: DataSourceId = "sorftime"): Promise<WatchSnapshot[]> {
-  const r = await fetch(`/api/home/watch-snapshots?data_source=${encodeURIComponent(dataSource)}`, { credentials: "include" });
+  const r = await contextFetch(`/api/home/watch-snapshots?data_source=${encodeURIComponent(dataSource)}`, { credentials: "include" });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   return r.json();
 }
@@ -329,7 +329,7 @@ export interface KeywordItem {
 }
 
 export async function listKeywords(dataSource: DataSourceId = "sorftime"): Promise<KeywordItem[]> {
-  const r = await fetch(`/api/home/keywords?data_source=${encodeURIComponent(dataSource)}`, { credentials: "include" });
+  const r = await contextFetch(`/api/home/keywords?data_source=${encodeURIComponent(dataSource)}`, { credentials: "include" });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   return r.json();
 }

@@ -14,7 +14,7 @@
  * 外壳自己只管三件事：悬浮球（可拖、记位置）、面板头（历史/新会话/展开/去任务台/收起）、
  * 历史会话列表。
  */
-import { type CSSProperties, useEffect, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowUpRight, ChevronDown, History, Loader2, Maximize2, Minimize2, SquarePen, Trash2, X } from "lucide-react";
 import { useNavigate } from "react-router-dom";
@@ -89,13 +89,12 @@ export default function IvyeaAgentDock() {
     navigate(sessionId ? `/console?session=${encodeURIComponent(sessionId)}` : "/console");
   };
   const retry = () => {
-    ivyeaServiceStart().catch(() => void 0);
-    void loadStatus();
+    void loadStatus(true);
   };
 
 
   /**
-   * 新开的任务由谁跑。全局是外部智能体时（不说任务台原生协议），头部显示那家和它的模型、
+   * 已有会话沿用原智能体，新对话看全局。外部会话头部显示那家和它的模型、
    * 在不在线也看那家 —— 以前一律显示 IvyeaAgent 的主脑，换了智能体也不变。
    */
   const [brief, setBrief] = useState<ConsoleAgent | null>(null);
@@ -112,18 +111,30 @@ export default function IvyeaAgentDock() {
     ? { left: fabPos.x, top: fabPos.y, right: "auto", bottom: "auto" }
     : undefined;
 
-  const loadStatus = async () => {
+  const statusSeq = useRef(0);
+  const loadStatus = useCallback(async (retryNative = false) => {
+    const seq = ++statusSeq.current;
     setLoadingStatus(true);
-    getConsoleAgent().then(setBrief).catch(() => setBrief(null));   // 拿不到就按 IvyeaAgent 显示（老样子）
+    const next = await getConsoleAgent(sessionId).catch(() => null);
+    if (seq !== statusSeq.current) return;
+    setBrief(next);
+    if (next && !next.per_turn_model) {
+      setLoadingStatus(false);
+      return;
+    }
     try {
-      setStatus(await ivyeaAgentStatus());
+      if (retryNative && next) await ivyeaServiceStart();
+      const state = await ivyeaAgentStatus();
+      if (seq !== statusSeq.current) return;
+      setStatus(state);
+      if (open && next && !retryNative && !state.available) void ivyeaServiceStart().catch(() => undefined);
     } catch (e: any) {
-      setStatus({ ok: false, available: false, base_url: "", token_configured: false,
+      if (seq === statusSeq.current) setStatus({ ok: false, available: false, base_url: "", token_configured: false,
                   error: errText(e, "状态加载失败") });
     } finally {
-      setLoadingStatus(false);
+      if (seq === statusSeq.current) setLoadingStatus(false);
     }
-  };
+  }, [sessionId, open]);
 
   const loadSessions = async () => {
     setLoadingHistory(true);
@@ -137,18 +148,11 @@ export default function IvyeaAgentDock() {
     }
   };
 
-  useEffect(() => { void loadStatus(); }, []);
-  // 系统配置里换了智能体 / 改了模型：头部马上跟着变，不用等发消息
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => onAgentChanged(() => void loadStatus()), []);
-
   useEffect(() => {
-    if (!open) return;
     void loadStatus();
-    // agent 没起来时先拉一把再说 —— 悬浮球的用户多半不会去系统配置点「启动」。
-    if (status && !status.available) ivyeaServiceStart().catch(() => void 0);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+    const off = onAgentChanged(() => void loadStatus());
+    return () => { statusSeq.current++; off(); };
+  }, [loadStatus]);
 
 
   const onFabClick = () => {
@@ -224,7 +228,7 @@ export default function IvyeaAgentDock() {
                 <div className="ivyea-agent-title">Ivyea</div>
                 <div className={"ivyea-agent-sub " + statusTone}>
                   <i className="ivyea-agent-sub-dot" />
-                  <span>{online ? currentModel : loadingStatus ? "正在连接…" : "未连接"}</span>
+                  <span>{loadingStatus ? "正在连接…" : online ? currentModel : external ? `${brief.label} · 未就绪` : "未连接"}</span>
                 </div>
               </div>
             </div>

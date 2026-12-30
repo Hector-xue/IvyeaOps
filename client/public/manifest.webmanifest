@@ -14,6 +14,8 @@
     {"src": "/pwa-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
   ],
   "shortcuts": [
+    {"name": "设备中心", "url": "/devices", "icons": [{"src": "/pwa-192.png", "sizes": "192x192"}]},
+    {"name": "新建任务", "url": "/console", "icons": [{"src": "/pwa-192.png", "sizes": "192x192"}]},
     {"name": "Bot 中控台", "url": "/bots", "icons": [{"src": "/pwa-192.png", "sizes": "192x192"}]},
     {"name": "收件箱", "url": "/inbox", "icons": [{"src": "/pwa-192.png", "sizes": "192x192"}]}
   ]

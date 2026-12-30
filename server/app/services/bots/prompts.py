@@ -10,7 +10,7 @@ import re
 from typing import Any, Iterable, Optional
 
 from app.core import json_lenient
-from app.services.bots import external
+from app.services.bots import external, references
 from app.services.bots.model import MAX_ASKS, MAX_CARDS, MAX_DEPTH, PROGRAM_BOT, new_card
 
 #: 上游结果塞进下游提示词时，每张最多这么多字
@@ -132,6 +132,11 @@ ops 功能（只从这里挑。常规数据直接查询，生成图片会消耗�
 
 输出格式（只输出这一个 JSON）：
 {{"title": "工作单标题（20 字内）", "note": "一两句话说你怎么拆的、有什么没拆进来", "cards": [{_CARD_SCHEMA}]}}"""
+    if sources := references.sources(goal):
+        prompt += "\n\n" + sources
+    if not workspace and references.exploring(goal):
+        prompt += ("\n\n" + references.ADVISE + " 在 note 中直接给简要结论。仅拆一张只读的研究或方案卡，"
+                   "将可用的来源链接写入卡片目标，不调用 ops、不写文件、不部署、不派实现任务。")
     mats = materials_block(attachments, MATERIAL_PLAN_CHARS)
     if mats:
         prompt += f"\n\n用户给的材料（拆的时候以它为准，执行者也会拿到全文）：\n{mats}"

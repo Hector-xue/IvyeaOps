@@ -101,13 +101,14 @@ def test_container_targeted_noble_floors_and_no_bulk_upgrade():
     assert recipe.count("FROM ubuntu:24.04") == 3
     runtime = recipe.rsplit("FROM ubuntu:24.04", 1)[1]
     packages = runtime.split("apt-get install -y --no-install-recommends", 1)[1].split(";", 1)[0].split()
-    assert {"dpkg", "perl-base", "libc6", "libc-bin", "login", "passwd"} <= set(packages)
+    assert {"dpkg", "perl-base", "libc6", "libc-bin", "login", "passwd", "libcryptsetup12", "libsqlite3-0"} <= set(packages)
     for name, floor in (("dpkg", "1.22.6ubuntu6.7"), ("perl-base", "5.38.2-3.2ubuntu0.9"),
                         ("libc6", "2.39-0ubuntu8.14"), ("libc-bin", "2.39-0ubuntu8.14"),
                         ("libxml2", "2.9.14+dfsg-1.3ubuntu3.10"), ("python3.12", "3.12.3-1ubuntu0.19"),
                         ("login", "1:4.13+dfsg1-4ubuntu3.4"), ("passwd", "1:4.13+dfsg1-4ubuntu3.4"),
                         ("google-chrome-stable", "159.0.8154.112"),
-                        ("libsqlite3-0", "3.45.1-1ubuntu2.12"), ("libexpat1", "2.6.1-2ubuntu0.10")):
+                        ("libcryptsetup12", "2:2.7.0-1ubuntu4.4"),
+                        ("libsqlite3-0", "3.45.1-1ubuntu2.15"), ("libexpat1", "2.6.1-2ubuntu0.10")):
         assert f"check_floor {name} {floor};" in runtime
     assert "dpkg --compare-versions" in recipe
     assert "apt-get upgrade" not in recipe and "dist-upgrade" not in recipe

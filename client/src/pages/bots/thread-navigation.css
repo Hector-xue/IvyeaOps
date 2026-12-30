@@ -1,0 +1,59 @@
+.bmg-thread .bmg-by { justify-content:flex-start; gap:6px 10px; }
+.bmg-thread .bmg-message.user .bmg-by { justify-content:flex-end; }
+.bmg-thread .bmg-branch, .bmg-thread-wrap .bmg-quote button {
+  display:inline-flex; align-items:center; justify-content:center; gap:5px; min-height:30px;
+  background:transparent; color:var(--x-ink-2); font:inherit; font-size:12px;
+  line-height:1.4; border:0; border-radius:7px; cursor:pointer; padding:4px 7px;
+}
+.bmg-thread .bmg-branch { margin-left:auto; }
+.bmg-thread .bmg-message.user .bmg-branch { order:-1; margin:0 auto 0 0; }
+.bmg-thread .bmg-message[aria-current=true] {
+  outline:1px solid var(--x-brand-line); outline-offset:3px; border-radius:8px;
+}
+.bmg-thread ::highlight(bmg-hit), .bmg-find-results mark {
+  background-color:var(--zm-vermilion-soft,var(--x-brand-soft));
+  color:var(--zm-vermilion-ink,var(--x-brand));
+}
+.bmg-thread-wrap .bmg-quote {
+  display:flex; align-items:center; flex-wrap:wrap; background:var(--x-card); color:var(--x-ink-2);
+  border:1px solid var(--x-line); border-radius:12px; padding:3px; font-size:12px;
+  position:absolute; left:4px; bottom:8px; max-width:calc(100% - 8px); box-shadow:var(--x-shadow-card);
+}
+.bmg-thread-wrap .bmg-quote + .bmg-latest { display:none; }
+.bmg-thread-wrap .bmg-quote span { padding-inline:6px; }
+.bmg-thread-wrap .bmg-quote .bmg-quote-add { color:var(--x-brand); }
+.bmg-prompts:not([open]) .bmg-find { display:none; }
+.bmg-prompts .bmg-find {
+  display:flex; flex-direction:column; overflow:hidden; width:min(404px,100%); box-sizing:border-box;
+  max-height:min(430px,46dvh); padding:0; border-radius:14px; top:calc(100% + 4px);
+  scroll-margin-top:120px;
+}
+.bmg-find-controls { display:flex; gap:8px; border-bottom:1px solid var(--x-line); padding:10px; }
+.bmg-find-controls :is(input,select) {
+  color:var(--x-ink); border:1px solid var(--x-line-2); border-radius:8px; background:var(--x-card);
+  min-height:34px; font:inherit; line-height:1.4; padding:5px 8px; min-width:0;
+}
+.bmg-find-controls input { flex:1; }
+.bmg-find-controls input:focus { border-color:var(--x-brand); outline:1px solid var(--x-brand-line); }
+.bmg-find-results { overflow:auto; overscroll-behavior:contain; padding:4px; }
+.bmg-find-results em { flex:none; color:var(--x-ink-2); font-size:12px; font-variant-numeric:tabular-nums; }
+.bmg-find-results mark { border-radius:3px; }
+.bmg-find-results p { margin:14px; text-align:center; color:var(--x-ink-2); }
+.bmg-thread .bmg-branch:hover, .bmg-thread-wrap .bmg-quote button:hover,
+.bmg-prompts[open] summary, .bmg-find-results button:is(:hover,:focus-visible) {
+  color:var(--x-brand); background:var(--x-brand-soft);
+}
+.bmg-route .bmg-prompts summary { border-radius:8px; padding-inline:7px; }
+@media (max-width:610px) {
+  .bmg-thread .bmg-branch, .bmg-thread-wrap .bmg-quote button { min-height:36px; }
+  .bmg-thread .bmg-by { gap:4px 6px; }
+  .bmg-thread .bmg-message.user { max-width:96%; }
+  .bmg-thread .bmg-message.user p { width:fit-content; margin-left:auto; }
+  .bmg-find-controls input { font-size:16px; }
+  .bmg-find-controls { padding:8px; }
+  .bmg-find-results button { line-height:1.6; padding:10px 8px; }
+  .bmg-prompts .bmg-find { max-height:clamp(148px,39dvh,350px); }
+}
+@media (max-width:360px) {
+  .bmg-route .bmg-prompts summary span { display:none; }
+}

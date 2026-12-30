@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import FieldSelect from "../../components/ds/FieldSelect";
 import MailView from "./inbox/MailView";
 import {
-  INBOX_CHANGED_EVENT, fetchInbox, markInboxAllRead, markInboxRead,
+  INBOX_CHANGED_EVENT, fetchInbox, markInboxAllRead, markInboxRead, setInboxReminders,
   type InboxItem, type InboxKind, type InboxResult,
 } from "../../api/insights";
 import { errText } from "../../lib/errText";
@@ -14,11 +14,11 @@ import { Button, Card, EmptyState, MetaItem, Notice, PageHeader, Pill, Segmented
 /**
  * 收件箱：需要你看一眼的事都在这儿。
  *
- * 审批、工单、连接失败是「必须处理」的 —— 处理掉才会消失，标已读不算；
+ * 审批、工单、连接失败可忽略本次提醒，不会改变对应事项的处理状态；
  * 异动和定时任务结果是「看过就行」的 —— 点开或「全部已读」即可。
  */
 
-type Filter = "all" | "todo" | InboxKind;
+type Filter = "all" | "todo" | "ignored" | InboxKind;
 
 const KIND_ZH: Record<InboxKind, string> = {
   desk_confirm: "电脑节点", approval: "审批", ticket: "工单", connection: "连接", alert: "异动", schedule: "定时任务", mail: "买家来信", quota: "AI 额度", bot: "Bot",
@@ -57,6 +57,7 @@ export default function Inbox() {
   const [data, setData] = useState<InboxResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
+  const [updating, setUpdating] = useState(false);
   const navigate = useNavigate();
   const seq = useRef(0);
   // ?mail=<id>：买家来信在收件箱里就地打开（看原话、改草稿、发送），不另开一个板块。
@@ -80,12 +81,18 @@ export default function Inbox() {
 
   useEffect(() => {
     void load();
-    const t = window.setInterval(() => { if (document.visibilityState === "visible") void load(); }, 60000);
-    return () => window.clearInterval(t);
+    const refresh = () => { if (document.visibilityState === "visible") void load(); };
+    const t = window.setInterval(refresh, 60000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      document.removeEventListener("visibilitychange", refresh);
+      window.clearInterval(t);
+    };
   }, [load]);
 
-  const items = useMemo(() => (data?.items || []).filter((it) =>
-    filter === "all" ? true : filter === "todo" ? !!it.sticky : it.kind === filter), [data, filter]);
+  const ignored = filter === "ignored";
+  const items = useMemo(() => ignored ? data?.ignored || [] : (data?.items || []).filter((it) =>
+    filter === "all" ? true : filter === "todo" ? !!it.sticky : it.kind === filter), [data, filter, ignored]);
 
   const counts = useMemo(() => {
     const c: Record<string, number> = {};
@@ -118,6 +125,21 @@ export default function Inbox() {
 
   const sticky = items.filter((it) => it.sticky);
   const rest = items.filter((it) => !it.sticky);
+  const change = async (rows: InboxItem[]) => {
+    if (updating) return;
+    setUpdating(true);
+    try {
+      await setInboxReminders(rows.flatMap(it => it.reminder_key ? [it.reminder_key] : []), !ignored);
+      announce();
+      await load();
+    } catch (e) {
+      await load();
+      setErr(errText(e, "更新个人提醒失败"));
+    } finally {
+      setUpdating(false);
+    }
+  };
+
   const row = (it: InboxItem) => (
     <li key={it.id}>
       <button className={"ibx-item " + it.level + (it.read ? " read" : "") + (it.sticky ? " sticky" : "")} onClick={() => void open(it)}>
@@ -137,8 +159,11 @@ export default function Inbox() {
           <span className="ibx-when dsx-num">{fmtWhen(it.ts)}</span>
           <span className="ibx-kind">{KIND_ZH[it.kind]}</span>
         </span>
-        <Icon name="chev-down" size={14} className="ibx-chev" />
+        {it.reminder_key ? null : <Icon name="chev-down" size={14} className="ibx-chev" />}
       </button>
+      {it.reminder_key && <Button kind="ghost" size="sm" className="ibx-remind" disabled={updating}
+        aria-label={(ignored ? "恢复提醒 · " : "忽略提醒 · ") + it.title}
+        onClick={() => void change([it])}>{ignored ? "恢复" : "忽略"}</Button>}
     </li>
   );
 
@@ -153,6 +178,7 @@ export default function Inbox() {
   const filters: { value: Filter; label: string; count?: number }[] = [
     { value: "all", label: "全部" },
     { value: "todo", label: "要处理", count: todo || undefined },
+    ...(ignored || data?.ignored?.length ? [{ value: "ignored" as Filter, label: "已忽略", count: data?.ignored?.length }] : []),
     ...(counts.mail || (data?.items || []).some((it) => it.kind === "mail")
       ? [{ value: "mail" as Filter, label: "买家来信", count: counts.mail }] : []),
     { value: "alert", label: "异动", count: counts.alert },
@@ -165,10 +191,10 @@ export default function Inbox() {
       <PageHeader<Filter>
         title="收件箱"
         meta={data && <>
-          <MetaItem tone={todo ? "warn" : "good"}>{todo ? `${todo} 件要处理` : "没有要处理的"}</MetaItem>
+          <MetaItem tone={todo ? "warn" : "good"}>{todo ? `${todo} 件要处理` : data.ignored?.length ? "暂无待办提醒" : "没有要处理的"}</MetaItem>
           {data.unread > 0 && <MetaItem>{data.unread} 条未读</MetaItem>}
         </>}
-        actions={hasReadable && <Button icon="step-ok" onClick={() => void readAll()}>全部已读</Button>}
+        actions={!ignored && hasReadable && <Button icon="step-ok" onClick={() => void readAll()}>全部已读</Button>}
         toolbar={
           <>
             <Segmented<Filter> value={filter} onChange={setFilter} options={filters} />
@@ -182,13 +208,20 @@ export default function Inbox() {
 
       {loading && !data ? <Card><Skeleton rows={4} height={20} /></Card> : items.length === 0 ? (
         <Card>
-          <EmptyState icon="bell" title={filter === "all" ? "收件箱是空的" : "这一类没有消息"}
-            desc={filter === "all" ? "Agent 停下来等你确认、领星工单、买家来信、ASIN 异动和定时任务的结果，都会出现在这里。" : undefined} />
+          <EmptyState icon="bell" title={ignored ? "没有已忽略的提醒" : filter === "all" ? "收件箱是空的" : "这一类没有消息"}
+            desc={data?.ignored?.length && (filter === "all" || filter === "todo") ?
+              <Button size="sm" onClick={() => setFilter("ignored")}>查看已忽略的 {data.ignored.length} 条提醒</Button> :
+              filter === "all" ? "Agent 停下来等你确认、领星工单、买家来信、ASIN 异动和定时任务的结果，都会出现在这里。" : undefined} />
         </Card>
       ) : (
         <div className="dsx-stack">
           {sticky.length > 0 && (
-            <Card flush title="需要你处理" desc="处理掉才会消失，标已读不算">
+            <Card flush title={ignored ? "已忽略的提醒" : "需要你处理"}
+              desc={ignored ? "恢复后重新计入未读。已处理的事项会自动移除。" :
+                data?.ignored ? "忽略只关闭你的本次提醒，不会代为处理。可在「已忽略」中恢复。" : "处理完成后自动移除"}
+              actions={sticky.length > 1 && sticky.every(it => it.reminder_key) &&
+                <Button size="sm" className="ibx-batch" disabled={updating}
+                  onClick={() => void change(sticky)}>{ignored ? "恢复" : "忽略"}这 {sticky.length} 条</Button>}>
               <ul className="ibx-list">{sticky.map(row)}</ul>
             </Card>
           )}

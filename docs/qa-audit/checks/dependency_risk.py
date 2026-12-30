@@ -107,7 +107,8 @@ def dependencies(out, inspect_pillow=verify_pillow):
 
 
 def reviewed_os():
-    # Actual Noble runtime findings, run 52488821680 / job 162382568899.
+    # Noble runtime review 52488821680, revised for 52674810330 (USN-9927-1 and USN-9934-1).
+    # An affected scanner row is retained even when the distro has already shipped the fix.
     with Path(__file__).with_name("noble_reviewed.csv").open(encoding="utf8", newline="") as stream:
         rows = csv.reader(stream)
         require(next(rows) == ["package", "version", "advisory", "severity"], "Unknown review format")
@@ -123,7 +124,7 @@ def image(report, digest, inspect_pillow=verify_pillow):
             and meta["OS"]["Name"] == "24.04" and not meta["OS"].get("EOSL"),
             "Unexpected, unsupported or mismatched image")
     reviewed = reviewed_os()
-    packages, os_names, lang_names = set(), set(), set()
+    packages, os_names, lang_names, os_packages = set(), set(), set(), set()
     hits, blocked = set(), set()
     pillow = False
     for result in report["Results"]:
@@ -131,7 +132,15 @@ def image(report, digest, inspect_pillow=verify_pillow):
         for pkg in result.get("Packages", []):
             packages.add((pkg["Name"], pkg["Version"]))
             if kind == "os-pkgs":
-                os_names.add(pkg["Name"].split(":")[0])
+                name = pkg["Name"].split(":")[0]
+                os_names.add(name)
+                # Trivy splits dpkg inventory fields but reports a complete InstalledVersion.
+                version = pkg["Version"]
+                if pkg.get("Release"):
+                    version += "-" + pkg["Release"]
+                if pkg.get("Epoch"):
+                    version = f"{pkg['Epoch']}:{version}"
+                os_packages.add((name, version))
             elif kind == "lang-pkgs":
                 lang_names.add(re.sub(r"[-_.]+", "-", pkg["Name"]).lower())
         for issue in result.get("Vulnerabilities", []):
@@ -141,7 +150,7 @@ def image(report, digest, inspect_pillow=verify_pillow):
             hits.add(row)
             if status != "affected" or fix not in (None, "") or key[3] not in ("LOW", "MEDIUM"):
                 blocked.add(row)
-            elif kind == "os-pkgs" and key in reviewed:
+            elif kind == "os-pkgs" and key in reviewed and key[:2] in os_packages:
                 continue
             elif kind == "lang-pkgs" and key == ("pillow", PILLOW, CVE, "MEDIUM"):
                 pillow = True
@@ -151,7 +160,7 @@ def image(report, digest, inspect_pillow=verify_pillow):
     print("unique advisories", len({row[2] for row in hits}), "with listed fix", sum(row[4] != "-" for row in hits))
     for row in sorted(hits):
         print("triage", *row, "BLOCK" if row in blocked else "WARN")
-    missing_os = {"libxml2", "libsqlite3-0", "libexpat1", "python3.12", "google-chrome-stable",
+    missing_os = {"libcryptsetup12", "libxml2", "libsqlite3-0", "libexpat1", "python3.12", "google-chrome-stable",
                   "login", "passwd", "dpkg", "perl-base", "libc6", "libc-bin"} - os_names
     missing_python = {"ivyea-agent", "pillow", "playwright", "cryptography", "imageio-ffmpeg"} - lang_names
     print("Missing OS packages", sorted(missing_os), "missing Python packages", sorted(missing_python))

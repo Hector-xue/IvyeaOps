@@ -24,6 +24,7 @@ export type DataSourceMeta = {
   custom?: boolean;
   onDemand?: boolean;
   direct?: boolean;
+  historyOnly?: boolean;
   /** 自定义源已配好的能力名（用来说明缺什么） */
   caps?: string[];
 };
@@ -142,7 +143,13 @@ export function loadCustomDataSources(force = false): Promise<DataSourceMeta[]> 
       } catch { /* 问不到就当都可用，别挡页面 */ }
       if (current !== version) return customs;
       const stored = (body.member_views || []).filter(x=>["web:sellersprite","web:helium10"].includes(x.id))
-        .map((x): DataSourceMeta => ({id:x.id as DataSourceId,name:x.name,custom:true,ready:true,
+        .map((x): DataSourceMeta => x.history_only || x.requires_login ? {
+          id:x.id as DataSourceId, name:x.name, custom:true, ready:!!x.history_only && !x.requires_login,
+          surfaces:["home"], historyOnly:!!x.history_only,
+          note:x.requires_login ? "无法核对原账号或数据仓已关闭，请在管理数据源中检查并重新登录。" :
+            x.history_reason==="review" ? "市场看板可查看本机历史，更新数据时需重新登录。" :
+            "网页登录已过期，仅可在市场看板查看原账号已保存的记录。",
+        } : ({id:x.id as DataSourceId,name:x.name,custom:true,ready:true,
           surfaces:["home","market","playbook"],onDemand:!!x.on_demand||!!x.direct,direct:!!x.direct,
           note:x.direct?"先读本机，缺失或过期时自动查卖家精灵网页并保存。":
             x.on_demand ? "先读数据仓。手动查单条时，缺数据才打开已授权网页" : "仅读取已入库的单品和关键词",
@@ -245,7 +252,7 @@ export function dataSourceMeta(id: DataSourceId, surface?: DataSourceSurface): D
     ...source,
     ready: source.ready && onSurface && !noKey,
     note: noKey ? "没填 Key：到 系统配置 → 市场数据"
-      : source.custom && source.ready && !onSurface ? missingNote(source, surface)
+      : source.custom && source.ready && !onSurface && !source.historyOnly ? missingNote(source, surface)
       : source.note,
   };
 }

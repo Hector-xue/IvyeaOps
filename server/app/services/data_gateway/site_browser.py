@@ -20,6 +20,7 @@ from urllib.parse import unquote, urlsplit
 
 from app.core.errors import ServiceError
 from . import web_query
+from .session_errors import LoginExpired as LoginExpired, SessionReview
 
 LOGIN = {
     "web:sellersprite": "https://www.sellersprite.com/cn/w/user/login",
@@ -40,10 +41,6 @@ _ASSETS = ("distributetop.com", "lingxingerp.com", "captcha.qcloud.com", "captch
            "hcaptcha.com", "challenges.cloudflare.com", "captcha-delivery.com", "amazonaws.com", "amazon.com",
            "jsdelivr.net", "sellersprite.cn", "h10.me", "fontawesome.com", "bootstrapcdn.com")
 _EXCLUDE = re.compile(r"password|passwd|pwd|remember|loginform|accountinfo|profile|history|analytics|formdata", re.I)
-
-
-class SessionReview(ServiceError):
-    """供应商限制或身份未确认。暂停使用，保留密文等待本人处理。"""
 
 
 # 只看可见告警和独立错误页。表格中的商品名、搜索词以及未授权的其他菜单不能证明撤权。
@@ -89,10 +86,6 @@ def check_warning(exc):
     # 配对端协议将 HTTP/业务 429、401、403 及安全提示合并。DOM 警告也包含限频。
     if any(hint in str(exc) for hint in ("访问受限", "账号警告")):
         raise SessionReview(409, "网站限制访问或需要验证，已暂停查询并保留会话，请本人核对") from None
-
-
-class LoginExpired(SessionReview):
-    """登录已失效，停止联网。与授权撤销、身份不符及风控复核分开处理。"""
 
 
 class LoginPending(SessionReview):

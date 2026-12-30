@@ -3,6 +3,7 @@
  * 以及要打开哪条历史会话（页面模式看地址栏，嵌入模式听外壳）。
  * 从 Console.tsx 拆出（2026-12-09 解耦复查）。
  */
+import { useCurrentEntry } from "../../../lib/useCurrentEntry";
 import { useCallback, useEffect, useRef } from "react";
 import type { Location, NavigateFunction } from "react-router-dom";
 import type { ComposerValue } from "../../../components/console/Composer";
@@ -22,6 +23,7 @@ export function useConsoleEntry(opts: {
   setComposer: React.Dispatch<React.SetStateAction<ComposerValue>>;
 }) {
   const { embedded, embedSession, resetSignal, onSessionChange, location, navigate, resetSession, setComposer } = opts;
+  const isCurrent = useCurrentEntry();
 
   useEffect(() => {
     const handler = () => {
@@ -72,16 +74,16 @@ export function useConsoleEntry(opts: {
    */
   const onNewSessionId = useCallback((id: string) => {
     if (embedded) onSessionChange?.(id);
-    else if (new URLSearchParams(window.location.search).get("session") !== id) {
+    else if (isCurrent() && new URLSearchParams(window.location.search).get("session") !== id) {
       navigate(`/console?session=${encodeURIComponent(id)}`, { replace: true });
     }
-  }, [embedded, onSessionChange, navigate]);
+  }, [embedded, onSessionChange, navigate, isCurrent]);
 
   /** 打不开那条会话：离开它。 */
   const leaveSession = useCallback(() => {
     if (embedded) onSessionChange?.("");
-    else navigate("/console", { replace: true });
-  }, [embedded, onSessionChange, navigate]);
+    else if (isCurrent()) navigate("/console", { replace: true });
+  }, [embedded, onSessionChange, navigate, isCurrent]);
 
   return { urlSession, onNewSessionId, leaveSession };
 }

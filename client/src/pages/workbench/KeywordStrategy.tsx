@@ -77,7 +77,7 @@ export default function KeywordStrategy() {
   const srcOpt = opts?.sources.find((x) => x.id === primaryId);
   const allOpt = opts ? allSourcesChoice(srcOpt?.label || "", (opts.cross_sources || []).length) : null;
   const srcList = opts && allOpt ? [allOpt, ...opts.sources] : undefined;
-  const srcReady = isAll ? (allOpt ? allOpt.ready && !!srcOpt?.ready : ready) : (srcOpt ? srcOpt.ready : ready);
+  const srcReady = local ? !!srcOpt?.ready : isAll ? (allOpt ? allOpt.ready && !!srcOpt?.ready : ready) : (srcOpt ? srcOpt.ready : ready);
   const unitOf = (id?: string) => opts?.sources.find((x) => x.id === (id || "sorftime"))?.unit || "点";
   // 选项到了、默认那家没接好而别家接好了：直接换成接好的那家，别让人对着灰按钮找原因
   useEffect(() => {
@@ -124,7 +124,7 @@ export default function KeywordStrategy() {
   const localChoices=local&&mode==="asin"?(localStore?.rows||[]).filter(r=>r.asin===q&&r.site===site):[];
   const selectedSku=localChoices.find(r=>JSON.stringify([r.shop,r.msku])===sku);
   const start = async () => {
-    if (!qOk || !rivalsOk || running) return;
+    if (!qOk || !rivalsOk || running || srcReady === false) return;
     setErr("");
     try {
       const meta = await insightStart("keyword_strategy", {

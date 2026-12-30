@@ -16,7 +16,7 @@ from pydantic import BaseModel
 from app.agents import repos
 from app.agents.db import db_conn
 from app.agents.actor import actor_is_admin, require_admin_actor
-from app.core import system_paths
+from app.core import companion_storage, system_paths
 from app.core.errors import ServiceError
 
 WORKSPACES_ROOT = os.getenv("WORKSPACES_ROOT") or os.path.expanduser("~")
@@ -64,6 +64,8 @@ def _resolve_in_project(project_root: str, target: str) -> str:
     """
     resolved = (os.path.abspath(target) if os.path.isabs(target)
                 else os.path.abspath(os.path.join(project_root, target)))
+    if companion_storage.private(resolved):
+        raise ServiceError(403, "通知授权文件不可访问")
     if actor_is_admin():
         return resolved
 
@@ -96,7 +98,7 @@ def _build_file_tree(dir_path: str, max_depth: int = 3, depth: int = 0) -> list[
         return items
     with entries:
         for entry in entries:
-            if entry.name in _HEAVY_DIRS:
+            if entry.name in _HEAVY_DIRS or companion_storage.reserved(entry.name):
                 continue
             item_path = os.path.join(dir_path, entry.name)
             try:

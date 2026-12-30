@@ -3,6 +3,7 @@ import {
   connectShared, disconnectShared, getGlobalAgent, getSharedState, probeAgent, selectGlobalAgent, setAgentModel,
   type AgentId, type AgentRow, type GlobalAgentOverview, type ProbeResult, type SharedState,
 } from "../../../api/globalAgent";
+import ProviderMark, { hasProviderLogo } from "../../../components/quota/ProviderMark";
 import { errText } from "../../../lib/errText";
 import { HS_FOLD_OPEN_EVENT } from "../../../lib/settingsNav";
 import CustomCliAgents from "./CustomCliAgents";
@@ -30,10 +31,12 @@ export default function AgentsSection({ onOverview, refresh = 0 }: {
   const [shared, setShared] = useState<Record<string, SharedState | "checking">>({});
   const [probes, setProbes] = useState<Record<string, ProbeResult | string>>({});
   const [notice, setNotice] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
+  const requestId = useRef(0);
 
   const loadShared = useCallback((rows: AgentRow[]) => {
     for (const r of rows) {
-      if (!r.installed || r.capabilities.builtin_shared || r.shared_layer !== null) continue;
+      if (!r.installed || r.capabilities.builtin_shared || r.capabilities.transient_shared || r.shared_layer !== null) continue;
       setShared((s) => ({ ...s, [r.id]: "checking" }));
       getSharedState(r.id)
         .then((st) => setShared((s) => ({ ...s, [r.id]: st })))
@@ -42,13 +45,18 @@ export default function AgentsSection({ onOverview, refresh = 0 }: {
   }, []);
 
   const load = useCallback(async (fresh = false) => {
+    const id = ++requestId.current;
+    if (fresh) setRefreshing(true);
     try {
       const d = await getGlobalAgent(fresh);
+      if (id !== requestId.current) return;
       setData(d);
       setErr("");
       loadShared(d.items);
     } catch (e) {
-      setErr(errText(e, "读取智能体失败"));
+      if (id === requestId.current) setErr(errText(e, "读取智能体失败"));
+    } finally {
+      if (id === requestId.current) setRefreshing(false);
     }
   }, [loadShared, setData]);
   useEffect(() => { void load(); }, [load]);
@@ -65,9 +73,13 @@ export default function AgentsSection({ onOverview, refresh = 0 }: {
     const res = await selectGlobalAgent(r.id);
     setData(res.overview);
     if (res.shared_layer) setShared((s) => ({ ...s, [r.id]: res.shared_layer as SharedState }));
-    setNotice(res.shared_layer && !res.shared_layer.connected
-      ? `已切到 ${r.label}，但共享层没接上：${res.shared_layer.error || "原因未知"}`
-      : `已切到 ${r.label}，各板块的 AI 现在都用它`);
+    const selected = res.overview.items.find((item) => item.selected) || r;
+    const sharedFailed = res.shared_layer && !res.shared_layer.connected &&
+      !res.shared_layer.transient && !selected.capabilities.transient_shared;
+    const note = !selected.ready ? (selected.problem || "暂未就绪")
+      : sharedFailed ? `共享层未接入，${res.shared_layer?.error || "请重新检测"}`
+      : "已有对话仍由原智能体继续";
+    setNotice(`全局智能体已切到 ${selected.label}。${note}。`);
   });
 
   const toggleShared = (r: AgentRow, connect: boolean) => run(r.id, "shared", async () => {
@@ -89,6 +101,7 @@ export default function AgentsSection({ onOverview, refresh = 0 }: {
   if (!data) return <div className="agx-loading" aria-busy="true">正在查本机装了哪些智能体…</div>;
 
   const current = data.items.find((r) => r.selected);
+  const selecting = Object.values(busy).includes("select");
   return (
     <div className="agx">
       <div className="agx-head">
@@ -105,13 +118,16 @@ export default function AgentsSection({ onOverview, refresh = 0 }: {
             )}
           </span>
         </div>
-        <button type="button" className="agx-link" onClick={() => void load(true)}>重新探测</button>
+        <button type="button" className="agx-link" disabled={refreshing || selecting}
+          onClick={() => { setProbes({}); setNotice(""); void load(true); }}>
+          {refreshing ? "正在探测…" : "重新探测"}
+        </button>
       </div>
       {notice && <div className="agx-notice" role="status">{notice}</div>}
 
       <ul className="agx-list">
         {data.items.map((r) => (
-          <AgentItem key={r.id} r={r} busy={busy[r.id] || ""} probe={probes[r.id]}
+          <AgentItem key={r.id} r={r} busy={busy[r.id] || ""} locked={refreshing || selecting} probe={probes[r.id]}
             shared={r.capabilities.builtin_shared ? { connected: true, builtin: true } : (shared[r.id] ?? (r.shared_layer === null ? undefined : { connected: !!r.shared_layer }))}
             onSelect={() => void select(r)} onProbe={() => void probe(r)}
             onShared={(on) => void toggleShared(r, on)} />
@@ -130,25 +146,31 @@ export default function AgentsSection({ onOverview, refresh = 0 }: {
   );
 }
 
-function AgentItem({ r, busy, shared, probe, onSelect, onProbe, onShared }: {
+function AgentItem({ r, busy, locked, shared, probe, onSelect, onProbe, onShared }: {
+  locked: boolean;
   r: AgentRow; busy: string; shared: SharedState | "checking" | undefined; probe: ProbeResult | string | undefined;
   onSelect: () => void; onProbe: () => void; onShared: (on: boolean) => void;
 }) {
-  const meta = [r.version && `v${r.version}`, r.model || r.account].filter(Boolean).join(" · ");
+  const meta = [r.version && (/^\d/.test(r.version) ? `v${r.version}` : r.version), r.model_override || r.model || r.account].filter(Boolean).join(" · ");
   return (
     <li className={"agx-row" + (r.selected ? " is-on" : "") + (r.installed ? "" : " is-missing")} data-agent={r.id}>
       <div className="agx-main">
         <div className="agx-name">
+          {hasProviderLogo(r.id) && <ProviderMark id={r.id} label={r.label} />}
           <b>{r.label}</b>
           {r.selected && <span className="agx-badge">全局</span>}
           {meta && <span className="agx-meta">{meta}</span>}
         </div>
         <div className="agx-state">
-          {!r.installed ? <span className="agx-muted">没装{r.fix ? ` · ${r.fix}` : ""}</span>
-            : r.ready ? <span className="agx-ok">就绪{r.capabilities.vision ? " · 能看图" : " · 不能看图"}</span>
+          {!r.installed ? <span className="agx-muted">{r.problem && r.problem !== "没安装" ? r.problem : "没装"}{r.fix ? ` · ${r.fix}` : ""}</span>
+            : r.ready ? <span className="agx-ok">{r.logged_in === null && r.notice ? "已检测到" : "就绪"}{r.capabilities.vision ? " · 能看图" : " · 不直接看图"}</span>
               : <span className="agx-bad">{r.problem}{r.fix ? ` · ${r.fix}` : ""}</span>}
-          {r.installed && <SharedChip state={shared} builtin={r.capabilities.builtin_shared} busy={busy === "shared"} onToggle={onShared} />}
+          {r.installed && (r.capabilities.transient_shared
+            ? <span className="agx-chip" title="启用工具时，按本轮权限临时接入，不改写本机智能体配置">共享工具 · 按轮接入</span>
+            : <SharedChip state={shared} builtin={r.capabilities.builtin_shared} busy={busy === "shared"} onToggle={onShared} />)}
         </div>
+        {r.ready && r.notice && <span className="agx-session">{r.notice}</span>}
+        {r.ready && r.session_hint && <span className="agx-session">{r.session_hint}</span>}
         {probe && <ProbeLine p={probe} />}
       </div>
       {r.installed && (
@@ -157,7 +179,7 @@ function AgentItem({ r, busy, shared, probe, onSelect, onProbe, onShared }: {
             {busy === "probe" ? "实测中…" : "实测"}
           </button>
           {!r.selected && (
-            <button type="button" className="dsx-btn sm primary" data-act="select" onClick={onSelect} disabled={!!busy}>
+            <button type="button" className="dsx-btn sm primary" data-act="select" onClick={onSelect} disabled={!!busy || locked}>
               {busy === "select" ? "切换中…" : "设为全局"}
             </button>
           )}

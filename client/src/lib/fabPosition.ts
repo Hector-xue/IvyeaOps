@@ -108,9 +108,7 @@ function currentPos(): FabPos {
 
 /**
  * 拖动手柄：把返回的回调挂到要能拖的元素上（球本身、小标的外框都行），拖的都是同一份位置。
- * 按下之后在 window 上听移动 / 松开，不用 setPointerCapture：
- *   · 捕获要等超过阈值才做的话，第一下移动就可能已经离开了球，事件不再发给它（球不跟手）；
- *   · 一按下就捕获的话，没拖只是点一下，click 会落到捕获的外框上、点不到里面的按钮（额度小标打不开）。
+ * 从实际按钮捕获指针。跨过终端的 iframe 也能收到松手，点按小标时 click 仍落在小标按钮上。
  * 拖过之后紧跟的那次 click 要吞掉（onClickCapture），不然松手就打开了。
  */
 export function fabDragHandlers() {
@@ -120,13 +118,23 @@ export function fabDragHandlers() {
       if (e.button !== 0) return;
       const id = e.pointerId;
       const sx = e.clientX, sy = e.clientY;
-      const o = currentPos();
+      // 临时停靠时从可见位置开始拖，原存储坐标只在用户确实移动后更新。
+      const target = e.currentTarget;
+      const button = e.target instanceof Element ? e.target.closest("button") : null;
+      (button ?? target).setPointerCapture(id);
+      const rect = target.getBoundingClientRect();
+      const docked = document.body.hasAttribute("data-fab-header");
+      const o = docked ? { x: rect.right - fabSize(), y: rect.top + (target === ballEl ? 0 : reserve) } : currentPos();
       let moved = false;
       swallowClick = false;
       const move = (ev: PointerEvent) => {
         if (ev.pointerId !== id) return;
         const dx = ev.clientX - sx, dy = ev.clientY - sy;
         if (!moved && Math.abs(dx) + Math.abs(dy) < DRAG_THRESHOLD) return;
+        if (!moved) {
+          document.body.setAttribute("data-fab-drag", "");
+          document.body.removeAttribute("data-fab-header");
+        }
         moved = true;
         setFabPos(clampFabPos({ x: o.x + dx, y: o.y + dy }));
       };
@@ -135,6 +143,7 @@ export function fabDragHandlers() {
         window.removeEventListener("pointermove", move);
         window.removeEventListener("pointerup", up);
         window.removeEventListener("pointercancel", up);
+        document.body.removeAttribute("data-fab-drag");
         if (moved && pos) {
           // 松手那一下的 click 紧跟着同步派发；松在元素外面就根本没有 click —— 下一轮就清掉，
           // 免得把用户下一次真点吞了

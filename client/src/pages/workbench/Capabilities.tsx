@@ -12,7 +12,7 @@
  * 这一页把两边都标明来源分区列出，不再让人以为只有一套。
  */
 import Icon from "../../components/Icon";
-import { Button, Card, EmptyState, MetaItem, Notice, PageHeader, Pill, Segmented } from "../../components/ds";
+import { Button, Card, EmptyState, MetaItem, Notice, PageHeader, Pill, Segmented, Skeleton } from "../../components/ds";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { lazyRetry } from "../../lib/lazyRetry";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -41,7 +41,7 @@ import { errText } from "../../lib/errText";
 import { APPROVAL_MODES, approvalLabel, type ApprovalWire } from "../../lib/approvalModes";
 import CommunityMarket from "./CommunityMarket";
 import RosterTable from "../bots/RosterTable";
-import { AuthTab, SourceRoutes, TableCard } from "./capabilities/DataSources";
+import { AuthTab, LocalAccounts, SourceRoutes, TableCard } from "./capabilities/DataSources";
 import BrainProviders from "./capabilities/BrainProviders";
 
 // Skill 中心那三块并进来了。**懒加载**：它们加起来 1500+ 行（还带代码编辑器和文件树），
@@ -307,6 +307,8 @@ function McpTab({ isAdmin }: { isAdmin: boolean }) {
   const notify = useToast();
   const confirm = useConfirm();
   const [rows, setRows] = useState<AgentMcpServer[]>([]);
+  const [failed, setFailed] = useState(false);
+  const [revision, setRevision] = useState(0);
   const [claude, setClaude] = useState<{ name: string; transport: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [form, setForm] = useState({ ...BLANK_FORM });
@@ -318,7 +320,9 @@ function McpTab({ isAdmin }: { isAdmin: boolean }) {
       const d = await ivyeaMcpServers();
       setRows(d.servers || []);
       setClaude(d.claude_servers || []);
+      setFailed(false);
     } catch (e: any) {
+      setFailed(true);
       notify("error", errText(e, "读取 MCP 配置失败"));
     } finally {
       setLoading(false);
@@ -340,6 +344,7 @@ function McpTab({ isAdmin }: { isAdmin: boolean }) {
         trusted: form.trusted,
       });
       notify("success", `已保存 ${form.name.trim()}`);
+      setRevision(v => v + 1);
       setForm({ ...BLANK_FORM });
       setOpen(false);
       await load();
@@ -363,6 +368,7 @@ function McpTab({ isAdmin }: { isAdmin: boolean }) {
     try {
       await ivyeaMcpDelete(row.name);
       notify("success", `已移除 ${row.name}`);
+      setRevision(v => v + 1);
       await load();
     } catch (e: any) {
       notify("error", errText(e, "移除失败"));
@@ -371,11 +377,13 @@ function McpTab({ isAdmin }: { isAdmin: boolean }) {
 
   return (
     <>
+      {isAdmin && <LocalAccounts />}
       <Section
-        title="Agent 的 MCP"
-        sub="~/.ivyea/mcp.json · 决定工作台里的 Agent 能连哪些工具和数据"
+        title={loading || failed ? "Agent 的 MCP" : `Agent 的 MCP · 已配置 ${rows.length} 台`}
+        sub="这里列出注册的 MCP 服务器。数据源检查结果见下方。"
       >
-        {loading ? <div className="skeleton line lg" /> : rows.length === 0 ? (
+        {failed ? <div>未能读取 MCP 配置 <Button size="sm" onClick={() => void load()}>重试</Button></div> :
+          loading ? <div className="skeleton line lg" /> : rows.length === 0 ? (
           <Empty>还没有配置 MCP 服务器。在「系统配置 → 数据源」填好密钥会自动同步进来，也可以在这里手动加。</Empty>
         ) : (
           <TableCard>
@@ -446,12 +454,13 @@ function McpTab({ isAdmin }: { isAdmin: boolean }) {
       </Section>
 
       <Section title="数据源怎么到智能体手里"
-               sub="在「系统配置 → 数据源」接好的都在这里，包括自己接的（Helium 10、西柚等）。内置智能体就是 IvyeaAgent。密钥都留在 IvyeaOps，自己接的数据源经上面那台 ivyea-ops 中转，不抄进各家智能体的配置">
-        <SourceRoutes />
+               sub="按最近一次接口检查显示状态。直连和中转说明接入方式，领星 OpenAPI 的结果仅适用于该接口。">
+        <SourceRoutes key={revision} />
       </Section>
 
       <Section title="Claude Code 的 MCP" sub="~/.claude.json · 只读展示，供对照；在「外部智能体」板块里管理">
-        {claude.length === 0 ? <Empty>没有读到 Claude Code 的 MCP 配置。</Empty> : (
+        {failed ? <Empty>暂时无法读取 Claude Code 的 MCP 配置。</Empty> :
+          loading ? <Skeleton rows={1} /> : claude.length === 0 ? <Empty>没有读到 Claude Code 的 MCP 配置。</Empty> : (
           <div className="cap-chips">
             {claude.map((c) => (
               <span className="cap-chip" key={c.name}>{c.name}<em>{c.transport}</em></span>
@@ -634,7 +643,7 @@ function CapabilitiesInner() {
         {active === "skills" && <SkillsTab canRunSkillHub={canMarket} />}
         {active === "mcp" && <McpTab isAdmin={isAdmin} />}
         {active === "agents" && <AgentsTab isAdmin={isAdmin} />}
-        {active === "auth" && <AuthTab />}
+        {active === "auth" && isAdmin && <><LocalAccounts /><AuthTab /></>}
       </div>
     </div>
   );
