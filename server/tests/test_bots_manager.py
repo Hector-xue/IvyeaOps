@@ -96,10 +96,13 @@ def test_first_turn_is_inert_and_old_paths_cannot_authorize(local):
     asyncio.run(case())
 
 
-@pytest.mark.parametrize("tamper", ["", "export.py", "extra.py"])
-def test_real_git_failure_fix_retest_and_delivery(local, tmp_path, monkeypatch, tamper):
+@pytest.mark.parametrize("tamper,managed,revise", [
+    ("", True, False), ("export.py", True, False), ("extra.py", True, False),
+    ("", True, True), ("", False, True),
+])
+def test_real_git_failure_fix_retest_and_delivery(local, tmp_path, monkeypatch, tamper, managed, revise):
     from app.core.config import settings
-    monkeypatch.setenv("IVYEA_OPS_MANAGED_ENV", "1")
+    monkeypatch.setenv("IVYEA_OPS_MANAGED_ENV", "1" if managed else "0")
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
     monkeypatch.setattr(settings, "data_dir", tmp_path / "managed")
     root = tmp_path / "source"
@@ -164,11 +167,24 @@ def test_real_git_failure_fix_retest_and_delivery(local, tmp_path, monkeypatch, 
         assert rounds[1]["dispatch"] != rounds[0]["dispatch"]
         assert rounds[1]["reviewer"] != rounds[1]["by"]
         assert workdirs[0] == workdirs[1]
-        assert workdirs[0].is_relative_to(tmp_path / ".ivyea-bot-worktrees")
+        parent = tmp_path / ".ivyea-bot-worktrees" if managed else store.mission_dir(mid)
+        assert workdirs[0].is_relative_to(parent)
         assert git("rev-parse", "HEAD") == base and not git("status", "--porcelain")
         assert "export.py" in service.diff(mid, m["cards"][0]["id"], OWNER)["diff"]
+        if revise:
+            await action(mid, "revise", "另拟一个方案")
+            await manager._talks[mid]
+            revised = store.load(mid)
+            assert revised["manager"]["history"][0]["cards"][0]["id"] == m["cards"][0]["id"]
+            assert revised["cards"][0]["id"] != m["cards"][0]["id"]
+            await action(mid, "cancel", revision=2)
+            with pytest.raises(ServiceError):
+                await service.delete(mid, dict(OWNER, id=2))
+            assert workdirs[0].is_dir() and git("branch", "--list", "bot/*")
         await service.delete(mid, OWNER)
         assert not workdirs[0].exists() and not git("branch", "--list", "bot/*")
+        assert git("worktree", "list", "--porcelain").count("worktree ") == 1
+        assert git("rev-parse", "HEAD") == base and not git("status", "--porcelain")
     asyncio.run(case())
 
 

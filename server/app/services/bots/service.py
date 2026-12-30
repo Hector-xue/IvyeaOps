@@ -445,10 +445,14 @@ async def _delete(mid: str, principal: dict[str, Any]) -> dict[str, Any]:
         raise ServiceError(status_code=409, detail="还在跑，先暂停或取消再删")
     if m.get("workspace"):
         if m.get("manager"):
+            # 调整方案时旧卡连同代码副本一起保留，只有创建者删除整单时才一并清理。
+            revisions = [*m["manager"].get("history", []), m]
+            ids = dict.fromkeys(c["id"] for revision in revisions for c in revision["cards"] if c.get("write"))
+            if not all(store.valid_id(cid) for cid in ids):
+                raise ServiceError(409, "任务卡编号异常，未清理代码副本")
             with gitwork.local_only():
-                for card in m["cards"]:
-                    if card.get("write"):
-                        await asyncio.to_thread(gitwork.remove_card, m["workspace"], store.code_dir(mid), mid, card["id"])
+                for cid in ids:
+                    await asyncio.to_thread(gitwork.remove_card, m["workspace"], store.code_dir(mid), mid, cid)
         else:
             await asyncio.to_thread(gitwork.cleanup, m["workspace"], store.mission_dir(mid), mid)
     store.delete(mid)

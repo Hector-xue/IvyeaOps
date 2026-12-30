@@ -115,6 +115,24 @@ class RiskChecks(unittest.TestCase):
             with redirect_stdout(StringIO()), self.assertRaises(ValueError):
                 risk.image(report, "same", self.fail)
             issue["InstalledVersion"] = version
+        # Trivy emits separate dpkg fields in Packages and a formatted version in Vulnerabilities.
+        for pkg in os_group["Packages"]:
+            epoch, _, version = pkg["Version"].rpartition(":")
+            upstream, _, release = version.rpartition("-")
+            if epoch:
+                pkg["Epoch"] = int(epoch)
+            if upstream:
+                pkg.update(Version=upstream, Release=release)
+        with redirect_stdout(StringIO()) as out:
+            risk.image(report, "same", lambda: None)
+        self.assertEqual(out.getvalue().count(" WARN"), 110)
+        crypt = next(p for p in os_group["Packages"] if p["Name"] == "libcryptsetup12")
+        for field, value in (("Epoch", 1), ("Release", "1ubuntu4.2"), ("Version", "2.6.0")):
+            original = crypt[field]
+            crypt[field] = value
+            with redirect_stdout(StringIO()), self.assertRaises(ValueError):
+                risk.image(report, "same", self.fail)
+            crypt[field] = original
         with self.assertRaises(ValueError):
             risk.image(report, "other", self.fail)
         for change in ({"FixedVersion": "next"}, {"Severity": "HIGH"}, {"Severity": "CRITICAL"},

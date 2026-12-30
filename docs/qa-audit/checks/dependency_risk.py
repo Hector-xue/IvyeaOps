@@ -134,7 +134,13 @@ def image(report, digest, inspect_pillow=verify_pillow):
             if kind == "os-pkgs":
                 name = pkg["Name"].split(":")[0]
                 os_names.add(name)
-                os_packages.add((name, pkg["Version"]))
+                # Trivy splits dpkg inventory fields but reports a complete InstalledVersion.
+                version = pkg["Version"]
+                if pkg.get("Release"):
+                    version += "-" + pkg["Release"]
+                if pkg.get("Epoch"):
+                    version = f"{pkg['Epoch']}:{version}"
+                os_packages.add((name, version))
             elif kind == "lang-pkgs":
                 lang_names.add(re.sub(r"[-_.]+", "-", pkg["Name"]).lower())
         for issue in result.get("Vulnerabilities", []):
