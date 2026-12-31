@@ -340,18 +340,31 @@ def dispatch(program, args):
 
 
 def bridge(source, home):
-    """One-time handoff for v1.14.2/3, whose original UI cannot start the supervisor."""
+    """Import a verified, separately extracted bundle for a stopped, compatible desktop."""
     from dotenv import dotenv_values
     from app.core import writer
-    previous = text(home / "VERSION")
+    check(home != source and home not in source.parents and source not in home.parents,
+          "请把新版解压到原安装目录以外的空文件夹")
+    old = active(home)
+    previous = text(old / "VERSION")
     tag = text(source / "VERSION")
-    check(previous in ("v1.14.2", "v1.14.3") and number(tag) > number(previous)
-          and home != source and home not in source.parents and source not in home.parents
-          and not os.path.lexists(home / ACTIVE), "请选择已停止的 v1.14.2 或 v1.14.3 原安装目录")
+    bootstrap = previous in ("v1.14.2", "v1.14.3")
+    check((bootstrap or previous in ("v1.14.4", "v1.14.5")) and number(tag) > number(previous),
+          "请选择已停止的 v1.14.2 至 v1.14.5 原安装目录，且目标版本须更高")
+    binding = identity(home)
+    if old == home:
+        check(not os.path.lexists(home / ACTIVE), "原程序绑定异常")
+    else:
+        selected = record(home / ACTIVE)
+        check(not bootstrap and selected.get("identity") == binding and selected.get("tag") == previous,
+              "原程序绑定不符")
+    if not bootstrap:
+        eligible(old, home / "data")
+    check(record(home / STATUS).get("phase") != "installing"
+          and not (home / "data/.check-member-grants").exists(), "请先完成原安装检查或正在进行的更新")
     program_files(source, tag)
     for name in ("docs/history-writer.txt", "docs/data-generation.txt"):
         check(text(home / name) == MARKERS[name], "旧包的数据协议不兼容")
-    binding = identity(home)
     env = dotenv_values(home / "server" / ".env")
     check(not any(os.getenv(k) or env.get(k) for k in (
         "IVYEA_OPS_DATA_DIR", "IVYEA_OPS_ROOT", "IVYEA_OPS_CONTROL_DIR", "IVYEA_OPS_CUSTODY_DIR"
@@ -360,7 +373,8 @@ def bridge(source, home):
     check(0 < port < 65536 and env.get("IVYEA_OPS_SECRET"), "请检查原安装配置")
     original = home / EXE
     parked = home / "IvyeaOpsServer.pre-update"
-    check(original.is_file() and not link(original) and not os.path.lexists(parked), "原启动程序异常")
+    if bootstrap:
+        check(original.is_file() and not link(original) and not os.path.lexists(parked), "原启动程序异常")
     with writer.lease(home / "data"):
         check_busy(home)
         slots = home / SLOTS
@@ -377,12 +391,14 @@ def bridge(source, home):
                 else:
                     shutil.copy2(item, new / name)
         program_files(new, tag)
+        check(active(home) == old and identity(home) == binding, "原安装已变化")
         result(home, tag, "installing")
-        original.rename(parked)
+        if bootstrap:
+            original.rename(parked)
     try:
-        switch(home, home, new, tag, port, binding, bootstrap=True)
+        switch(home, old, new, tag, port, binding, bootstrap=bootstrap)
     except BaseException:
-        if active(home) == home and not os.path.lexists(original):
+        if bootstrap and active(home) == home and not os.path.lexists(original):
             parked.rename(original)
         raise
     return new
@@ -395,7 +411,7 @@ def choose_installation(source):
     if (owner(source) / "server/.env").exists():
         messagebox.showinfo("更新工作台", "请打开当前工作台，点击左下角的检查更新。")
         return 0
-    folder = filedialog.askdirectory(title="选择已停止的旧工作台目录（含 IvyeaOpsServer.exe、data 和 server）")
+    folder = filedialog.askdirectory(title="选择已停止的原工作台目录（含 data 和 server）")
     if not folder:
         return 0
     try:

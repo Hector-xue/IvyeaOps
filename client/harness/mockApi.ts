@@ -891,7 +891,7 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     : { needs_setup: false, checks: {} })],
   ["/setup/update-info", () => location.search.includes("longVersion=1") ? {
     current: "1.14.2+dsh.37c3f689", latest: "", update_available: false,
-    release_url: "", platform_update_supported: true, detail: "",
+    release_url: "", platform_update_supported: true, offline_import: true, detail: "",
   } : {
     current: "1.6.1", latest: "1.7.0", update_available: true,
     release_url: "", platform_update_supported: true, detail: "发现新版本 1.7.0",

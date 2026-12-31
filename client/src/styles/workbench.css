@@ -4929,7 +4929,11 @@ html:is([data-skin="quiet"],[data-skin="lucent"],[data-skin="flat"]) .sb-workspa
    ════════════════════════════════════════════════════════════════════════════ */
 /* 账户区。原来外 8px + 内 7px + 26px 头像 + 两行文字 ≈ 58px，在侧栏最底下顶出
    很大一块，比 ChatGPT 同位置高出一截。压到 ≈46px：内外边距各收一档、头像 26→22。 */
-.sb-acct-wrap{position:relative;padding:4px 8px 6px;flex-shrink:0}
+.sb-acct-wrap{position:relative;padding:4px 8px 6px;flex-shrink:0;container:account / inline-size}
+@container account (max-width:200px){
+  .sb:not(.collapsed) .sb-menu{left:14px;right:14px}
+  .sb:not(.collapsed) .sb-menu-item{padding-inline:5px;column-gap:5px}
+}
 .sb-acct{display:flex;align-items:center;gap:8px;width:100%;padding:5px 8px;
   border:1px solid transparent;border-radius:8px;background:transparent;
   color:var(--t2);font-family:var(--font);cursor:pointer;text-align:left;
@@ -5071,13 +5075,13 @@ html:is([data-skin="quiet"],[data-skin="lucent"],[data-skin="flat"]) .sb-workspa
    196px 下会话标题几乎条条被截断（"广告怎么优化…"），光看列表分不出哪条是哪条。
    把手是一条 5px 的透明热区贴在右缘：**平时完全看不见**（一条常驻竖线正是
    这套皮肤要去掉的东西），指针悬上去或正在拖时才显出一条强调色细线。 */
-.sb-resizer{position:absolute;top:0;right:-2px;width:5px;height:100%;z-index:5;
+.sb-resizer{position:absolute;top:0;right:0;width:5px;height:100%;z-index:5;
   cursor:col-resize;background:transparent;
   transition:background-color var(--dur,.14s) var(--ease,ease)}
 .sb-resizer:hover{background:color-mix(in srgb,var(--acc) 55%,transparent)}
 .sb.sb-dragging .sb-resizer{background:var(--acc)}
 /* 触摸设备没有 hover，热区放宽到 12px 才点得中 */
-@media (pointer:coarse){ .sb-resizer{width:12px;right:-6px} }
+@media (pointer:coarse){ .sb-resizer{width:12px;right:0} }
 
 /* ── Hero 品牌行（对标 DeepSeek Harness）───────────────────────────────── */
 .cc-hero-brand{display:flex;align-items:center;gap:14px}

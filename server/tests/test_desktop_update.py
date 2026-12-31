@@ -25,6 +25,8 @@ def test_manual_check_does_not_claim_current_on_failure(monkeypatch):
     replies = iter([OSError(), {"tag_name": "dev"}, release("v1.14.4"), release()])
     def request(req, timeout):
         assert req.get_header("Cache-control") == "no-cache"
+        if req.full_url == service.sources.FEED:
+            return BytesIO(b"{}")
         item = next(replies)
         if isinstance(item, OSError):
             raise item
@@ -36,7 +38,7 @@ def test_manual_check_does_not_claim_current_on_failure(monkeypatch):
     assert "已是最新" in service.update_info()["detail"]
     assert service.update_info()["update_available"]
     monkeypatch.setattr(service, "app_version", lambda: "dev")
-    monkeypatch.setattr(service, "_stable_release", release)
+    monkeypatch.setattr(service.sources, "lookup", lambda: dict(release(), source="github"))
     assert "无法识别" in service.update_info()["detail"]
 
 
@@ -207,6 +209,54 @@ def test_first_update_bridge_preserves_old_installation(installation, monkeypatc
         assert win.active(home) == home and (home / win.EXE).read_bytes() == b"bin"
     assert (home / "server/.env").read_text() == config
     assert (home / "data/example").read_bytes() == b"live"
+
+@pytest.mark.parametrize("previous_slot", [True, False])
+@pytest.mark.parametrize("success", [True, False])
+def test_offline_bridge_for_api_limited_versions(installation, monkeypatch, tmp_path, previous_slot, success):
+    home, installed = installation
+    monkeypatch.delenv("IVYEA_OPS_DATA_DIR", raising=False)
+    source = tmp_path / "offline"
+    source.mkdir()
+    with ZipFile(BytesIO(archive())) as zf:
+        win.extract(zf, source, "v1.14.5")
+    (source / "VERSION").write_text("v1.14.6")
+    (home / "server/.env").write_text("IVYEA_OPS_SECRET=synthetic")
+    old = installed if previous_slot else home
+    if previous_slot:
+        win.private_file(home / win.ACTIVE, {"slot":old.name, "identity":win.identity(home), "tag":"v1.14.5"})
+    calls = []
+    proc = SimpleNamespace(poll=lambda: None, terminate=lambda: None, wait=lambda **kw: 0)
+    monkeypatch.setattr(win, "spawn", lambda program, *a: calls.append(program) or proc)
+    monkeypatch.setattr(win, "healthy", lambda proc, port, version: success or version != "v1.14.6")
+    if success:
+        new = win.bridge(source, home)
+        assert win.active(home) == new and win.eligible(new, home / "data") == home
+        assert win.text(new / "VERSION") == "v1.14.6"
+        assert win.record(home / win.ACTIVE)["previous"] == (old.name if previous_slot else "base")
+        assert calls == [new]
+        with pytest.raises(RuntimeError):
+            win.bridge(source, home)
+    else:
+        with pytest.raises(RuntimeError, match="启动失败"):
+            win.bridge(source, home)
+        assert win.active(home) == old and calls[-1] == old
+    assert (home / win.EXE).read_bytes() == (old / win.EXE).read_bytes() == b"bin"
+    assert (home / "server/.env").read_text() == "IVYEA_OPS_SECRET=synthetic"
+    assert (home / "data/example").read_bytes() == b"live"
+    assert not (home / "IvyeaOpsServer.pre-update").exists()
+
+
+def test_offline_bridge_rejects_unbound_slot(installation, monkeypatch, tmp_path):
+    home, installed = installation
+    monkeypatch.delenv("IVYEA_OPS_DATA_DIR", raising=False)
+    win.private_file(home / win.ACTIVE, {"slot":installed.name, "identity":"wrong", "tag":"v1.14.5"})
+    source = tmp_path / "offline"
+    source.mkdir()
+    (source / "VERSION").write_text("v1.14.6")
+    with pytest.raises(RuntimeError, match="绑定"):
+        win.bridge(source, home)
+    assert win.active(home) == installed
+
 
 def test_selected_program_keeps_storage(installation, monkeypatch):
     from app.core import version

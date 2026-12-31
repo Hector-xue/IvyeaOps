@@ -8,6 +8,15 @@
 
 ## [Unreleased]
 
+## [v1.14.6] - 2026-12-30
+
+**Windows 更新**。原版 v1.14.4、v1.14.5 遇到 GitHub 限流时，可从[官网](https://ivyea.com/updates/ivyeaops/)下载 v1.14.6 Windows x64 ZIP。核对校验和、停止工作台并备份原目录。将新包解压到另一个空文件夹，双击新目录中的「更新 IvyeaOps Windows x64.bat」，选择原来含有 `data` 和 `server` 的目录。请勿覆盖安装。详见[升级说明](https://github.com/Hector-xue/IvyeaOps/blob/v1.14.6/docs/windows-install.md)。
+
+配套 IvyeaAgent v1.17.2。[Android 与 Workspace 客户端沿用 v1.14.3](https://github.com/Hector-xue/IvyeaOps/releases/tag/v1.14.3)。
+
+- Windows x64 服务端优先从 Ivyea 官网检查更新，官网暂时不可用时切换至 GitHub。共用网络遇到 GitHub 查询限额时，工作台会提示可重试时间。下载中断会尝试备用地址。
+- 管理员可从账户菜单导入原版 Windows ZIP 和官网签名清单，离线校验后再升级。已安装的 v1.14.4 和 v1.14.5 仍使用原有更新器。
+
 ## [v1.14.5] - 2026-12-30
 
 **Windows x64 升级**。在 v1.14.4 服务端用管理员账号点左下角账户 → 检查更新。若仍在使用 v1.14.2 或 v1.14.3，请先停止工作台，将新包解压到另一个空目录，从新目录双击「更新 IvyeaOps Windows x64.bat」，选择原安装目录。请保留原数据和配置，详见[安装与升级](https://github.com/Hector-xue/IvyeaOps/blob/v1.14.5/docs/windows-install.md)。
