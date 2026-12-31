@@ -34,6 +34,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -221,9 +222,14 @@ def _download(url, tag, size, digest, path):
             try:
                 with urllib.request.urlopen(req, timeout=30) as resp:
                     while block := resp.read(512 * 1024):
-                        _write_block(output, block, value, size)
+                        try:
+                            _write_block(output, block, value, size)
+                        except OSError as exc:
+                            raise RuntimeError("保存安装包失败，请检查磁盘空间和写入权限。") from exc
             except (OSError, http.client.HTTPException) as exc:
-                if not attempt and not getattr(exc, "filename", None):
+                if isinstance(exc, urllib.error.HTTPError):
+                    exc.close()
+                if not attempt:
                     continue
                 raise RuntimeError("下载中断，请重试或导入本地安装包。") from exc
             if not attempt and output.tell() < size:

@@ -123,12 +123,14 @@ def test_transient_then_success(signed, monkeypatch):
     assert all(c.args[0].full_url == sources.FEED for c in query.call_args_list)
 
 
-@pytest.mark.parametrize("failure", [TimeoutError(), b"partial"])
+@pytest.mark.parametrize("failure", [TimeoutError(), b"partial", 404, 429, 503])
 def test_download_fallback_from_official(tmp_path, monkeypatch, failure):
     data = b"complete package"
     tag = "v1.14.5"
     path = tmp_path / "file.zip"
     primary = sources.download_url(tag, True)
+    if isinstance(failure, int):
+        failure = urllib.error.HTTPError(primary, failure, "unavailable", {}, io.BytesIO())
     query = Mock(
         side_effect=[io.BytesIO(failure) if isinstance(failure, bytes) else failure, io.BytesIO(data)]
     )
@@ -137,6 +139,18 @@ def test_download_fallback_from_official(tmp_path, monkeypatch, failure):
     updater._download(primary, tag, len(data), hashlib.sha256(data).hexdigest(), path)
     assert path.read_bytes() == data and updater._UPDATE_STATE["source"] == "github"
     assert [c.args[0].full_url for c in query.call_args_list] == [primary, sources.download_url(tag, False)]
+
+
+def test_local_write_error_does_not_switch_sources(tmp_path, monkeypatch):
+    data = b"complete package"
+    url = sources.download_url("v1.14.5", True)
+    query = Mock(side_effect=lambda *a, **kw: io.BytesIO(data))
+    monkeypatch.setattr(sources.urllib.request, "urlopen", query)
+    monkeypatch.setattr(updater, "_UPDATE_STATE", {})
+    monkeypatch.setattr(updater, "_write_block", Mock(side_effect=OSError("disk full")))
+    with pytest.raises(RuntimeError, match="磁盘"):
+        updater._download(url, "v1.14.5", len(data), hashlib.sha256(data).hexdigest(), tmp_path / "test.zip")
+    assert query.call_count == 1
 
 
 def test_github_limit_retry_after(signed, monkeypatch):
