@@ -75,7 +75,7 @@ export default function Market() {
   const [linked] = useState(() => new URLSearchParams(window.location.search));
   const [mode, setMode] = useState<ResearchMode>(linked.get("mode") === "asin" ? "asin" : "keyword");
   const [query, setQuery] = useState(linked.get("q") || "");
-  const [marketplace, setMarketplace] = useState("US");
+  const [marketplace, setMarketplace] = useState(() => MARKETPLACES.find(m=>m.code===linked.get("site"))?.code || "US");
   const [pickedSource, setDataSourceState] = useState<DataSourceId>(getDataSource);
   const [agent, setAgent] = useState("");          // "" = 跟随全局智能体
   const agentOpts = useInsightOptions();

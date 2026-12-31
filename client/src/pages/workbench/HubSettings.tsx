@@ -41,6 +41,7 @@ import { onAgentChanged } from "../../lib/agentEvents";
 import { showSettingsSection } from "../../lib/settingsNav";
 import { getGlobalAgent, type GlobalAgentOverview } from "../../api/globalAgent";
 const UsersPanel = lazyRetry(() => import("./Users"));
+const ShoppingSettings = lazyRetry(() => import("./shopping/Settings"));
 const DataGateway = lazyRetry(() => import("./settings/DataGateway"));
 
 function AutodetectPanel({ onApply }: {
@@ -949,7 +950,7 @@ export default function HubSettings({ focusSection = "" }: { focusSection?: stri
 
   const at = (id: string) => target === id;
   useEffect(() => {
-    if (!loading && isAdmin && !focusSection && ["market-gateway","market-warehouse","desk"].includes(target)) {
+    if (!loading && isAdmin && !focusSection && ["market-gateway","market-warehouse","desk","pangolinfo"].includes(target)) {
       showSettingsSection(target === "market-warehouse" ? "market-gateway" : target);
     }
   }, [loading, isAdmin, target, focusSection]);
@@ -981,6 +982,11 @@ export default function HubSettings({ focusSection = "" }: { focusSection?: stri
       {isAdmin && <div className="hsf-list"><Fold id="market-gateway" title="本机数据仓" defaultOpen={at("market-gateway") || at("market-warehouse")}
         summary="查销量、关键词和店铺库存 · 管理账号授权">
         <Suspense fallback={<div className="skeleton line lg" />}><DataGateway initialRecords={at("market-warehouse")} /></Suspense>
+      </Fold></div>}
+
+      {isAdmin && <div className="hsf-list"><Fold id="pangolinfo" title="AI 购物推荐监测" defaultOpen={at("pangolinfo")}
+        summary="Pangolinfo · Amazon Alexa 接口、积分与每日预算">
+        <Suspense fallback={<div className="skeleton line lg" />}><ShoppingSettings /></Suspense>
       </Fold></div>}
 
       {/* 各家智能体自己的设置（IvyeaAgent 的模型 / 服务 / 订阅登录…）：一家一张卡，卡头写它在不在用。

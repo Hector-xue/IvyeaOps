@@ -59,6 +59,7 @@ const ICONS: Record<string, IconComponent> = {
   package: Package,
   wallet: Wallet,
   market: Globe,
+  shopping: ShoppingBag,
   playbook: Target,
   listing: LayoutTemplate,
   translate: Languages,

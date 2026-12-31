@@ -212,6 +212,8 @@ function AsinView({ asin, marketplace, web }: { asin: string; marketplace: strin
           </span>
           <div className="adx-actions-row">
             <a className="dsx-btn ghost" href={amazonDp(asin, mkt)} target="_blank" rel="noreferrer">亚马逊页面</a>
+            {role==="admin" && ["US","JP"].includes(mkt) &&
+              <Link className="dsx-btn" to={"/shopping?"+new URLSearchParams({site:mkt,asin,brand:String(latest.brand||"")})}>AI 推荐监测</Link>}
             {data && !watch ? (
               <>
                 <Button disabled={!!busy} onClick={() => void follow("competitor")}>加为竞品</Button>

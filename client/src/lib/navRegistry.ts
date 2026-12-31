@@ -139,6 +139,10 @@ export const BOARDS: BoardEntry[] = [
     },
   },
   {
+    to: "/shopping", icon: "shopping", label: "AI 购物推荐监测", desc: "购物场景、推荐竞品和 Listing 验证",
+    group: "tools", legacySection: "运营", pathLabel: "~/AI 购物推荐监测", admin: true, ready: true,
+  },
+  {
     to: "/playbook", icon: "playbook", label: "打法推荐", desc: "打法和投放节奏", group: "tools", legacySection: "运营",
     pathLabel: "~/打法推荐", keepAlive: true, ready: true,
     scene: {

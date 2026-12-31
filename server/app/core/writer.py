@@ -223,6 +223,7 @@ def check_cold_writers(root):
                          "confirms": ("decision IS NULL OR decision COLLATE BINARY NOT IN "
                                       "('approve','reject','timeout','cancelled','no')")},
         "jobs.sqlite3": {"jobs": "status IS NULL OR status NOT IN ('failed','cancelled','succeeded')"},
+        "shopping.sqlite3": {"runs": "status='running'", "tasks": "next_run IS NOT 0", "samples": "held IS NOT 0"},
         "schedules.sqlite3": {
             "scheduled_tasks": "enabled IS NOT 0",
             "scheduled_runs": "status IS NULL OR status NOT IN ('done','skipped','error','stopped')",

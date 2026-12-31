@@ -32,6 +32,7 @@ BOARDS: dict[str, tuple[str, str, str]] = {
     "skill_tools": ("技能运行", "tools", "/capabilities"),
     "notify": ("通知与预算", "admin", "/settings"),
     "brain": ("知识库", "brain", "/brain"),
+    "shopping": ("AI 购物推荐监测", "admin", "/shopping"),
     "listing": ("Listing 工作台", "listing", "/listing"),
     "image_translate": ("图片翻译", "image-translate", "/image-translate"),
     "deep_analysis": ("分析工具", "tools", "/tools"),
@@ -59,6 +60,18 @@ BOARDS: dict[str, tuple[str, str, str]] = {
 }
 
 _TABLE = """
+GET /api/shopping/board | shopping.board | R0 | AI 购物推荐看板 | 查 Amazon Alexa 模拟购物推荐样本、卡片位置、正文提及、场景变化及竞品。按 ASIN、站点或任务筛选，不代表曝光份额
+POST /api/shopping/analyze | shopping.analyze | R1 | AI 推荐诊断与 Listing 优化报告 | 使用已有任务的成功样本生成认知诊断、竞品分析、可追溯的改稿建议。仅调用全局智能体，不追加购物采集 | L
+GET /api/shopping/settings | shopping.settings | R4 | 购物接口状态 | 额度与账号设置仅在配置页查看
+POST /api/shopping/settings | shopping.configure | R4 | 配置购物接口 | 接口密钥及预算须管理员手动填写
+POST /api/shopping/check | shopping.check | R4 | 购物接口连接 | 由管理员手动核实额度
+GET /api/shopping/tasks | shopping.tasks | R4 | 监测任务管理 | 商品资料与采集计划由管理员在页面管理
+POST /api/shopping/tasks | shopping.save | R4 | 保存监测任务 | 可能启用计费定时计划，须人工操作
+POST /api/shopping/run | shopping.run | R4 | 发起购物监测 | 涉及积分消耗，须管理员核实预算
+POST /api/shopping/stop | shopping.stop | R4 | 停止监测 | 由管理员在页面终止正在采集的任务
+POST /api/shopping/questions | shopping.questions | R4 | 草拟购物问题 | 管理员在任务编辑器核对商品依据和问题
+POST /api/shopping/changes | shopping.changes | R4 | 记录 Listing 变更 | 优化上线时间和前后版本须运营人员核实
+GET /api/shopping/samples/{sample_id} | shopping.sample | R4 | 购物原始响应 | 完整上游数据仅供管理员在页面查证
 POST /api/amazon/asin/inspect | asin.inspect | R1 | 抓取 ASIN 页面 | 抓一个 ASIN 的亚马逊页面信息（标题、五点、价格、评分等） | L
 GET /api/amazon/listing/demo | asin.demo | X | 示例数据 | 前端演示用的假数据
 GET /api/amazon/audit/runners | asin_audit.runners | R0 | 审计执行器 | 看 ASIN 审计可用的执行器

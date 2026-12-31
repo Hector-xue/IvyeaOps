@@ -85,7 +85,9 @@ def test_coverage_of_workbench_functions(app):
                   "data_sources.member_cap", "data_sources.web_refresh", "data_sources.local_import",
                   "data_sources.local_review", "data_sources.local_task_update", "data_sources.local_sync",
                   "data_sources.reports", "data_sources.report_upload", "data_sources.report_command",
-                  "data_sources.report_file", "data_sources.member_h10", "digital.schedule"}
+                  "data_sources.report_file", "data_sources.member_h10", "digital.schedule",
+                  "shopping.settings", "shopping.configure", "shopping.check", "shopping.tasks", "shopping.save",
+                  "shopping.run", "shopping.stop", "shopping.questions", "shopping.changes", "shopping.sample"}
     assert {n.name for n in real if n.risk == "R4" and n.name in human_only} == human_only
     assert len(usable) / (len(real) - len(human_only)) >= 0.93
     for n in real:
@@ -696,3 +698,18 @@ def test_generic_call_endpoint_never_performs_external_actions(monkeypatch):
     finally:
         loop.close()
     assert ran == []
+
+
+def test_shopping_agent_and_digital_employee_scope(app, users):
+    from app.services.bots import runner
+
+    tools = {row["name"]: row["risk"] for row in runner.program_tools(ADMIN)
+             if row["name"].startswith("shopping.")}
+    assert tools == {"shopping.board": "R0", "shopping.analyze": "R1"}
+    assert not ops.list_tools(module="shopping", principal=users)["tools"]
+    for blocked in ("shopping.configure", "shopping.run", "shopping.save", "shopping.check"):
+        assert call(blocked, ctx=_ctx("auto"))["error"] == "not_allowed"
+    with pytest.raises(inv.InvokeError) as exc:
+        run(inv.invoke(registry.get("shopping.board"), {}, users))
+    assert exc.value.status == 403
+    assert run(runner.run_program(ADMIN, "shopping.board", {}, jti="shopping-read"))["ok"]
