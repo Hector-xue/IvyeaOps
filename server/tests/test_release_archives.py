@@ -27,6 +27,8 @@ def candidate(tmp_path):
               "client/dist/index.html": '<script src="/assets/ui.js"></script>', "client/dist/assets/ui.js": "ui"}
     for guide in ("UPGRADE", "USAGE", "CONFIG", "INSTALL", "INTEGRATIONS", "lingxing-erp-guide", "windows-install"):
         common["docs/" + guide + ".md"] = "manual"
+    for asset in ("ivyea-logo.png", "favicon.png", "favicon.ico"):
+        common["client/public/" + asset] = asset
     generic = {**common, ".github/agent-release.json": agent, "agent/ivyea_agent/__init__.py": '__version__ = "1.3.5"'}
     for name in ("agent/pyproject.toml", "server/ivyeaops_asgi.py", "server/app/main.py", "scripts/install.sh",
                  "scripts/install.ps1", "scripts/start.sh", "scripts/windows_pip.py", "scripts/stage_runtime.py",
@@ -81,6 +83,9 @@ def test_sums_for_all_six_verified_zips(candidate):
     ("IvyeaOps", "docs/qa-audit/sample.md", "unexpected"),
     ("IvyeaOps", "../other", "unsafe"),
     ("IvyeaOps-Windows-x64", "IvyeaOpsServer.exe", None),
+    ("IvyeaOps-Windows-x64", "client/public/favicon.ico", None),
+    ("IvyeaOps-Windows-x64", "client/public/ivyea-logo.png", "wrong logo"),
+    ("IvyeaOps-macOS", "Resources/client/public/favicon.png", None),
     ("IvyeaOps-Windows-x64", "client/dist/assets/ui.js", "other"),
     ("IvyeaOps-Windows-x64", "_internal/warehouse-browser/chromium-123/chrome-win/chrome.exe", None),
     ("IvyeaOps-macOS", "Resources/skills/example/SKILL.md", None),
