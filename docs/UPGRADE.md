@@ -6,7 +6,7 @@
 |---|---|
 | 首次安装 | 在独立空目录核对同一发行版的完整包和摘要，再按下文启动。 |
 | 已受管的 Linux 单实例 | 从当前权威代次接续。停写后核对新旧身份、存储卷、审计回执和封存状态。禁止重新执行首次登记。 |
-| Windows x64 同代独立服务端 | 仅限通过原用户、原数据目录、配置和历史协议核查的安装。已有「工作台更新」的版本从左下角更新，v1.14.2/3 从新包的一次性入口接入。见 [Windows 操作说明](windows-install.md)。 |
+| Windows x64 同代独立服务端 | 仅限通过原用户、原数据目录、配置和历史协议核查的安装。已有「工作台更新」的版本从左下角更新，有「导入本地更新包」入口时可选同版 ZIP 和官网签名 JSON 离线升级。v1.14.2 至 v1.14.5 可从 v1.14.6 新包的独立入口接入。见 [Windows 操作说明](windows-install.md)。 |
 | 其他已有安装 | 先按下文核实备份、恢复能力和写入隔离。Windows、macOS 和 Docker 不提供原地更新或降级保证。无法满足条件时保留旧实例，不挂接旧卷试启动。 |
 
 安装包构建成功只证明对应构建步骤。对生产实例还需检查服务入口、实际加载版本、静态资源、历史读取和可恢复性。
@@ -24,7 +24,7 @@
 
 ## 选择配套版本
 
-维护者在同一份 Ops 源码的 `.github/agent-release.json` 中核对 Agent 的正式标签和完整提交 SHA。IvyeaOps v1.14.5 配套 [IvyeaAgent v1.17.2](https://github.com/Hector-xue/ivyea-agent/releases/tag/v1.17.2)，对应 `c426d9b0f0006fc04b2313e86b99dde43c7bcfb5`。已安装的早期候选即使版本号相同，也须核对源码和安装记录。Linux 离线依赖包中包含 Pillow 13.0.0，受 [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) 影响。修复版本通过复核前，避免向 ImageMath 提供不可信图像。原生图像路径验证与容器限制仅覆盖受测场景。运行自定义插件、脚本和旧版离线环境时需另行核实依赖风险。
+维护者在同一份 Ops 源码的 `.github/agent-release.json` 中核对 Agent 的正式标签和完整提交 SHA。IvyeaOps v1.14.6 配套 [IvyeaAgent v1.17.2](https://github.com/Hector-xue/ivyea-agent/releases/tag/v1.17.2)，对应 `c426d9b0f0006fc04b2313e86b99dde43c7bcfb5`。已安装的早期候选即使版本号相同，也须核对源码和安装记录。Linux 离线依赖包中包含 Pillow 13.0.0，受 [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) 影响。修复版本通过复核前，避免向 ImageMath 提供不可信图像。原生图像路径验证与容器限制仅覆盖受测场景。运行自定义插件、脚本和旧版离线环境时需另行核实依赖风险。
 
 - 正式打包前必须有同名的已发布稳定 Release，轻量或附注标签最终指向锁定提交。仓库变量 `IVYEA_AGENT_REF` 如已设置，必须与锁定标签一致。正式流程检查通用包内 Agent 源码的 Git 提交、Windows 与 macOS 安装来源和版本。验证配套时检查安装来源、正式标签及锁定提交，工具和经营指标专项还需核对实际源码。
 - 如果合入 Agent 主线后实际发布的提交不同，先复核差异、更新锁、重新验证实际配套。需要现场专项时，可用 `python docs/qa-audit/checks/release.py "$OPS_TAG" "$AGENT_TAG" --plan` 在完整 Ops 源码树生成检查清单。只复用同版且适用的实测结果，未测项保持未测。

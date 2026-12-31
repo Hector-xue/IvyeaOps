@@ -167,7 +167,7 @@ export default function MainLayout() {
      这样它和第一帧一起出现，不会先让人看半秒界面再糊上来一个弹窗。 */
   const [release, setRelease] = useState<Release | null>(() => pendingRelease(role === "admin"));
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
-  const [updating, setUpdating] = useState(false);
+  const [updating, setUpdating] = useState<"online" | "local" | null>(null);
   // 主题清单、图标、中文名、圆点色全部来自 lib/themes —— 这里曾经是五张手抄表，
   // 其中四套主题的强调色和 CSS 里的 --acc 已经对不上（选择器圆点和真实界面两个色）。
   const [theme, setTheme] = useState<string>(() => {
@@ -320,7 +320,7 @@ export default function MainLayout() {
     let alive = true;
     const checkUpdate = async () => {
       try {
-        const data = await getUpdateInfo(8000);
+        const data = await getUpdateInfo();
         if (!alive) return;
         setUpdateInfo(data);
         if (data.current) setAppVersion(data.current);
@@ -338,7 +338,7 @@ export default function MainLayout() {
 
   // 后台轮询只负责徽标。每次点击均由更新窗口重新检查。
   const startUpdate = () => {
-    if (isAdmin && !updating) setUpdating(true);
+    if (isAdmin && !updating) setUpdating("online");
   };
   const [manualOpen, setManualOpen] = useState(false);
   // 系统配置改成对话框（见 components/AppDialog）。用全局事件而不是层层传回调：
@@ -661,7 +661,8 @@ export default function MainLayout() {
           versionLabel={versionLabel}
           hasUpdate={hasUpdate}
           updateTitle={updateTitle}
-          updating={updating}
+          updating={!!updating}
+          onLocalUpdate={isAdmin && updateInfo?.offline_import ? () => setUpdating("local") : undefined}
           onUpdate={startUpdate}
           isConsoleShell={isConsoleShell}
           onToggleShell={toggleShell}
@@ -756,7 +757,7 @@ export default function MainLayout() {
       {settingsSection !== null && (
         <SettingsDialog section={settingsSection || undefined} onClose={() => setSettingsSection(null)} />
       )}
-      {updating && <UpdateModal onChecked={setUpdateInfo} onClose={() => setUpdating(false)} />}
+      {updating && <UpdateModal mode={updating} onChecked={setUpdateInfo} onClose={() => setUpdating(null)} />}
       {release && <WhatsNew release={release} onClose={() => setRelease(null)} />}
       {tourOn && hasTour(location.pathname) && (
         <Tour steps={TOURS[location.pathname]} onClose={() => setTourOn(false)} />

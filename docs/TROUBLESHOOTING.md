@@ -20,6 +20,8 @@
 
 ## 1. 克隆与网络（国内）
 
+**工作台取不到版本信息，但可以上网**。GitHub 返回 `API rate limit exceeded` 表示当前出口的查询额度用尽。v1.14.4 和 v1.14.5 会把这种情况显示为网络错误。可等额度恢复后重试，也可以停止原服务，从单独解压的 v1.14.6 Windows x64 包运行「更新 IvyeaOps Windows x64.bat」。提供「导入本地更新包」的 Windows 服务端会先查询官网，也支持按[离线更新步骤](windows-install.md)校验同版 ZIP 和签名清单。不需要给工作台提供 GitHub 密码或令牌。
+
 **`git clone github.com` 很慢或失败**
 推荐 gh 代理（零登录，Windows 也不弹凭据框）：
 ```bash

@@ -1,10 +1,16 @@
 import Icon from "./Icon";
+import AppDialog from "./AppDialog";
+import "../styles/update-modal.css";
 import { useEffect, useState } from "react";
-import { getUpdateInfo, getUpdateProgress, installUpdate, startUpdateDownload, type UpdateInfo } from "../api/setup";
+import { getUpdateInfo, getUpdateProgress, importUpdate, installUpdate, startUpdateDownload, type UpdateInfo } from "../api/setup";
 import { getServerVersion } from "../api/settings";
 import { errText } from "../lib/errText";
 
-type Phase = "checking" | "current" | "manual" | "starting" | "downloading" | "installing" | "done" | "error";
+type Phase = "local" | "importing" | "checking" | "current" | "manual" | "starting" | "downloading" | "installing" | "done" | "error";
+
+const updateSourceNames = new Map([
+  ["ivyea", "Ivyea 官网"], ["github", "GitHub"], ["local", "本地文件"],
+]);
 
 const version = (v: string) => (v || "").trim().replace(/^v/i, "");
 const valid = (v: string) => /^\d+\.\d+\.\d+(?:\+[a-zA-Z0-9.-]+)?$/.test(version(v));
@@ -15,8 +21,10 @@ function fmtMB(n: number): string {
 
 export default function UpdateModal({
   onChecked,
+  mode,
   onClose,
 }: {
+  mode: "online" | "local";
   onChecked: (data: UpdateInfo) => void;
   onClose: () => void;
 }) {
@@ -25,40 +33,65 @@ export default function UpdateModal({
   const [bytes, setBytes] = useState<[number, number]>([0, 0]);
   const [target, setTarget] = useState("");
   const [message, setMessage] = useState("");
-  const [attempt, setAttempt] = useState(0);
+  const [job, setJob] = useState<{mode: "local" | "online" | "import"; files?: File[]}>({mode});
+  const [local, setLocal] = useState(mode === "local");
+  const [files, setFiles] = useState<File[]>([]);
+  const [source, setSource] = useState("");
+  const [verifying, setVerifying] = useState(false);
 
   useEffect(() => {
     let stopped = false;
     const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
     async function run() {
-      setPhase("checking");
       setTarget("");
+      setSource("");
       setPercent(0);
+      setVerifying(false);
       setBytes([0, 0]);
-      const info = await getUpdateInfo();
-      if (stopped) return;
-      onChecked(info);
-      if (!valid(info.current) || !valid(info.latest)) {
-        throw new Error("未能取得有效的版本信息，请检查网络后重试。");
-      }
-      const expected = version(info.latest);
-      if (!info.update_available) {
-        const same = version(info.current) === expected;
-        setMessage(same ? "当前工作台已是最新版本 " + info.latest :
-          "当前工作台 " + info.current + "，最新正式版 " + info.latest + "。未自动切换版本。");
-        setPhase("current");
+      if (job.mode === "local") {
+        setFiles([]);
+        setPhase("local");
         return;
       }
-      setTarget(info.latest);
-      if (!info.platform_update_supported) {
-        setMessage("已连接的工作台有新版 " + info.latest + "。此安装需要在运行工作台的电脑上升级。");
-        setPhase("manual");
-        return;
+      let tag: string;
+      if (job.mode === "import") {
+        setPhase("importing");
+        const imported = await importUpdate(job.files || [], n => { if (!stopped) setPercent(n); });
+        if (stopped) return;
+        tag = imported.target;
+        if (!valid(tag)) throw new Error("未能确认导入的版本。");
+        setTarget(tag);
+        setVerifying(true);
+      } else {
+        setPhase("checking");
+        const info = await getUpdateInfo();
+        if (stopped) return;
+        onChecked(info);
+        setLocal(!!info.offline_import);
+        setSource(info.source || "");
+        if (!valid(info.current) || !valid(info.latest)) {
+          const retry = info.retry_at && info.retry_at * 1000 > Date.now()
+            ? "\n可在 " + new Date(info.retry_at * 1000).toLocaleTimeString("zh-CN", {hour12:false}) + " 后重试（本机时间）。" : "";
+          throw new Error((info.detail || "未能取得有效的版本信息，请稍后重试。") + retry);
+        }
+        if (!info.update_available) {
+          setMessage(info.detail || "当前版本 " + info.current);
+          setPhase("current");
+          return;
+        }
+        tag = info.latest;
+        setTarget(tag);
+        if (!info.platform_update_supported) {
+          setMessage("请在运行工作台的电脑上升级到 " + tag + "。");
+          setPhase("manual");
+          return;
+        }
+        setPhase("starting");
+        const dl = await startUpdateDownload(tag);
+        if (stopped) return;
+        if (version(dl.target || "") !== version(tag)) throw new Error("目标版本已变化，请重新检查。");
       }
-      setPhase("starting");
-      const dl = await startUpdateDownload(info.latest);
-      if (stopped) return;
-      if (version(dl.target || "") !== expected) throw new Error("目标版本已变化，请重新检查。");
+      const expected = version(tag);
       setPhase("downloading");
       while (!stopped) {
         await sleep(800);
@@ -69,13 +102,15 @@ export default function UpdateModal({
         if (version(p.target) !== expected || !["downloading", "downloaded"].includes(p.phase))
           throw new Error("下载状态已变化，请重新检查。");
         setPercent(p.percent || 0);
+        setSource(p.source || "");
+        setVerifying(!!p.verifying);
         setBytes([p.downloaded || 0, p.total || 0]);
         if (p.phase === "downloaded") break;
       }
       if (stopped) return;
       setPhase("installing");
       try {
-        await installUpdate(info.latest);
+        await installUpdate(tag);
       } catch (e: any) {
         if (e?.response) throw e; // 服务正常返回的拒绝不能当作重启断线。
       }
@@ -100,108 +135,58 @@ export default function UpdateModal({
     run().catch(e => {
       if (stopped) return;
       setMessage(e?.response ? errText(e, "更新失败") : e?.isAxiosError
-        ? "无法连接工作台，请检查连接后重试。" : e?.message || "未能完成更新，请重试。");
+        ? "工作台未响应，请确认服务正在运行。" : e?.message || "未能完成更新，请重试。");
       setPhase("error");
     });
     return () => { stopped = true; };
-  }, [attempt, onChecked]);
+  }, [job, onChecked]);
 
-  const busy = ["checking", "starting", "downloading", "installing"].includes(phase);
-  const barPct = phase === "downloading" ? percent : phase === "done" ? 100 : undefined;
-
+  const busy = ["starting", "importing", "downloading", "installing"].includes(phase);
+  const transfer = phase === "importing" || phase === "downloading";
+  const origin = updateSourceNames.get(source) || "";
+  const choose = () => setJob({mode:"local"});
   return (
-    <div
-      style={{
-        position: "fixed", inset: 0, zIndex: 3000, display: "grid", placeItems: "center",
-        background: "rgba(0,0,0,.55)", backdropFilter: "blur(2px)",
-      }}
-      onClick={busy ? undefined : onClose}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          width: 420, maxWidth: "92vw", background: "var(--bg1, #11161d)",
-          border: "1px solid var(--b)", borderRadius: 10, padding: "20px 22px",
-          boxShadow: "0 18px 60px rgba(0,0,0,.5)", color: "var(--t)",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14 }}>
-          <span style={{ fontSize: "var(--fs-14)" }}>⟳</span>
-          <span style={{ fontSize: "var(--fs-13)", fontWeight: 600, letterSpacing: ".04em" }}>
-            工作台更新{target ? ` · ${target}` : ""}
-          </span>
-          {!busy && (
-            <button className="tbtn" onClick={onClose}
-              style={{ marginLeft: "auto", padding: "2px 6px", display: "inline-grid" }} aria-label="关闭"><Icon name="x" size={14} /></button>
-          )}
-        </div>
-
-        {/* Stage line */}
-        <div style={{ fontSize: "var(--fs-11)", color: "var(--t2)", marginBottom: 10, lineHeight: 1.7 }}>
-          {phase === "checking" && "正在检查最新版本…"}
-          {(phase === "current" || phase === "manual") && message}
-          {phase === "starting" && "正在准备更新…"}
-          {phase === "downloading" && (
-            <>正在下载安装包… <span style={{ color: "var(--t3)" }}>
-              {fmtMB(bytes[0])} / {fmtMB(bytes[1])}</span></>
-          )}
-          {phase === "installing" && "正在安装并重启工作台…"}
-          {phase === "done" && (
-            <span style={{ color: "var(--acc)" }}>✓ 已更新到 {target}，即将自动刷新。</span>
-          )}
-          {phase === "error" && <span style={{ color: "var(--red, #f66)" }}>{message}</span>}
-        </div>
-
-        {/* Progress bar */}
-        <div style={{
-          display: busy || phase === "done" ? "block" : "none", height: 8, borderRadius: 4, background: "var(--bg2, rgba(255,255,255,.06))",
-          border: "1px solid var(--b)", overflow: "hidden", marginBottom: 16,
-        }}>
-          {barPct !== undefined ? (
-            <div style={{
-              height: "100%", width: `${barPct}%`, background: "var(--acc)",
-              transition: "width .4s ease", borderRadius: 4,
-            }} />
-          ) : (
-            <div className="upd-indeterminate" style={{
-              height: "100%", width: "38%", background: "var(--acc)", borderRadius: 4,
-              animation: phase === "installing" || phase === "starting"
-                ? "upd-slide 1.2s ease-in-out infinite" : "none",
-              opacity: phase === "error" ? 0 : 1,
-            }} />
-          )}
-        </div>
-        <style>{`@keyframes upd-slide{0%{margin-left:-38%}100%{margin-left:100%}}`}</style>
-
-        {/* Footer actions */}
-        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-          {phase === "done" && (
-            <button className="tbtn" onClick={() => window.location.reload()}
-              style={{ padding: "4px 14px", fontSize: "var(--fs-11)", color: "var(--acc)" }}>
-              刷新页面
-            </button>
-          )}
-          {phase === "current" && <button className="tbtn" onClick={onClose}>关闭</button>}
-          {(phase === "error" || phase === "manual") && (
-            <>
-              {phase === "error" && <button className="tbtn" onClick={() => setAttempt(a => a + 1)}>重新检查</button>}
-              <a className="tbtn" href="https://github.com/Hector-xue/IvyeaOps/releases/latest"
-                target="_blank" rel="noreferrer"
-                style={{ padding: "4px 12px", fontSize: "var(--fs-11)", textDecoration: "none" }}>
-                查看发行说明
-              </a>
-              <button className="tbtn" onClick={onClose} style={{ padding: "4px 14px", fontSize: "var(--fs-11)" }}>
-                关闭
-              </button>
-            </>
-          )}
-          {busy && phase !== "checking" && (
-            <span style={{ fontSize: "var(--fs-10)", color: "var(--t3)", alignSelf: "center" }}>
-              更新期间请勿关闭 IvyeaOps 窗口
-            </span>
-          )}
-        </div>
+    <AppDialog title={phase === "local" ? "导入本地更新包" : "工作台更新" + (target ? " · " + target : "")}
+      icon={<Icon name="version" size={17}/>} width={460} onClose={onClose} dismissible={!busy}>
+      <div className="ops-update">
+        {phase === "local" ? <>
+          <p>选择 Windows x64 安装包（ZIP），无需解压。离线时请同时选择同版本的官网签名清单（JSON）。</p>
+          <label className="ops-update-file">
+            <Icon name="download" size={18}/>
+            <span>{files.length ? files.map(f => f.name).join(" · ") : "选择 ZIP 和签名清单"}</span>
+            <input type="file" multiple accept=".zip,.json" aria-label="选择更新文件"
+              onChange={e => setFiles(Array.from(e.currentTarget.files || []))}/>
+          </label>
+          <small>校验通过后会自动重启工作台，原配置和数据保留在原处。</small>
+          <div className="ops-update-buttons">
+            <a href="https://ivyea.com/updates/ivyeaops/" target="_blank" rel="noreferrer">官网下载</a>
+            <button className="ops-update-main" disabled={!files.length}
+              onClick={() => setJob({mode:"import", files})}>校验并更新</button>
+          </div>
+        </> : <>
+          <div role="status" aria-live="polite" className={phase === "error" ? "ops-update-error" : ""}>
+            {phase === "checking" && "正在检查最新版本…"}
+            {["current", "manual", "error"].includes(phase) && message}
+            {phase === "starting" && "正在准备更新…"}
+            {phase === "importing" && "正在导入安装包…"}
+            {phase === "downloading" && (verifying ? "正在校验并解压安装包…" : "正在下载安装包…")}
+            {phase === "installing" && "正在安装并重启工作台…"}
+            {phase === "done" && "已更新到 " + target + "，即将自动刷新。"}
+          </div>
+          {(busy || phase === "checking") && <progress max="100" value={transfer && !verifying ? percent : undefined} />}
+          {transfer && !verifying && <div className="ops-update-bytes">
+            <strong>{percent}%</strong>{bytes[1] > 0 && <span>{fmtMB(bytes[0])} / {fmtMB(bytes[1])}</span>}
+          </div>}
+          {(origin || busy) && <small>{[origin, busy && "请保持工作台窗口开启"].filter(Boolean).join(" · ")}</small>}
+          {!busy && phase !== "checking" && <div className="ops-update-buttons">
+            <a href="https://github.com/Hector-xue/IvyeaOps/releases/latest" target="_blank" rel="noreferrer">发行说明</a>
+            {local && phase !== "done" && <button onClick={choose}>导入本地包</button>}
+            {phase === "error" ? <button className="ops-update-main" onClick={() => setJob({mode:"online"})}>重新检查</button>
+              : phase === "done" ? <button onClick={() => window.location.reload()}>刷新页面</button>
+              : <button onClick={onClose}>关闭</button>}
+          </div>}
+        </>}
       </div>
-    </div>
+    </AppDialog>
   );
 }

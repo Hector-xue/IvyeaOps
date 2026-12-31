@@ -17,10 +17,10 @@ Design notes
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 
-from app.core.security import require_user
+from app.core.security import require_admin, require_user
 from app.services import setup_service as _svc
 from app.services.setup_service import _install_stream
 
@@ -52,6 +52,12 @@ def start_windows_update(_u: str = Depends(require_user)):
 def update_download(target: str = "", _u: str = Depends(require_user)):
     """Start downloading the latest Windows x64 bundle in the background."""
     return _svc.update_download(target)
+
+
+@router.post("/setup/update/import")
+async def import_package(request: Request, _u: str = Depends(require_admin)):
+    return await _svc.update_import(request.stream(), request.headers.get("content-length"),
+                                    request.headers.get("x-ivyea-manifest", ""))
 
 
 @router.get("/setup/update/progress")

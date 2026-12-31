@@ -87,8 +87,12 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         working-directory: server
         run: |
-          python -m pytest -q --timeout=90 tests/test_report_import.py tests/test_report_receipts.py tests/test_installer_security.py tests/test_release_archives.py tests/test_business_mcp.py tests/test_core_history.py tests/test_image_receipts.py tests/test_scheduler_isolation.py tests/test_desktop_update.py
+          python -m pytest -q --timeout=90 tests/test_report_import.py tests/test_report_receipts.py tests/test_installer_security.py tests/test_release_archives.py tests/test_business_mcp.py tests/test_core_history.py tests/test_image_receipts.py tests/test_scheduler_isolation.py tests/test_desktop_update.py tests/test_update_sources.py
           python -m pytest -q --timeout=90 app/tests/test_auth_admin_session.py
+      - name: Windows update sources and offline upgrade
+        if: runner.os == 'Windows'
+        working-directory: server
+        run: python -m pytest -q --timeout=90 --timeout-method=thread tests/test_update_sources.py tests/test_desktop_update.py -k "update_sources or offline_bridge or first_update_bridge"
       - name: Installer syntax and junction protection
         if: runner.os == 'Windows'
         shell: pwsh

@@ -28,19 +28,20 @@ import logging
 import hashlib
 import http.client
 import re
-import json
 import os
 import shlex
 import shutil
 import sys
 import tempfile
 import threading
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
 from typing import AsyncGenerator
 from app.core import hub_settings as _hs
 from app.core import windows_update as desktop
+from app.services import update_sources as sources
 from app.core.version import app_version, runtime_root
 
 logger = logging.getLogger("ivyea.services.setup_service")
@@ -51,7 +52,7 @@ _INSTALLABLE: dict[str, str] = {
     "claude": "@anthropic-ai/claude-code",
 }
 _COMPONENTS = {"ivyea-agent", "legacy", "hermes", "codex", "claude", "all"}
-_LATEST_RELEASE_API = "https://api.github.com/repos/Hector-xue/IvyeaOps/releases/latest"
+_windows_asset = sources.windows_asset
 
 
 def _version_tuple(value: str) -> tuple[int, int, int] | None:
@@ -171,36 +172,7 @@ _UPDATE_STATE: dict = {"phase": "idle", "percent": 0, "downloaded": 0, "total": 
                        "error": "", "target": ""}
 _CANDIDATE: Path | None = None
 _CANDIDATE_PROOF = ""
-
-
-def _stable_release():
-    req = urllib.request.Request(_LATEST_RELEASE_API, headers={
-        "Accept": "application/vnd.github+json", "User-Agent": "IvyeaOps-update-check",
-        "Cache-Control": "no-cache",
-    })
-    with urllib.request.urlopen(req, timeout=6) as response:
-        data = json.load(response)
-    if not isinstance(data, dict) or data.get("draft") or data.get("prerelease"):
-        raise ValueError("没有可用的稳定版本")
-    desktop.number(data.get("tag_name") or "")
-    return data
-
-
-def _windows_asset(release):
-    tag = release["tag_name"]
-    desktop.number(tag)
-    name = f"IvyeaOps-Windows-x64-{tag}.zip"
-    url = f"https://github.com/Hector-xue/IvyeaOps/releases/download/{tag}/{name}"
-    assets = [a for a in release.get("assets", []) if a.get("name") == name]
-    if len(assets) != 1:
-        raise ValueError("Windows 发行包尚未就绪")
-    asset = assets[0]
-    digest = asset.get("digest") or ""
-    size = int(asset.get("size") or 0)
-    if (asset.get("browser_download_url") != url or not re.fullmatch("sha256:[a-f0-9]{64}", digest)
-            or not 0 < size <= 2 * 1024**3):
-        raise ValueError("无法验证 Windows 发行包")
-    return url, size, digest[7:]
+_CANDIDATE_DIGEST = ""
 
 
 def _check_history_protocol(zf):
@@ -222,46 +194,161 @@ def _check_generation(zf):
         raise RuntimeError("更新包无法核实数据代次协议，请保留原版本")
 
 
-def _update_download_worker(home, tag, url, size, digest):
-    global _CANDIDATE, _CANDIDATE_PROOF
+def _slots(home, size):
+    slots = home / desktop.SLOTS
+    slots.mkdir(mode=0o700, exist_ok=True)
+    desktop.check(slots.resolve() == slots and not desktop.link(slots), "程序目录异常")
+    desktop.check(shutil.disk_usage(slots).free > size + 128 * 1024**2, "程序盘空间不足")
+    return slots
+
+
+def _write_block(output, block, value, size):
+    done = output.tell() + len(block)
+    desktop.check(done <= size, "安装包长度异常")
+    output.write(block)
+    value.update(block)
+    _UPDATE_STATE.update(downloaded=done, percent=min(99, done * 100 // size))
+
+
+def _download(url, tag, size, digest, path):
+    # Both locations must serve the exact bytes selected during the original check.
+    backup = sources.download_url(tag, not url.startswith(sources.BASE))
+    for attempt, address in enumerate((url, backup)):
+        value = hashlib.sha256()
+        req = urllib.request.Request(address, headers={"User-Agent": "IvyeaOps-updater"})
+        _UPDATE_STATE.update(source="ivyea" if address.startswith(sources.BASE) else "github",
+                             downloaded=0, percent=0)
+        with path.open("wb") as output:
+            try:
+                with urllib.request.urlopen(req, timeout=30) as resp:
+                    while block := resp.read(512 * 1024):
+                        try:
+                            _write_block(output, block, value, size)
+                        except OSError as exc:
+                            raise RuntimeError("保存安装包失败，请检查磁盘空间和写入权限。") from exc
+            except (OSError, http.client.HTTPException) as exc:
+                if isinstance(exc, urllib.error.HTTPError):
+                    exc.close()
+                if not attempt:
+                    continue
+                raise RuntimeError("下载中断，请重试或导入本地安装包。") from exc
+            if not attempt and output.tell() < size:
+                continue
+            desktop.check(output.tell() == size and value.hexdigest() == digest, "安装包长度或摘要不符")
+            return
+
+
+def _update_download_worker(home, tag, url, size, digest, staged=None):
+    global _CANDIDATE, _CANDIDATE_PROOF, _CANDIDATE_DIGEST
     slot = None
     try:
-        slots = home / desktop.SLOTS
-        slots.mkdir(mode=0o700, exist_ok=True)
-        desktop.check(slots.resolve() == slots and not desktop.link(slots), "程序目录异常")
-        desktop.check(shutil.disk_usage(slots).free > size + 128 * 1024**2, "程序盘空间不足")
-        with tempfile.TemporaryDirectory(dir=slots) as staging:
+        with staged or tempfile.TemporaryDirectory(dir=_slots(home, size)) as staging:
             path = Path(staging) / "update.zip"
-            req = urllib.request.Request(url, headers={"User-Agent": "IvyeaOps-updater"})
-            value = hashlib.sha256()
-            done = 0
-            with urllib.request.urlopen(req, timeout=30) as resp, path.open("xb") as output:
-                while block := resp.read(512 * 1024):
-                    done += len(block)
-                    desktop.check(done <= size, "安装包长度异常")
-                    value.update(block)
-                    output.write(block)
-                    _UPDATE_STATE.update(downloaded=done, percent=min(99, done * 100 // size))
-            desktop.check(done == size and value.hexdigest() == digest, "安装包长度或摘要不符")
-            slot = Path(tempfile.mkdtemp(prefix=tag + "-", dir=slots))
-            with zipfile.ZipFile(path) as zf:
-                _check_generation(zf)
-                desktop.extract(zf, slot, tag)
+            if not staged:
+                _download(url, tag, size, digest, path)
+            _UPDATE_STATE.update(verifying=True)
+            with path.open("rb") as package:
+                # Verify the same file handle used for extraction after the worker handoff.
+                actual = hashlib.sha256()
+                while block := package.read(1024 * 1024):
+                    actual.update(block)
+                desktop.check(package.tell() == size and actual.hexdigest() == digest, "安装包内容已改变。")
+                if (_CANDIDATE and _CANDIDATE_DIGEST == digest and _CANDIDATE.parent == home / desktop.SLOTS
+                        and _CANDIDATE.name.startswith(tag + "-")
+                        and desktop.file_proof(_CANDIDATE) == _CANDIDATE_PROOF):
+                    with _UPDATE_LOCK:
+                        _UPDATE_STATE.update(phase="downloaded", percent=100, verifying=False)
+                    return
+                slot = Path(tempfile.mkdtemp(prefix=tag + "-", dir=home / desktop.SLOTS))
+                package.seek(0)
+                with zipfile.ZipFile(package) as zf:
+                    _check_generation(zf)
+                    desktop.extract(zf, slot, tag)
         verified = desktop.file_proof(slot)
         with _UPDATE_LOCK:
+            _CANDIDATE_DIGEST = digest
             _CANDIDATE_PROOF = verified
             _CANDIDATE = slot
-            _UPDATE_STATE.update(phase="downloaded", percent=100)
+            _UPDATE_STATE.update(phase="downloaded", percent=100, verifying=False)
     except Exception as exc:
         logger.warning("工作台下载或校验失败 (%s)", type(exc).__name__)
         if slot:
-            # A private extraction directory created by this invocation. Never an installed version.
             try:
                 shutil.rmtree(slot)
             except OSError:
                 logger.warning("未能回收本次未完成的程序包")
-        _UPDATE_STATE.update(phase="error", error=str(exc) if isinstance(exc, RuntimeError)
-                             else "下载或校验失败，请检查网络和磁盘空间后重试。")
+        _UPDATE_STATE.update(phase="error", verifying=False, error=str(exc) if isinstance(exc, RuntimeError)
+                             else "无法解压或校验安装包，请检查文件和磁盘空间。")
+
+
+def _begin_transfer(tag, size, source, digest):
+    with _UPDATE_LOCK:
+        phase = _UPDATE_STATE["phase"]
+        if phase == "installing":
+            raise ServiceError(409, "正在安装，请等待工作台重启。")
+        if phase in ("downloading", "downloaded"):
+            if (_UPDATE_STATE["target"] == tag and source != "local"
+                    and _UPDATE_STATE.get("_digest") == digest):
+                return False
+            if phase == "downloading":
+                raise ServiceError(409, "已有安装包正在准备中。")
+        _UPDATE_STATE.update(_digest=digest, phase="downloading", percent=0, downloaded=0, total=size,
+                             error="", target=tag, source=source, verifying=False)
+        return True
+
+
+def _start_worker(*args):
+    try:
+        threading.Thread(target=_update_download_worker, args=args, daemon=True,
+                         name="ivyea-update-download").start()
+    except RuntimeError as exc:
+        _UPDATE_STATE.update(phase="error", error="更新未启动。")
+        raise ServiceError(500, "无法启动更新。") from exc
+
+
+async def update_import(stream, length, manifest):
+    """Only a signed offline manifest or a recently verified in-process release authorizes a ZIP."""
+    root = _runtime_root()
+    if not await asyncio.to_thread(_windows_update_supported, root):
+        raise ServiceError(400, "请在原 Windows 工作台导入安装包。")
+    try:
+        if manifest:
+            release = sources.signed_manifest(manifest.encode("ascii"))
+        else:
+            release = await asyncio.to_thread(sources.lookup, cached_only=True)
+            if not release:
+                raise ServiceError(400, "请同时选择 Windows ZIP 和官网签名清单（JSON）。")
+        tag = release["tag_name"]
+        _, size, digest = _windows_asset(release)
+    except (ValueError, RuntimeError, KeyError, TypeError) as exc:
+        raise ServiceError(400, "签名清单无效，请从官网下载同版本的 ZIP 和 JSON。") from exc
+    current = _version_tuple(app_version())
+    if not current or desktop.number(tag) <= current:
+        raise ServiceError(409, "只能导入比当前版本更新的正式版。")
+    if str(size) != str(length):
+        raise ServiceError(400, "ZIP 大小与版本清单不符。")
+    home = desktop.owner(root)
+    _begin_transfer(tag, size, "local", digest)
+    staged = None
+    try:
+        staged = tempfile.TemporaryDirectory(dir=_slots(home, size))
+        value = hashlib.sha256()
+        with (Path(staged.name) / "update.zip").open("xb") as output:
+            async for block in stream:
+                if block:
+                    await asyncio.to_thread(_write_block, output, block, value, size)
+            desktop.check(output.tell() == size and value.hexdigest() == digest,
+                          "ZIP 与清单不符，请重新下载。")
+        _start_worker(home, tag, "", size, digest, staged)
+        return {"ok": True, "target": tag}
+    except BaseException as exc:
+        _UPDATE_STATE.update(phase="error", error="未能完成导入。")
+        if staged:
+            staged.cleanup()
+        if not isinstance(exc, Exception) or isinstance(exc, ServiceError):
+            raise
+        raise ServiceError(400, str(exc) if isinstance(exc, RuntimeError)
+                           else "导入中断，请检查文件和磁盘空间。") from exc
 
 
 # GBrain 的安装脚本已移除。知识库现在由 IvyeaAgent 自带，GBrain 只剩尚未迁完的
@@ -451,19 +538,21 @@ def update_info():
     result = {
         "current": current, "latest": "", "update_available": False,
         "release_url": "https://github.com/Hector-xue/IvyeaOps/releases/latest",
-        "platform_update_supported": supported,
-        "detail": "未能获取最新版本，请检查网络后重试。",
+        "platform_update_supported": supported, "offline_import": supported,
+        "detail": "", "source": "", "code": "", "retry_at": 0,
     }
     try:
-        release = _stable_release()
+        release = sources.lookup()
         latest = release["tag_name"]
         current_v = _version_tuple(current)
         latest_v = desktop.number(latest)
-    except (OSError, ValueError, RuntimeError, TypeError, KeyError, http.client.HTTPException):
+    except sources.Unavailable as exc:
+        result.update(detail=str(exc), code=exc.code, retry_at=exc.retry_at)
         return result
+    result["source"] = release["source"]
     result["latest"] = latest
     if not current_v:
-        result["detail"] = "无法识别当前工作台版本。"
+        result.update(code="current_version", detail="无法识别当前工作台版本。")
     elif latest_v > current_v:
         result["update_available"] = True
         result["detail"] = (f"发现新版本 {latest}" if supported else
@@ -481,38 +570,21 @@ def start_windows_update():
 
 
 def update_download(target: str = ""):
-    global _CANDIDATE
     root = _runtime_root()
     if not _windows_update_supported(root):
         raise ServiceError(400, "请在原工作台上核实安装和数据身份。")
     try:
-        release = _stable_release()
-        tag = release["tag_name"]
-        current = _version_tuple(app_version())
-        if (target and target != tag) or not current or desktop.number(tag) <= current:
-            raise ServiceError(409, "版本已变化，请重新检查。")
-        url, size, digest = _windows_asset(release)
-    except (OSError, ValueError, TypeError, KeyError, RuntimeError, http.client.HTTPException) as exc:
-        raise ServiceError(502, "无法验证最新 Windows 安装包，请稍后重试。") from exc
-    with _UPDATE_LOCK:
-        phase = _UPDATE_STATE["phase"]
-        if phase == "installing":
-            raise ServiceError(409, "正在安装，请等待工作台重启。")
-        if phase in ("downloading", "downloaded"):
-            if _UPDATE_STATE["target"] == tag:
-                return {"ok": True, "target": tag}
-            if phase == "downloading":
-                raise ServiceError(409, "已有下载任务。")
-        _CANDIDATE = None
-        _UPDATE_STATE.update(phase="downloading", percent=0, downloaded=0, total=size,
-                             error="", target=tag)
-        try:
-            threading.Thread(target=_update_download_worker,
-                             args=(desktop.owner(root), tag, url, size, digest),
-                             daemon=True, name="ivyea-update-download").start()
-        except RuntimeError as exc:
-            _UPDATE_STATE.update(phase="error", error="下载未启动。")
-            raise ServiceError(500, "无法启动下载。") from exc
+        release = sources.lookup(download=True)
+    except sources.Unavailable as exc:
+        raise ServiceError(503, str(exc)) from exc
+    tag = release["tag_name"]
+    current = _version_tuple(app_version())
+    if (target and target != tag) or not current or desktop.number(tag) <= current:
+        raise ServiceError(409, "版本已变化，请重新检查。")
+    url, size, digest = _windows_asset(release)
+    home = desktop.owner(root)
+    if _begin_transfer(tag, size, release["source"], digest):
+        _start_worker(home, tag, url, size, digest)
     return {"ok": True, "target": tag}
 
 
@@ -555,6 +627,7 @@ def setup_complete():
 def update_progress() -> dict:
     """下载 / 安装进度的快照（前端轮询）。"""
     snapshot = dict(_UPDATE_STATE)
+    snapshot.pop("_digest", None)
     if snapshot["phase"] == "idle" and sys.platform == "win32" and getattr(sys, "frozen", False):
         home = desktop.owner(_runtime_root())
         state = desktop.record(home / desktop.STATUS)

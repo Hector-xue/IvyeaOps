@@ -41,6 +41,7 @@ export type AccountMenuProps = {
   updateTitle: string;
   updating: boolean;
   onUpdate: () => void;
+  onLocalUpdate?: () => void;
   /** 外壳布局 */
   isConsoleShell: boolean;
   onToggleShell: () => void;
@@ -173,6 +174,12 @@ export default function AccountMenu(props: AccountMenuProps) {
                   {updating ? "更新中…" : hasUpdate ? "有新版本 →" : isAdmin ? "检查更新" : ""}
                 </span>
               </button>
+              {isAdmin && props.onLocalUpdate && (
+                <button className="sb-menu-item sb-menu-import" onClick={run(props.onLocalUpdate)} disabled={updating}>
+                  <i className="sb-menu-ic"><Icon name="download" size={15} /></i>
+                  <span className="sb-menu-label">导入本地更新包</span>
+                </button>
+              )}
               <div className="sb-menu-sep" />
               <button className="sb-menu-item" onClick={run(onLogout)}>
                 <i className="sb-menu-ic"><Icon name="logout" size={15} /></i>
