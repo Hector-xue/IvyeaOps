@@ -1,62 +1,70 @@
 [![IvyeaOps](docs/brand/cover.webp)](https://ivyea.com/ops/?lang=en)
 
-[简体中文](README.md) · **English**　　[Install](https://ivyea.com/deploy.html?lang=en) · [Watch the 28-second demo](https://ivyea.com/ivyea-v31/ops/a3c0ad0445146baeb79b/media/ops-demo.mp4) · [User guide (中文)](docs/USAGE.md)
+<p align="center">
+  <a href="README.md">中文</a> · <strong>English</strong>　<a href="https://ivyea.com/ops/?lang=en">Tour</a> · <a href="https://ivyea.com/deploy.html?lang=en">Setup</a> · <a href="docs/USAGE.md">Guide</a>
+</p>
 
-# IvyeaOps · AI workspace for Amazon sellers
+# AI workspace for Amazon sellers
 
-[Get the mobile and desktop clients](https://github.com/Hector-xue/IvyeaOps/releases/tag/v1.14.3) · [Device Center](docs/decisions/0143-companion.md) · [Android](apps/android/README.md) · [Desktop](apps/desktop/README.md). Android and Windows x64 open workspaces in the app. Connect to one or more running workspaces. Android also supports a unified activity inbox and optional background checks. Guides are in Chinese.
+**IvyeaOps** is open source and self-hosted. Work with AI agents to research products, write listings, track Amazon Alexa recommendations and review ad spend.
 
-**Open source and self-hosted.** Review store performance on your own computer or server. Ask an agent to investigate a change, trace its tool calls back to the reports and decide which changes your team should make.
+**[Download](#quick-start)** · [AI shopping](#ai-shopping-monitor) · [Ads](#ad-review) · [Launch](#product-launch)
 
-[Windows x64](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.8/IvyeaOps-Windows-x64-v1.14.8.zip) · [macOS on Apple Silicon](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.8/IvyeaOps-macOS-v1.14.8.zip) · [Linux](#linux) · [v1.14.8 release notes](https://github.com/Hector-xue/IvyeaOps/releases/tag/v1.14.8) · [AGPL-3.0](LICENSE)
+## AI shopping monitor
 
-<a href="https://ivyea.com/ivyea-v31/ops/a3c0ad0445146baeb79b/media/ops-demo.mp4"><picture><source media="(max-width: 540px)" srcset="docs/demo/ops-phone.webp"><img alt="30-day sales trends in the business dashboard" src="docs/demo/ops-bi.webp"></picture></a>
+**Alexa mentioned my brand. Did it show a card for my ASIN?**
 
-[Full desktop image](docs/demo/ops-bi.webp) · [Mobile view](docs/demo/ops-phone.webp) · [Try the ACOS calculator](https://ivyea.com/ops/?lang=en#workflow)
+Take a fictional 8 L packing cube on Amazon US. We simulated four answers to each of three questions. Out of 12 valid answers, **nine mention the brand, six show this product and three put it first**.
 
-> Recorded in v1.14.1 with 180 days of synthetic data for 12 products across two fictional stores. The dashboard queries a real local database. Store connections, staff availability and ad recommendations use sample responses. The recording stops at budget review. No live seller account, paid model call or ad change was involved.
+<a href="docs/demo/ops-shopping.webp"><picture><source media="(max-width: 540px)" srcset="docs/demo/ops-shopping-phone.webp"><img src="docs/demo/ops-shopping.webp" alt="Sample shopping results in v1.14.8. Brand mentioned in 75% of answers, product shown in 50%, listed first in 25%."></picture></a>
 
-## Find the campaign behind a spike in spend
+The cube appears in all four answers about weekend trips. Ask which cubes keep shoes separate from clothes and it disappears from all four, even though two answers still mention the brand. Open that question to see which products Alexa picked and why. Check whether your own product actually has a shoe compartment before revising the listing.
 
-**“Ad spend jumped yesterday. Orders didn't. Where should I look first?”**
+- **Compare products.** As an administrator, open the AI shopping monitor under All tools and add an ASIN. Reuse suitable questions in bulk for products in the same marketplace, brand and category. Switch products to see their separate histories.
+- **Retest a listing.** Record when your changes went live and repeat the original questions. Compare results within one task version and mode. Natural shopping and controlled tests have separate scores. Product-specific Q&A checks product facts.
 
-Give the agent a store, marketplace, date range and target. Ask for analysis only. Compare periods in the dashboard, then have the ads specialist break down spend, clicks and attributed orders by campaign. If a search term report is available, flag costly queries with no orders. Check for missing reports and attribution lag before ruling out sales.
+> The v1.14.8 dashboard uses synthetic answers. Simulated recommendations cannot measure actual exposure or sales. Collection uses Pangolinfo credits. The daily budget starts at zero and scheduling is off. Saving a task does not start collection. [Setup, costs and metrics](docs/shopping.md)
 
-[![Campaign breakdown for a packing cube](docs/demo/ops-campaigns.webp)](docs/demo/ops-campaigns.webp)
+## Ad review
 
-Over seven days the two stores spent **17.6%** of attributed sales on ads. One automatic campaign for an 8 L packing cube drew 246 clicks and seven attributed orders. It spent USD 168 on USD 279.93 of ad sales. Its advertising cost of sales (ACOS) was **168 ÷ 279.93 ≈ 60.0%**.
+**The two stores have a combined ACOS of 17.6%. Why look at this packing cube?**
 
-At a 28% target, the same sales would imply $78.38 in spend over seven days. The daily budget is a separate decision. Before cutting it from USD 30 to USD 25.50, check margin, conversion and promotions. You might keep the budget, adjust bids or propose negative keywords.
+The dashboard shows roughly $217,744 in sales across two sample stores over 30 days. Switch to the last seven days and break the numbers down by campaign.
 
-![Daily budget change awaiting review](docs/demo/ops-ticket.webp)
+<picture><source media="(max-width: 540px)" srcset="docs/demo/ops-phone.webp"><img src="docs/demo/ops-bi.webp" alt="Business dashboard with 30 days of sales and order trends for two fictional stores"></picture>
 
-**Hand off** a diagnosis with supporting figures, gaps and a draft for each campaign. [Local tickets and online review](docs/DATA-GATEWAY.md) have separate permissions. Check the platform response and subsequent results after any change.
+The automatic campaign drew 246 clicks and seven attributed orders. Spending $168 on $279.93 in ad sales puts **advertising cost of sales (ACOS) at 60.0%**. At a 28% target, the same sales would imply **$78.38** in spend over seven days. Check margin, promotions and attribution lag before changing a daily budget.
 
-## Take a product idea through launch
+> **Ask the ads specialist**　Review US packing cube ads for the last seven days. List spend and attributed orders by campaign. Flag costly search terms with no orders and identify missing reports. Analysis only. Leave campaigns unchanged.
 
-**“Should we sample an 8 L packing cube for the US? Which specs matter?”**
+[Watch the 28-second demo](https://ivyea.com/ivyea-v31/ops/a3c0ad0445146baeb79b/media/ops-demo.mp4) · [Inspect the campaign](docs/demo/ops-campaigns.webp) · [Try a different ACOS target](https://ivyea.com/ops/?lang=en#workflow)
 
-1. Open the new product launch flow under digital employees in the Bot console. Enter a category or reference ASIN and estimate Sorftime credits. Have the research specialist compare market samples, competing prices, keywords and critical reviews. Turn the findings into a brief. Test claims about water resistance or zippers on your own sample.
-2. Approve the specs and start a separate Listing project. Your team handles samples, purchasing and shipping. Add photos you have rights to use, verify dimensions and package contents, then draft a title, five bullets, description and search terms with the listing specialist.
-3. Check main images, A+ storyboards and marketplace translations in the [Listing workspace](docs/listing-visual-studio.md). Review each image against the product, check compliance and stock, then decide whether to submit. Follow tasks, deliverables, submission receipts and initial ads on the same [work order](docs/DIGITAL-EMPLOYEES.md).
+## Product launch
 
-![Starting a launch and tracking its stages](docs/demo/ops-launch.webp)
+**Is a separate shoe compartment worth adding?**
 
-[AI shopping monitoring](docs/shopping.md) compares Amazon Alexa recommendations across shopping questions. Inspect the original answers and product cards, then repeat the same questions after editing a listing. Collection uses Pangolinfo credits. Scheduled collection is off by default.
+Open the launch workflow under Digital employees in the Bot console. Enter a category or a reference ASIN and estimate Sorftime credits. Ask the research specialist to review keywords, competitor complaints and prices. Have the listing specialist identify the measurements and photos a buyer would need.
 
-## Assign the morning review
+![Digital employees and the launch workflow from market research to listing](docs/demo/ops-launch.webp)
 
-**“Our two stores sold $217,744.04 in 30 days. Which ASINs need attention today?”**
+1. **Turn a discussion into a work order.** Invite at least two available agents. A discussion uses model credits and produces text. Convert it to a work order and check assignments, deliverables and acceptance criteria. [Agent handbook](docs/DIGITAL-EMPLOYEES.md)
+2. **Verify the sample.** Check the divider, capacity and package contents. Start a [Listing project](docs/listing-visual-studio.md) with photos you can use, then draft the title, bullets and A+ storyboard. Open Image history under New work order to download saved images or [continue editing](https://ivyea.com/deploy.html?lang=en#history).
+3. **Hand off files and check results.** Drag a ZIP into the task console and copy its path to a terminal on the same host. An original file may be stored without the model reading it. Inspect tool calls, output files and platform responses. Save recurring checks as Skills.
 
-Compare sales, traffic, advertising and estimated gross profit with the prior period by store and ASIN. Cross-check inventory snapshots, lead times and promotions. Export the details. Ask the data specialist to check freshness, the ads specialist to review spend, and the research and listing specialists to flag market or page changes.
+The dashboard, launch screen and video come from v1.14.1. Stores, products, staff availability and ad proposals are examples. The video stops at budget review without changing a live campaign.
 
-![Four specialists in the Bot console](docs/demo/ops-staff.webp)
+## Quick start
 
-See the [mobile ads view](docs/demo/ops-phone-ads.webp). Invite at least two available specialists to a discussion. Review the moderator’s summary and disagreements. Discussions consume model credits and produce text only. Convert the discussion into a work order, check assignments and acceptance criteria, then inspect tool calls, files and results in the task console. Save repeatable checks as Skills. Verify one store’s metrics before scheduling automation.
+**Host a workspace**　[Windows x64](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.8/IvyeaOps-Windows-x64-v1.14.8.zip) · [macOS on Apple Silicon](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.8/IvyeaOps-macOS-v1.14.8.zip) · [Linux](#linux) · [v1.14.8 release notes](https://github.com/Hector-xue/IvyeaOps/releases/tag/v1.14.8)
 
-## First run
+**Join a workspace**　Open your team’s URL in a browser or [download the Android and Windows clients](https://github.com/Hector-xue/IvyeaOps/releases/tag/v1.14.3) to connect to a running workspace.
 
-Download [v1.14.8](https://github.com/Hector-xue/IvyeaOps/releases/tag/v1.14.8), verify [SHA256SUMS.txt](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.8/SHA256SUMS.txt) and extract the entire archive. On Windows x64, launch `IvyeaOpsServer.exe` and minimize the window to keep the service running. Closing the window stops the service. On an Apple Silicon Mac, open `IvyeaOps.app` and check the source when prompted. Closing the window keeps the service running. Click the Dock icon to reopen it or press ⌘Q to quit. The desktop bundles include the runtime.
+### First run
+
+Choose a package for your computer or server, verify [SHA256SUMS.txt](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.8/SHA256SUMS.txt) and extract the entire archive into an empty folder. Windows and Mac packages include the runtime.
+
+- **Windows x64**　Launch `IvyeaOpsServer.exe`. Minimize the control window to keep the server running. Closing that window stops the service.
+- **Apple Silicon Mac**　Open `IvyeaOps.app` and check the source when prompted. Closing the window keeps the server running. Click its Dock icon to reopen or press ⌘Q to quit.
 
 ### Linux
 
@@ -73,34 +81,53 @@ IVYEA_GH_PROXY=none bash scripts/install.sh &&
 bash scripts/start.sh
 ```
 
-Set the admin password in the terminal, or press Enter to generate one and save it securely. The example sets `IVYEA_GH_PROXY=none` to connect directly to GitHub. You can also set `IVYEA_CN=0` to disable automatic mirror selection.
+Set an administrator password in the terminal or press Enter to generate one and save it securely. This example connects directly to GitHub. Set `IVYEA_CN=0` to disable automatic mirror selection. [Server and HTTPS](docs/INSTALL.md)
 
 ### Sign in and run a query
 
-Open `http://127.0.0.1:8001` and sign in as `admin` with the installation password. For a new Windows x64 or macOS desktop setup, save the initial password shown once in the dialog and change it after signing in. Back up existing installations and read the [upgrade guide](docs/UPGRADE.md) first. Compatible Windows x64 servers check for updates from the account menu. If the menu offers local import, you can also select the matching ZIP and signed JSON manifest from the [official download page](https://ivyea.com/updates/ivyeaops/) to update offline. For v1.14.2 through v1.14.5, the [offline upgrade script](docs/windows-install.md) in a separately extracted v1.14.8 package also works when GitHub limits API requests.
+1. On a new desktop installation, save the credentials shown in the one-time dialog. Open the URL shown by the launcher, normally `http://127.0.0.1:8001`. Sign in as `admin`. Change the password under System settings → More settings → Account security.
+2. Go to All tools → Local warehouse → Demo. Run the first query and repeat it. Both results should show **7,654** with **one** simulated web query. This offline exercise needs no store account or model key.
+3. To enable AI, configure the global agent under System settings → Connections. Reopen Getting started from the account menu. [Illustrated setup](https://ivyea.com/deploy.html?lang=en) · [Troubleshooting](docs/TROUBLESHOOTING.md)
 
-Open **Getting started** from the account menu, or use **All tools → Local warehouse → Demo**. Run the first search and repeat it to see how results are reused offline. Configure a model endpoint, model name and key when needed. The [Windows helper](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.1/Ivyea-Windows-Local.zip) and [warehouse guide](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.1/Ivyea-Warehouse-Guide.pdf) are for optional read-only queries across computers. You can authorize accounts directly in the workspace.
+The website has an English guide. The recorded interface and detailed repository manuals are in Chinese.
 
-Open **Bot console → New work order → Image history** for your retained requests. Download your images before the provider’s links expire. [Illustrated guide](https://ivyea.com/deploy.html?lang=en#create)
+<details>
+<summary>Upgrade an existing workspace</summary>
 
-[Deployment guide](https://ivyea.com/deploy.html?lang=en) · [Windows setup](docs/windows-install.md) · [Server and HTTPS](docs/INSTALL.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Other releases](https://github.com/Hector-xue/IvyeaOps/releases)
+Wait for active tasks to finish and back up the whole installation and configuration. Follow the [upgrade guide](docs/UPGRADE.md). Compatible Windows x64 servers can check for updates from the account menu. If local import is available, download the matching ZIP and signed manifest from the [official update page](https://ivyea.com/updates/ivyeaops/) to update offline.
 
-The website has an English guide. Detailed repository manuals and the recorded interface are in Chinese.
+If GitHub rate limits affect v1.14.4 or v1.14.5, stop the service, back up the original directory and run `更新 IvyeaOps Windows x64.bat` from a separately extracted new package. For earlier versions, check [Windows setup and upgrades](docs/windows-install.md). Keep your original directory intact. [All releases](https://github.com/Hector-xue/IvyeaOps/releases)
 
-## Where the data comes from
+</details>
 
-[![Connecting sources in the local warehouse](docs/demo/ops-warehouse.webp)](docs/DATA-GATEWAY.md)
+<details>
+<summary>Mobile alerts, multiple workspaces and remote queries</summary>
 
-**Check local records first.** Website sign-in and browser-based queries require an administrator and permission from the site for automated access. Verify the marketplace, account, collection time and date range. Reused records keep the original timestamp. On-demand queries and scheduled refreshes are separate. Business analytics may queue a fetch for missing or stale data. You can also import campaign and promotion details as CSV or XLSX in their respective views.
+The [Android](apps/android/README.md) and [Windows Workspace](apps/desktop/README.md) apps can sign in to multiple workspaces independently. Each host must be online and reachable. Android supports paired task alerts. Battery settings can delay background checks. [Device guide](docs/decisions/0143-companion.md)
+
+The [Windows warehouse helper](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.1/Ivyea-Windows-Local.zip) and [warehouse guide](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.1/Ivyea-Warehouse-Guide.pdf) support optional read-only queries across computers. You can authorize accounts directly in the workspace.
+
+</details>
+
+## Data and permissions
+
+Check stored records first. Verify the store, marketplace, date range and original collection time. You can import campaign and promotion details as CSV or XLSX in their respective views. [Warehouse and imports](docs/DATA-GATEWAY.md) · [Configuration](docs/CONFIG.md)
+
+<details>
+<summary>Lingxing, SellerSprite, Helium 10, Sorftime and Amazon access</summary>
+
+Website sign-in and browser queries require administrator access and permission from the site. Reused records keep their original timestamps. On-demand queries and scheduled refreshes are separate. Analytics may queue a fetch for missing or stale data.
 
 - **Lingxing ERP** supports OpenAPI application credentials or a separately authorized browser session for reading and exporting reports. Site verification, subscription limits and page changes can interrupt collection. Each source has separate records and sync settings.
 - **SellerSprite** supports an API key or an authorized website account for competitor and traffic research, depending on the tool. **Helium 10** has separate OAuth and web membership flows. Available queries depend on the account.
 - **Sorftime** uses an API key for market, keyword, category and review research. Check credits first. Agents can call tools such as **SIF** through MCP. Each service still requires its own authorization.
 - **Amazon APIs** require seller authorization through a configured agent or the relevant advertising integration. Web membership alone confers no API access. Check provider subscriptions, quotas, model charges and actual tool results before relying on any integration.
 
-[Warehouse and imports](docs/DATA-GATEWAY.md) · [Lingxing setup](docs/lingxing-erp-guide.md) · [Configuration](docs/CONFIG.md)
+[Lingxing setup](docs/lingxing-erp-guide.md)
 
-## What can change a live store?
+</details>
+
+### What can change a live store?
 
 - Data collection, suggestions and local tickets leave campaigns unchanged. Before online review, verify the store, marketplace, object and current value. Controlled API writes depend on separate switches, store allowlists, reviews and approvals. Lingxing writes default to off.
 - [Ad rules](docs/AD-RULES.md) can qualify for automatic execution with per-store authorization, consecutive reconciliations, rule eligibility and independent reviews. **Some operations can run without a fresh human click.** Saving or submitting on a live website can take effect immediately. Check the platform before retrying an uncertain request.
@@ -108,13 +135,16 @@ The website has an English guide. Detailed repository manuals and the recorded i
 
 Administrators approve registrations, assign module access by role and review audit logs. The built-in terminal can access host files. Limit admin privileges. Keep `server/.env`, `data/` and credentials out of Git. Retain the previous version before upgrading. For migration, use a password-protected backup, preserve `data/.master.key` and settings, and copy important media separately. See [operations](docs/OPERATIONS.md) and [security reporting](SECURITY.md).
 
-## For developers
+<details>
+<summary>Development, architecture and agent integrations</summary>
 
 ![Architecture overview of local components and optional external services](docs/brand/architecture.svg)
 
-React, TypeScript and Vite power the client. FastAPI serves the built client and business APIs. The distribution bundles [IvyeaAgent](https://github.com/Hector-xue/ivyea-agent) v1.17.2. Organize team references in the knowledge base, manage Skills and MCP tools in the marketplace and connect external CLIs as needed. Engines differ in tool, approval and session support.
+React, TypeScript and Vite power the client. FastAPI serves the built client and business APIs. The distribution bundles [IvyeaAgent](https://github.com/Hector-xue/ivyea-agent) v1.17.2. Organize team references in the knowledge base, manage Skills and MCP tools in the marketplace and connect external CLIs as needed. Engines differ in tool, approval and session support. [DeepSeek Harness setup](docs/decisions/0142-dsh-acp.md) explains how to use persistent conversations in a shared DSH directory.
 
 Follow [CONTRIBUTING](CONTRIBUTING.md) to set up an isolated environment and install client and server dependencies before running `bash scripts/dev.sh`. For containers, check the [Dockerfile](Dockerfile) and [Compose](docker-compose.yml) ports, environment file and persistent volume. See [AGENTS.md](AGENTS.md) and [design decisions](docs/decisions/).
+
+</details>
 
 ## Community and support
 

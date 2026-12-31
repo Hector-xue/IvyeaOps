@@ -8,6 +8,8 @@
 
 ## [Unreleased]
 
+- 中英文 README 顶图只保留 IvyeaOps 字样。正文用同一款虚构商品演示购物推荐监测、广告复盘和新品上市，区分自建工作台和连接已有工作台的下载入口。
+
 ## [v1.14.8] - 2026-12-31
 
 - 新增 [AI 购物推荐监测](https://github.com/Hector-xue/IvyeaOps/blob/v1.14.8/docs/shopping.md)。可按购物需求重复采样，分开查看 Amazon Alexa 正文品牌提及、商品卡顺序和指定商品问答，追溯竞品理由及 Listing 建议，并保留相同问题集复测。管理员在系统配置中设置 Pangolinfo 密钥与预算，定时采集默认关闭。
