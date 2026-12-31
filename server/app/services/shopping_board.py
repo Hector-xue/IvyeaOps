@@ -12,9 +12,9 @@ from app.services import shopping_storage as store
 def stats(rows):
     valid = [s for s in rows if s["ok"]]
     positions = [s["position"] for s in valid if s["position"] is not None]
-    return dict(valid=len(valid), failed=len(rows)-len(valid), hits=len(positions),
-                first=positions.count(1), mentions=sum(s["mention"] for s in valid),
-                avg_position=sum(positions)/len(positions) if positions else None)
+    return {"valid": len(valid), "failed": len(rows)-len(valid), "hits": len(positions),
+                "first": positions.count(1), "mentions": sum(s["mention"] for s in valid),
+                "avg_position": sum(positions)/len(positions) if positions else None}
 
 
 def groups(rows, key):
@@ -108,8 +108,8 @@ def board(task_id="", mode="", kind="", start="", end="", asin="", site="", run_
     scenes = groups(visible, lambda s: (s["task_id"], s["mode"], s["kind"], s["prompt"]))
     page_size = 20
     offset = max(0, page-1)*page_size
-    return dict(summary=stats(subset), by_mode=by_mode, scenes=[scene(batch) for batch in scenes.values()],
-                trend=[dict(stats(batch), date=k) for k, batch in sorted(groups(subset, _day).items())],
-                competitors=rivals(subset), runs=runs, samples=visible[offset:offset+page_size],
-                total=len(visible), page_size=page_size, reports=reports, changes=changes,
-                spent=sum(s["cost"] for s in visible))
+    return {"summary": stats(subset), "by_mode": by_mode, "scenes": [scene(batch) for batch in scenes.values()],
+                "trend": [dict(stats(batch), date=k) for k, batch in sorted(groups(subset, _day).items())],
+                "competitors": rivals(subset), "runs": runs, "samples": visible[offset:offset+page_size],
+                "total": len(visible), "page_size": page_size, "reports": reports, "changes": changes,
+                "spent": sum(s["cost"] for s in visible)}

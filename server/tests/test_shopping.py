@@ -13,23 +13,23 @@ from app.services import shopping_storage as db
 from app.services.shopping_channel import CHANNELS, AmazonAlexa, Balance
 
 A, B = "B000TEST01", "B000TEST02"
-N = dict(prompt="Which camera?", kind="budget", mode="natural")
-C = dict(prompt="Which camera with screen?", kind="combo", mode="control")
-P = dict(prompt="In this package?", kind="accuracy", mode="asin")
+N = {"prompt": "Which camera?", "kind": "budget", "mode": "natural"}
+C = {"prompt": "Which camera with screen?", "kind": "combo", "mode": "control"}
+P = {"prompt": "In this package?", "kind": "accuracy", "mode": "asin"}
 
 
 def task(**overrides):
-    data = dict(asin=A, site="US", brand="Test", name="Test Camera", questions=[N, C, P])
+    data = {"asin": A, "site": "US", "brand": "Test", "name": "Test Camera", "questions": [N, C, P]}
     return Draft(**{**data, **overrides}).task()
 
 
 def reply(q, first=B):
-    card = dict(asin=first, ratingsCount="123", score="4.2", price="$10", describe="Affordable")
-    a = dict(prompt=q["prompt"], content="TEST, not Testify" if q == N else "Testify",
-             status="answered", products=[{"items": [card]}, {"items": [{"asin": A}, card]}])
+    card = {"asin": first, "ratingsCount": "123", "score": "4.2", "price": "$10", "describe": "Affordable"}
+    a = {"prompt": q["prompt"], "content": "TEST, not Testify" if q == N else "Testify",
+             "status": "answered", "products": [{"items": [card]}, {"items": [{"asin": A}, card]}]}
     if q["mode"] == "asin":
         a["asin"] = A
-    return dict(code=0, pointCost=6, data={"json": [a]})
+    return {"code": 0, "pointCost": 6, "data": {"json": [a]}}
 
 
 class Channel(AmazonAlexa):
@@ -72,7 +72,7 @@ def channel(monkeypatch):
 
 
 def begin(t, **overrides):
-    kwargs = dict(task_id=t["id"], version=t["version"], request_id=db.uid())
+    kwargs = {"task_id": t["id"], "version": t["version"], "request_id": db.uid()}
     return svc.start(**{**kwargs, **overrides})
 
 
@@ -91,7 +91,7 @@ async def test_ledger(channel):
         db.configure(None, 200, 10)
     await finish()
     b = svc.board(t["id"])
-    assert b["summary"] == dict(valid=2, failed=0, hits=2, first=0, mentions=2, avg_position=2)
+    assert b["summary"] == {"valid": 2, "failed": 0, "hits": 2, "first": 0, "mentions": 2, "avg_position": 2}
     assert b["by_mode"]["asin"]["mentions"] == 0
     assert b["spent"] == 36 and channel.calls == 6 and b["total"] == 6
     assert b["competitors"][0]["count"] == 2
@@ -196,7 +196,7 @@ async def test_wire(monkeypatch):
         assert headers["Authorization"] == "Bearer fixture-private"
         if method == "GET":
             return httpx.Response(200, json={"pointCost": 0, "code": 0,
-                                  "data": dict(credits_remaining=20, balance=20, frozen_balance=0)})
+                                  "data": {"credits_remaining": 20, "balance": 20, "frozen_balance": 0}})
         data = kwargs["json"]
         assert data["param"] in [[P["prompt"]], [N["prompt"]]]
         assert ("asin" in data) == (data["param"] == [P["prompt"]])

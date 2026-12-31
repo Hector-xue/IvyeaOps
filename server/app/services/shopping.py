@@ -222,7 +222,7 @@ async def analyze(task_id):
     if not samples:
         raise ServiceError(400, "尚无有效采样，请先执行监测")
     text = await shopping_insights.analyze(t, board(task_id), samples)
-    row = dict(id=store.uid(), task_id=task_id, version=t["version"], created=time.time(), report=text)
+    row = {"id": store.uid(), "task_id": task_id, "version": t["version"], "created": time.time(), "report": text}
     with store.connect(True) as db:
         db.execute("INSERT INTO reports VALUES(:id,:task_id,:version,:created,:report)", row)
     return row

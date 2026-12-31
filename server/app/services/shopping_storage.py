@@ -152,8 +152,8 @@ def get_task(task_id):
 
 def tasks():
     with connect() as db:
-        return dict(tasks=[task_at(db, row[0]) for row in db.execute("SELECT id FROM tasks ORDER BY rowid DESC")],
-                    active=active(db))
+        return {"tasks": [task_at(db, row[0]) for row in db.execute("SELECT id FROM tasks ORDER BY rowid DESC")],
+                    "active": active(db)}
 
 
 def save(task):
@@ -180,8 +180,8 @@ def change(task_id, before, after, changed):
         raise ServiceError(400, "请填写实际生效时间及不同的优化前后版本")
     with connect(True) as db:
         t = task_at(db, task_id)
-        row = dict(id=uid(), task_id=task_id, version=t["version"], changed=changed, before=before, after=after,
-                   total=len(t["questions"]) * t["repeats"])
+        row = {"id": uid(), "task_id": task_id, "version": t["version"], "changed": changed, "before": before, "after": after,
+                   "total": len(t["questions"]) * t["repeats"]}
         db.execute("INSERT INTO changes VALUES(:id,:task_id,:version,:changed,:before,:after,:total)", row)
         return row
 

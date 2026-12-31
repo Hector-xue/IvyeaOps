@@ -48,10 +48,10 @@ def _cards(groups):
             asin = _string(item.get("asin")).strip().upper()
             if not re.fullmatch("[A-Z0-9]{10}", asin):
                 raise ValueError
-            cards.append(dict(position=len(cards) + 1, asin=asin, title=_string(item.get("title")),
-                              price=_string(item.get("price")), rating=_string(item.get("score")),
-                              reviews=_string(item.get("ratingsCount", item.get("ratingCount"))),
-                              reason=_string(item.get("describe") or item.get("description"))))
+            cards.append({"position": len(cards) + 1, "asin": asin, "title": _string(item.get("title")),
+                              "price": _string(item.get("price")), "rating": _string(item.get("score")),
+                              "reviews": _string(item.get("ratingsCount", item.get("ratingCount"))),
+                              "reason": _string(item.get("describe") or item.get("description"))})
     return cards
 
 
@@ -95,7 +95,7 @@ class AmazonAlexa:
         return Balance(data["credits_remaining"], _string(data.get("account_type")), data.get("total_quota"))
 
     async def ask(self, key, task, question, token):
-        body = dict(parserName="amazonAlexa", site=task["site"].lower(), param=[question["prompt"]])
+        body = {"parserName": "amazonAlexa", "site": task["site"].lower(), "param": [question["prompt"]]}
         if question["mode"] == "asin":
             if task["site"] != "US":
                 raise ServiceError(400, "商品详情上下文目前仅支持美国站")
@@ -103,7 +103,7 @@ class AmazonAlexa:
         return await self._request(key, "/api/v2/scrape", token=token, json=body)
 
     def parse(self, raw, task, question):
-        failure = dict(ok=False, content="", position=None, mention=False, cards=[])
+        failure = {"ok": False, "content": "", "position": None, "mention": False, "cards": []}
         if raw.get("code") != 0:
             code = raw.get("code", raw.get("http_error"))
             msg = "Amazon 拒答，请改写问题" if code == 9207 else "采集失败，请查看原始响应"
@@ -126,7 +126,7 @@ class AmazonAlexa:
         position = next((c["position"] for c in cards if c["asin"] == task["asin"]), None)
         brand = re.escape(task["brand"].strip())
         mentioned = bool(brand and re.search(r"(?<![A-Za-z0-9])" + brand + r"(?![A-Za-z0-9])", content, re.I))
-        return dict(ok=True, content=content, cards=cards, position=position, mention=mentioned, error="")
+        return {"ok": True, "content": content, "cards": cards, "position": position, "mention": mentioned, "error": ""}
 
 
 CHANNELS: dict[str, ShoppingChannel] = {"alexa": AmazonAlexa()}
