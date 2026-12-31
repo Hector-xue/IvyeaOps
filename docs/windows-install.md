@@ -4,9 +4,9 @@
 
 已经有团队工作台地址时，直接用浏览器登录即可。在自己的 Windows x64 电脑上运行服务，按下列步骤安装。已有数据请先看下一节。
 
-1. 下载同一版本的 Windows x64 ZIP 和 `SHA256SUMS.txt`。在下载目录用 PowerShell 执行 `Get-FileHash .\IvyeaOps-Windows-x64-v1.14.6.zip -Algorithm SHA256 | Format-List`（替换为实际文件名）。核对清单中同名文件的完整摘要。若有差异，重新下载。
+1. 下载同一版本的 Windows x64 ZIP 和 `SHA256SUMS.txt`。在下载目录用 PowerShell 执行 `Get-FileHash .\IvyeaOps-Windows-x64-v1.14.7.zip -Algorithm SHA256 | Format-List`（替换为实际文件名）。核对清单中同名文件的完整摘要。若有差异，重新下载。
 2. 「全部解压」到当前用户可写的独立空目录。在 IvyeaOps 文件夹确认 `IvyeaOpsServer.exe` 与 `_internal` 同在。直接双击程序。预构建 x64 包无需安装 Python 或 Node。
-3. 新安装创建管理员时只显示一次密码。分别复制账号和密码到密码管理器，核对后再点「已保存，继续启动」。关闭窗口后，工作台只保留用于校验密码的哈希值，不在桌面或数据目录写入明文登录文档。已有安装沿用原密码。
+3. 新安装时，「首次登录」窗口只出现一次。初始密码默认隐藏，点击眼睛图标可以查看或再次隐藏。可直接复制账号和密码到密码管理器，核对后再点「已保存，继续启动」。关闭窗口后，工作台只保留用于校验密码的哈希值，不在桌面或数据目录写入明文登录文档。已有安装沿用原密码。
 4. 窗口显示「运行中」后点「打开控制台」。默认地址为 `http://127.0.0.1:8001`，如有差异以窗口显示为准。用 `admin` 登录，进入「系统配置 → 更多设置 → 账号安全」修改密码。若曾分享含临时密码的截图，请立即更换。
 5. 双击桌面快捷方式可再次启动。最小化控制窗口会让服务继续运行，关闭浏览器不会停服，关掉控制窗口或点「停止并退出」才会停止。可从「全部工具 → 本机数据仓 → 演示」完成第一次离线练习。
 
@@ -18,7 +18,7 @@
 
 离线升级前，备份整个安装目录（含隐藏文件），等任务完成。用能联网的电脑打开[官网更新页](https://ivyea.com/updates/ivyeaops/)，下载目标版本的 Windows x64 ZIP 和配套 JSON 签名清单。将两份原文件带到工作台电脑。以管理员身份进入左下角账户菜单 → 导入本地更新包，同时选中两个文件，再点「校验并更新」。保持工作台开启，等待重启。刚检查过同一新版本时也可只选 ZIP。签名、大小、摘要或兼容性不符时停止，禁止手动解压覆盖。仅允许升级到更高的稳定版。
 
-**v1.14.4 或 v1.14.5 提示网络错误**。原版没有导入菜单。GitHub 返回 `API rate limit exceeded` 时，可等查询额度恢复，或直接下载 [v1.14.6 Windows x64 ZIP](https://ivyea.com/updates/ivyeaops/v1.14.6/IvyeaOps-Windows-x64-v1.14.6.zip)。核对[校验和](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.6/SHA256SUMS.txt)，等任务结束并从控制窗口停止工作台，完整备份原目录（含隐藏文件）。将新包解压到另一个空目录，从新目录双击「更新 IvyeaOps Windows x64.bat」，选择原来含有 `data` 和 `server` 的文件夹。等待启动完成后刷新原页面，核对版本。这个入口不需要旧版先联网查版本，也不会替换原启动程序。
+**v1.14.4 或 v1.14.5 提示网络错误**。原版没有导入菜单。GitHub 返回 `API rate limit exceeded` 时，可等查询额度恢复，或直接下载 [v1.14.7 Windows x64 ZIP](https://ivyea.com/updates/ivyeaops/v1.14.7/IvyeaOps-Windows-x64-v1.14.7.zip)。核对[校验和](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.7/SHA256SUMS.txt)，等任务结束并从控制窗口停止工作台，完整备份原目录（含隐藏文件）。将新包解压到另一个空目录，从新目录双击「更新 IvyeaOps Windows x64.bat」，选择原来含有 `data` 和 `server` 的文件夹。等待启动完成后刷新原页面，核对版本。这个入口不需要旧版先联网查版本，也不会替换原启动程序。
 
 **第一次从 v1.14.2 或 v1.14.3 升级**。旧程序禁止原地更新。请备份并停止旧工作台，把含有 `docs/windows-update.txt` 的新版 Windows x64 服务端包完整解压到另一个空目录。核对发行校验和后，从新目录双击「更新 IvyeaOps Windows x64.bat」，选择原来包含 `IvyeaOpsServer.exe`、`server` 和 `data` 的文件夹。程序验证原身份、任务和数据后再安装。下次使用桌面快捷方式。原启动文件保留为 `IvyeaOpsServer.pre-update`。旧的启动脚本不要再使用。
 

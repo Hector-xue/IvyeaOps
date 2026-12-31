@@ -33,6 +33,7 @@ import {
 } from "./settings/fields";
 import Fold, { FoldGroup } from "./settings/Fold";
 import DeskSection from "./settings/DeskSection";
+import ProjectLinks from "./settings/ProjectLinks";
 import SearchSection from "./settings/SearchSection";
 import ConnectionCenter from "./settings/ConnectionCenter";
 import AgentSettingsGroup from "./settings/AgentSettingsGroup";
@@ -1209,6 +1210,8 @@ export default function HubSettings({ focusSection = "" }: { focusSection?: stri
         </Section>
         </Fold>
       </FoldGroup>
+
+      <ProjectLinks />
     </div>
   );
 }

@@ -111,6 +111,9 @@ def verify_layout(archive, base, tag):
             require(read(rel) == (ROOT / rel).read_bytes(), f"Changed lock {target}")
         check_wheels(archive, files, read("server/locks/windows-312.txt"))
     else:
+        for asset in ("ivyea-logo.png", "favicon.png", "favicon.ico"):
+            name = "client/public/" + asset
+            require(read(name) == (ROOT / name).read_bytes(), f"{base} changed {name}")
         if mac:
             need(APP + "MacOS/IvyeaOps")
             need(APP + "Info.plist")

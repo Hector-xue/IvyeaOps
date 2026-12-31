@@ -1,4 +1,5 @@
 """Exercise the launcher without starting the service or opening a browser."""
+import os
 import sys
 import threading
 import time
@@ -139,22 +140,26 @@ if sys.platform == "win32":
         install(slot)
         assert first.read_bytes() != original
 
+
+if sys.platform in ("win32", "darwin") or (sys.platform.startswith("linux") and os.environ.get("DISPLAY")):
     def test_windows_first_login_copy(monkeypatch):
-        import os
         import tkinter as tk
         from tkinter import ttk
         from app.core import desktop_bootstrap
-        sample = "fixture-only"
+        sample = "fixture-1234567890AB"
 
         def interact(root):
             try:
                 root.update()
-                items = root.winfo_children()[0].winfo_children()
-                buttons = {w.cget("text"): w for w in items if isinstance(w, (ttk.Button, tk.Checkbutton))}
+                panel = root.winfo_children()[0]
+                assert panel.children["brand"].cget("image")
+                items = panel.winfo_children()
+                buttons = {w.cget("text"): w for w in items if isinstance(w, ttk.Button)}
+                note = next(w for w in items if isinstance(w, tk.Label) and "账号安全" in w.cget("text"))
                 password = next(w for w in items if isinstance(w, ttk.Entry) and w.get() == sample)
                 assert password.cget("show") and password.instate(["readonly"])
                 # Use the system clipboard only on a disposable Windows runner.
-                if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
+                if sys.platform != "win32" or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
                     copied = []
                     root.clipboard_clear = copied.clear
                     root.clipboard_append = copied.append
@@ -163,9 +168,24 @@ if sys.platform == "win32":
                     buttons["复制" + name].invoke()
                     root.update()
                     assert root.clipboard_get() == expected
+                    assert name + "已复制" in note.cget("text")
+                    assert password.cget("show") and sample not in note.cget("text")
                 root.clipboard_clear()
-                buttons["显示密码"].invoke()
-                assert not password.cget("show")
+                eye = buttons["显示密码"]
+                eye.invoke()
+                assert not password.cget("show") and eye.cget("text") == "隐藏密码"
+                password.selection_range(0, "end")
+                assert password.selection_present()
+                eye.invoke()
+                assert password.cget("show") and eye.cget("text") == "显示密码"
+
+                def denied():
+                    raise tk.TclError("clipboard busy")
+
+                root.clipboard_clear = denied
+                buttons["复制密码"].invoke()
+                assert "手动复制" in note.cget("text") and sample not in note.cget("text")
+                assert password.cget("show")
                 buttons["已保存，继续启动"].invoke()
             except Exception:
                 root.destroy()
@@ -173,3 +193,31 @@ if sys.platform == "win32":
 
         monkeypatch.setattr(tk.Tk, "mainloop", interact)
         assert desktop_bootstrap._show(sample)
+
+    def test_first_login_title_icon_and_cancel(monkeypatch):
+        import tkinter as tk
+        from tkinter import ttk
+        from unittest.mock import Mock
+        from launcher import first_login
+        from app.core import desktop_bootstrap
+
+        public = Path(__file__).resolve().parents[2] / "client/public"
+        # Exercise Windows icon selection and the fallback on any virtual desktop.
+        monkeypatch.setattr(first_login, "sys", SimpleNamespace(platform="win32"))
+        bitmap, photo = Mock(), Mock()
+        monkeypatch.setattr(tk.Tk, "iconbitmap", bitmap)
+        monkeypatch.setattr(tk.Tk, "iconphoto", photo)
+
+        def cancel(root):
+            root.update()
+            panel = root.winfo_children()[0]
+            assert panel.children["brand"].cget("image")
+            next(w for w in panel.winfo_children() if isinstance(w, ttk.Button) and w.cget("text") == "取消").invoke()
+
+        monkeypatch.setattr(tk.Tk, "mainloop", cancel)
+        assert not desktop_bootstrap._show("fixture")
+        bitmap.assert_called_once_with(str(public / "favicon.ico"))
+        photo.assert_not_called()
+        bitmap.side_effect = tk.TclError("unavailable")
+        assert not desktop_bootstrap._show("fixture")
+        photo.assert_called_once()

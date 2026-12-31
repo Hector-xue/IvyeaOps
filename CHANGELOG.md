@@ -8,6 +8,17 @@
 
 ## [Unreleased]
 
+## [v1.14.7] - 2026-12-30
+
+- 桌面版首次登录窗口换上 Ivyea 绿叶标志，Windows 标题栏同步使用应用图标。账号和初始密码可分别复制，点击眼睛图标可查看或隐藏密码。升级已有安装会沿用原账号和密码。
+- 系统配置页底部新增项目官网、GitHub 和公众号入口。点击「公众号」可查看二维码。
+
+**Windows x64 升级**。v1.14.6 可从账户菜单点「检查更新」。v1.14.4 或 v1.14.5 遇到 GitHub 限流时，请先停止工作台并备份原目录，再从单独解压的 v1.14.7 包运行「更新 IvyeaOps Windows x64.bat」。详见[安装与升级](https://github.com/Hector-xue/IvyeaOps/blob/v1.14.7/docs/windows-install.md)。
+
+配套 IvyeaAgent v1.17.2。[Android 与 Workspace 客户端沿用 v1.14.3](https://github.com/Hector-xue/IvyeaOps/releases/tag/v1.14.3)。
+
+**依赖提示**。使用原生安装或自定义插件时请留意 [Pillow 13.0.0 的 ImageMath 风险](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9)。容器的模块限制只适用于镜像内的受测路径。[镜像复核清单](https://github.com/Hector-xue/IvyeaOps/blob/v1.14.7/docs/qa-audit/checks/noble_reviewed.csv)记录了已审查的中低风险项，后续随上游修复更新并复查。
+
 ## [v1.14.6] - 2026-12-30
 
 **Windows 更新**。原版 v1.14.4、v1.14.5 遇到 GitHub 限流时，可从[官网](https://ivyea.com/updates/ivyeaops/)下载 v1.14.6 Windows x64 ZIP。核对校验和、停止工作台并备份原目录。将新包解压到另一个空文件夹，双击新目录中的「更新 IvyeaOps Windows x64.bat」，选择原来含有 `data` 和 `server` 的目录。请勿覆盖安装。详见[升级说明](https://github.com/Hector-xue/IvyeaOps/blob/v1.14.6/docs/windows-install.md)。
