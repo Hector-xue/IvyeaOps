@@ -8,6 +8,10 @@ import { errText } from "../lib/errText";
 
 type Phase = "local" | "importing" | "checking" | "current" | "manual" | "starting" | "downloading" | "installing" | "done" | "error";
 
+const updateSourceNames = new Map([
+  ["ivyea", "Ivyea 官网"], ["github", "GitHub"], ["local", "本地文件"],
+]);
+
 const version = (v: string) => (v || "").trim().replace(/^v/i, "");
 const valid = (v: string) => /^\d+\.\d+\.\d+(?:\+[a-zA-Z0-9.-]+)?$/.test(version(v));
 
@@ -139,7 +143,7 @@ export default function UpdateModal({
 
   const busy = ["starting", "importing", "downloading", "installing"].includes(phase);
   const transfer = phase === "importing" || phase === "downloading";
-  const origin = source === "ivyea" ? "Ivyea 官网" : source === "github" ? "GitHub" : source === "local" ? "本地文件" : "";
+  const origin = updateSourceNames.get(source) || "";
   const choose = () => setJob({mode:"local"});
   return (
     <AppDialog title={phase === "local" ? "导入本地更新包" : "工作台更新" + (target ? " · " + target : "")}

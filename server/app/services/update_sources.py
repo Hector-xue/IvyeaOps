@@ -178,11 +178,13 @@ def _query():
 def lookup(*, download=False, cached_only=False):
     """A button click refreshes metadata. Share concurrent checks and the following transfer."""
     global _checked
-    start = time.monotonic()
+    # Two consecutive clicks can share a single clock tick on Windows.
+    # Only a result published while waiting for the lock belongs to an overlapping request.
+    before = _checked
     with _lock:
         if _checked:
             when, release = _checked
-            if when >= start or ((download or cached_only) and time.monotonic() - when < 180):
+            if _checked is not before or ((download or cached_only) and time.monotonic() - when < 180):
                 return release
         if cached_only:
             return None

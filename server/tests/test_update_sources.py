@@ -60,6 +60,29 @@ def test_primary_cached_for_download_only(signed, monkeypatch):
         updater.update_download("v1.14.5")
 
 
+def test_same_tick_manual_recheck_and_concurrent_lookup(signed, monkeypatch):
+    from contextlib import contextmanager
+
+    clock = Mock()
+    clock.monotonic.return_value = 42.0
+    clock.time.return_value = time.time()
+    monkeypatch.setattr(sources, "time", clock)
+    query = Mock(side_effect=[response(signed()), response(signed(tag="v1.14.6"))])
+    monkeypatch.setattr(sources.urllib.request, "urlopen", query)
+    assert updater.update_info()["latest"] == "v1.14.5"
+    assert updater.update_info()["latest"] == "v1.14.6"
+    published = sources.signed_manifest(json.dumps(signed(tag="v1.14.7")).encode())
+
+    @contextmanager
+    def completed_while_waiting():
+        sources._checked = (42.0, published)
+        yield
+
+    monkeypatch.setattr(sources, "_lock", completed_while_waiting())
+    assert sources.lookup() is published
+    assert query.call_count == 2
+
+
 def test_github_rate_limit_and_recovery(signed, monkeypatch):
     reset = int(time.time()) + 400
     limited = urllib.error.HTTPError(
