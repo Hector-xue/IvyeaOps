@@ -125,6 +125,11 @@ export function useListingProject(notify: (tone: ToastTone, text: string) => voi
       setProjects(list);
       setActiveId((prev) => {
         if (prev && list.some((p) => p.id === prev)) return prev;
+        const link = new URLSearchParams(window.location.search);
+        const target = link.get("asin");
+        if (target && /^[A-Z0-9]{10}$/.test(target)) {
+          return list.find(p=>p.asin===target && p.marketplace===(link.get("site")||"US"))?.id ?? null;
+        }
         return list[0]?.id ?? null;
       });
     } catch (error) {

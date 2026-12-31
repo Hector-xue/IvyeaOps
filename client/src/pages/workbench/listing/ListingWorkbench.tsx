@@ -93,6 +93,7 @@ function WorkbenchInner() {
           <div className="lsx-ctx">
             <Flag code={project.marketplace || "US"} />
             <CopyCode text={project.asin} />
+            {admin && ["US","JP"].includes(project.marketplace) && <Link className="dsx-btn sm" to={"/shopping?"+new URLSearchParams({site:project.marketplace,asin:project.asin})}>AI 推荐监测</Link>}
           </div>
         )} />
 

@@ -43,10 +43,14 @@ interface Props {
 
 export default function ProjectRail({ projects, activeId, onSelect, onCreate, onDelete }: Props) {
   const confirm = useConfirm();
-  const [asin, setAsin] = useState("");
+  const [linked] = useState(() => new URLSearchParams(window.location.search));
+  const [asin, setAsin] = useState(() => {
+    const target = linked.get("asin") || "";
+    return /^[A-Z0-9]{10}$/.test(target) ? target : "";
+  });
   const code = asin.trim();
   const valid = /^[a-zA-Z0-9]{10}$/.test(code);
-  const [marketplace, setMarketplace] = useState("US");
+  const [marketplace, setMarketplace] = useState(linked.get("site")==="JP"?"JP":"US");
   const [creating, setCreating] = useState(false);
   const [query, setQuery] = useState("");
 

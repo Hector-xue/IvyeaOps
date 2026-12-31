@@ -1049,6 +1049,11 @@ async def scheduler_loop() -> None:
     bind_loop(asyncio.get_running_loop())
     while True:
         try:
+            from app.services import shopping
+            shopping.tick()
+        except Exception:
+            logger.exception("shopping scheduler failed")
+        try:
             await _daily_reconciliation_tick()
         except asyncio.CancelledError:
             raise

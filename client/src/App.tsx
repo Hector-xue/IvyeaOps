@@ -21,6 +21,7 @@ const ServerMonitor = lazyRetry(() => import("./pages/workbench/ServerMonitor"))
 const Brain = lazyRetry(() => import("./pages/workbench/Brain"));
 const ListingWorkbench = lazyRetry(() => import("./pages/workbench/listing/ListingWorkbench"));
 const Agents = lazyRetry(() => import("./pages/workbench/Agents"));
+const Shopping = lazyRetry(() => import("./pages/workbench/shopping/Shopping"));
 const Market = lazyRetry(() => import("./pages/workbench/Market"));
 const Playbook = lazyRetry(() => import("./pages/workbench/Playbook"));
 const KeywordStrategy = lazyRetry(() => import("./pages/workbench/KeywordStrategy"));
@@ -289,6 +290,7 @@ export default function App() {
             <Route path="listing" element={<ListingWorkbench />} />
             <Route path="freight" element={<Navigate to="/dashboard" replace />} />
             <Route path="market" element={<Market />} />
+            <Route path="shopping" element={<Shopping />} />
             <Route path="playbook" element={<Playbook />} />
             <Route path="keywords" element={<KeywordStrategy />} />
             <Route path="users" element={<Users />} />

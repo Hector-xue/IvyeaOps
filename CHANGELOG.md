@@ -8,6 +8,19 @@
 
 ## [Unreleased]
 
+## [v1.14.8] - 2026-12-31
+
+- 新增 [AI 购物推荐监测](https://github.com/Hector-xue/IvyeaOps/blob/v1.14.8/docs/shopping.md)。可按购物需求重复采样，分开查看 Amazon Alexa 正文品牌提及、商品卡顺序和指定商品问答，追溯竞品理由及 Listing 建议，并保留相同问题集复测。管理员在系统配置中设置 Pangolinfo 密钥与预算，定时采集默认关闭。
+- 购物监测可搜索和切换商品，批量沿用问题添加多个 ASIN。看板按购物方式分组，点开问题或竞品即可核对原始依据。手机端取消固定保存栏，复测时按需展开变更表单。
+
+- 模拟提问的推荐率不代表实际曝光或流量份额。采集使用 Pangolinfo 积分，每日预算默认为零。已有安装请在升级前备份，首次使用时设置采集预算。
+
+**Windows x64 升级**。v1.14.6 和 v1.14.7 可从账户菜单点「检查更新」。v1.14.4 或 v1.14.5 遇到 GitHub 限流时，请先停止工作台并备份原目录，再从单独解压的 v1.14.8 包运行「更新 IvyeaOps Windows x64.bat」。详见[安装与升级](https://github.com/Hector-xue/IvyeaOps/blob/v1.14.8/docs/windows-install.md)。
+
+配套 IvyeaAgent v1.17.2。[Android 与 Workspace 客户端沿用 v1.14.3](https://github.com/Hector-xue/IvyeaOps/releases/tag/v1.14.3)。
+
+**依赖提示**。使用原生安装或自定义插件时请留意 [Pillow 13.0.0 的 ImageMath 风险](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9)。容器的模块限制只适用于镜像内的受测路径。[镜像复核清单](https://github.com/Hector-xue/IvyeaOps/blob/v1.14.8/docs/qa-audit/checks/noble_reviewed.csv)记录了已审查的中低风险项，后续随上游修复更新并复查。
+
 ## [v1.14.7] - 2026-12-30
 
 - 桌面版首次登录窗口换上 Ivyea 绿叶标志，Windows 标题栏同步使用应用图标。账号和初始密码可分别复制，点击眼睛图标可查看或隐藏密码。升级已有安装会沿用原账号和密码。

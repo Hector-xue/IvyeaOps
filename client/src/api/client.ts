@@ -8,7 +8,7 @@ export const api = axios.create({
   timeout: 30000,
 });
 
-protectContext(api, /^\/(assistant|bi|asin|store|insight|deep-analysis|data|data-sources|lingxing|companion|desk|inbox|bots|ivyea-agent\/(?:console\/sessions|chat\/live-sessions)|auth\/logout)(\/|\?|$)/);
+protectContext(api, /^\/(assistant|bi|asin|shopping|store|insight|deep-analysis|data|data-sources|lingxing|companion|desk|inbox|bots|ivyea-agent\/(?:console\/sessions|chat\/live-sessions)|auth\/logout)(\/|\?|$)/);
 
 // Initial authentication may redirect. Bound windows must never auto-adopt a different account.
 api.interceptors.response.use(

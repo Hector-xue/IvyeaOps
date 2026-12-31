@@ -50,6 +50,7 @@ from app.routers import automation as automation_router
 from app.routers import bi as bi_router
 from app.routers import listing as listing_router
 from app.routers import image_translate as image_translate_router
+from app.routers import shopping as shopping_router
 from app.routers import market as market_router
 from app.routers import playbook as playbook_router
 from app.routers import home as home_router
@@ -107,6 +108,8 @@ async def _startup(app: FastAPI):
     # 在首次模型配置写盘前初始化统一审计库，已经迁移过的安装也会建表。
     from app.core import settings_migrate
     settings_migrate.run()
+    from app.services import shopping_storage
+    shopping_storage.recover()
 
     # Rebuild runner-side config from the authoritative IvyeaOps settings on
     # every boot. This is required on a fresh Windows installation where the
@@ -608,7 +611,7 @@ async def _user_context(request: Request, call_next):
     # 同源浏览器窗口共享 Cookie。未升级的旧页面不会发送绑定标记，不能让
     # 它在换号后用新身份读写报告。非浏览器脚本保留独立 Cookie 会话兼容。
     # 这只是客户端兼容保护，身份与权限仍由服务端的会话依赖核实。
-    report = request.url.path.startswith(("/api/market/", "/api/playbook/", "/api/insight/jobs", "/api/deep-analysis/"))
+    report = request.url.path.startswith(("/api/shopping/", "/api/market/", "/api/playbook/", "/api/insight/jobs", "/api/deep-analysis/"))
     agent = request.headers.get("user-agent", "")
     browser = "sec-fetch-mode" in request.headers or "Mozilla/" in agent or "IvyeaOpsAndroid" in agent
     if (expected and expected != context) or (report and token and (not context or (browser and not expected))):
@@ -885,6 +888,7 @@ app.include_router(bots_router.router, prefix="/api/bots", tags=["bots"], depend
 app.include_router(bot_hooks_router.router, prefix="/api/bot-hooks", tags=["bots"])
 app.include_router(bi_router.router, prefix="/api/bi", tags=["bi"])
 # --- Open to all registered users (analytical; AI forced HTTP-only) ---
+app.include_router(shopping_router.router, prefix="/api/shopping", tags=["shopping"], dependencies=_ADMIN)
 app.include_router(market_router.router, prefix="/api/market", tags=["market"])
 app.include_router(playbook_router.router, prefix="/api/playbook", tags=["playbook"])
 # 统一报告任务：市场调研 / 打法推荐对所有注册用户开放；深度分析类型在路由里按 kind 再查「分析工具」权限
