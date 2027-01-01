@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">IvyeaOps</string>
+    <style name="BetaTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowBackground">#FAFBFA</item>
+        <item name="android:colorAccent">#08745C</item>
+    </style>
+</resources>

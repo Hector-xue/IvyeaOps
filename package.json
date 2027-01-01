@@ -1,0 +1,66 @@
+{
+  "name": "ivyea-ops-beta",
+  "productName": "IvyeaOps Client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "IvyeaOps 桌面客户端",
+  "author": "IvyeaOps",
+  "main": "desktop/main.mjs",
+  "scripts": {
+    "build": "vite build ui --base ./ --outDir ../dist",
+    "test": "node --test test/*.test.mjs ops/*.test.mjs",
+    "windows": "electron-builder --win nsis --x64 --publish never"
+  },
+  "dependencies": {
+    "selfsigned": "5.5.0",
+    "bonjour-service": "1.4.4",
+    "qrcode-generator": "2.0.4"
+  },
+  "devDependencies": {
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "lucide-react": "0.515.0",
+    "vite": "6.4.6",
+    "electron": "45.8.3",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.ivyea.ops.desktop.beta",
+    "directories": {
+      "output": "out"
+    },
+    "files": [
+      "dist/**",
+      "desktop/*.{mjs,cjs,png}",
+      "ops/**/*.mjs",
+      "!ops/**/test*",
+      "!ops/**/*.test.mjs",
+      "!ops/**/live*.mjs",
+      "!ops/**/integration*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "workbench",
+        "to": "workbench"
+      }
+    ],
+    "win": {
+      "icon": "desktop/ivy.ico",
+      "artifactName": "IvyeaOps-Beta-Windows-x64.exe",
+      "executableName": "IvyeaOpsBeta"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": false,
+      "allowToChangeInstallationDirectory": false,
+      "createDesktopShortcut": true,
+      "shortcutName": "IvyeaOps Client",
+      "deleteAppDataOnUninstall": false,
+      "runAfterFinish": false
+    },
+    "publish": null
+  }
+}
